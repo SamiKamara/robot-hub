@@ -36,6 +36,7 @@ namespace RobotHub
             FixtureDialogueChecks.Run();
             TrainerProviderChecks.Run();
             OpenAiProviderChecks.Run();
+            ProviderSettingsChecks.Run();
             var catalog = ProductionCatalog.Create();
             Check(catalog.Robots.Count == 2 && catalog.Applications.Count == 2, "Production catalog changed unexpectedly.");
             var nav = new CatalogNavigation(catalog);

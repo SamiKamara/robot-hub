@@ -3,7 +3,7 @@
 | ID | State | Effect / next action |
 | --- | --- | --- |
 | ENV-001 | Core resolved; bridge pins pending | Installed Unity 2022.3.62f3, Windows x64 support, clean import/build/player verified. Optional SDK/voice dependencies await their integration packages. |
-| ADAPTER-001 | Preparation only | Shared HardwareGate and doubles implemented; live SDK transports, identity/readback, robot-specific stop verification, operator UI and packaging still pending. Both P02 adapter packages remain open. H1 worksheets are not yet executable physical procedures. Continue P05 persistent credentials per CURRENT.md. |
+| ADAPTER-001 | Preparation only | Shared HardwareGate and doubles implemented; live SDK transports, identity/readback, robot-specific stop verification, operator UI and packaging still pending. Both P02 adapter packages remain open. H1 worksheets are not yet executable physical procedures. Continue P05 live/corpus acceptance per CURRENT.md. |
 | MIG-001 | Visual/kinematic migration verified; hardware dependencies pending | P02 imports mesh/material/prefab hierarchy and replaces source physics/RPC with an in-process joint service. Visual motion and stop pass; no physical/dynamic validation. Original gRPC/native stack stays unimported; audit versions/notices before adapter work. See SIMULATION.md. |
 | HW-R / HW-S | Unconfirmed | Actual robot model, firmware, SDK, numeric limits and operator access; block relevant H1/H2 only. |
 | VOICE-001 | Open | Providers, audio endpoints and study language need selection and actual testing. Fixtures remain available. |
@@ -28,11 +28,11 @@ Repository layout and one-app/two-level navigation are settled decisions, not qu
 - P05: local phrase fixture and OpenAI transport pass offline tests. Actual model
   authentication/access, live latency/prompt behavior, broader corpus and A–F
   mapping remain open. Dialogue is stateless and there is no live speech support.
-- CRED-001 (next P05 priority): implement in-app protected persistent credentials
-  under [LOCAL_CREDENTIALS.md](../architecture/LOCAL_CREDENTIALS.md), then packaged
-  save/restart/replace/remove/storage-failure tests before owner-key verification.
-  The owner confirmed launch after temporary key entry and then closed the app;
-  this is not API success and that workflow did not save the key.
+- CRED-001 (offline implementation resolved): in-app DPAPI storage and scoped
+  provider/model settings pass packaged/UI checks; see [evidence](../testing/P05_CREDENTIALS.md).
+  Actual owner-key authentication/model access is still unverified. No real key
+  was read, imported or saved during these dummy-key tests. Normal launches now
+  use Settings; the legacy helper only opens the latest tested build.
 
 Historical intermediate limitations and their resolutions are retained in
 WORK_LOG.md and dated evidence, not as competing current next-step instructions.

@@ -167,13 +167,48 @@ def integration():
         return 0 if passed else 1
 
 
+def credentials():
+    source = ROOT / "builds/windows"
+    RESULTS.mkdir(exist_ok=True)
+    records = []
+    with tempfile.TemporaryDirectory(prefix="robot-hub-credentials-") as directory:
+        storage = Path(directory)
+        copied = storage / "copied-app"
+        shutil.copytree(source, copied)
+        for stage in ("save", "reload", "remove", "absent"):
+            # Reload from a relocated full build, after the preceding process has exited.
+            exe = (source if stage == "save" else copied) / "RobotHub.exe"
+            log = RESULTS / f"credentials-{stage}.log"
+            log.unlink(missing_ok=True)
+            command = [str(exe), "--credentials-smoke", "--credentials-stage", stage,
+                       "--test-settings-root", str(storage), "-logFile", str(log)]
+            result = subprocess.run(command, cwd=exe.parent, timeout=90)
+            content = log.read_text(errors="replace") if log.exists() else ""
+            secrets = (b"robot-hub-offline-dummy-credential", b"robot-hub-offline-replacement")
+            checked = [log, *storage.glob("Secrets/*"), *storage.glob("preferences*.json")]
+            plaintext = any(secret in p.read_bytes() or secret.decode().encode("utf-16-le") in p.read_bytes()
+                            for p in checked if p.is_file() for secret in secrets)
+            passed = result.returncode == 0 and f"HUB_CREDENTIAL_STAGE_PASS: {stage}" in content and not plaintext
+            records.append({"stage": stage, "passed": passed, "exit_code": result.returncode,
+                            "no_plaintext_in_store_preferences_or_log": not plaintext})
+            if not passed:
+                print("Credential stage failed:", stage)
+                break
+    record = {"passed": len(records) == 4 and all(r["passed"] for r in records), "stages": records,
+              "artifact_sha256": json.loads((source / "artifact.json").read_text())["sha256"],
+              "scope": "isolated dummy credentials; four separate processes; relocated build; no network or physical robot"}
+    (RESULTS / "credentials.json").write_text(json.dumps(record, indent=2))
+    print(json.dumps(record, indent=2))
+    return 0 if record["passed"] else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor")
     sub.add_parser("status")
     tests = sub.add_parser("test")
-    tests.add_argument("suite", choices=["fast", "integration", "simulation"])
+    tests.add_argument("suite", choices=["fast", "integration", "simulation", "credentials"])
     tests.add_argument("--intentional-failure", action="store_true")
     tests.add_argument("--robot", choices=["reachy", "spot"])
     tests.add_argument("--app")
@@ -186,6 +221,7 @@ def main():
     if args.command == "status":
         print((ROOT / "docs/status/CURRENT.md").read_text(encoding="utf-8")); return 0
     if args.command == "test":
+        if args.suite == "credentials": return credentials()
         if args.suite == "simulation": return simulation(args.robot, args.app)
         if args.suite == "integration": return integration()
         return run_unity("RobotHub.Editor.HubTasks.Test", "intentional-failure" if args.intentional_failure else "fast",

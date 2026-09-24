@@ -1,31 +1,38 @@
 # OpenAI live text setup — P05 pending live verification
 
-**Superseded product workflow (2026-09-24):** the owner requires in-app key entry and persistent local reuse. Implement [LOCAL_CREDENTIALS.md](../architecture/LOCAL_CREDENTIALS.md) next. The instructions below describe only the existing temporary launcher, not the intended normal workflow. The user confirmed it launched, then closed it; no live API result was verified.
+In-app credential settings are implemented and offline-tested. See
+[P05 credential evidence](P05_CREDENTIALS.md). Actual API authentication and
+model access have NOT yet been verified. No real key was used in automated tests.
 
+## Normal application flow
 
-No API key was available during implementation. Live requests have NOT been run.
-Offline fake-HTTP, build and packaged regression checks pass; P05 remains open.
+1. Open **Robot Hub - Latest Build** on the Desktop (or RobotHub.exe normally).
+2. Choose a robot and its application. Keep **Simulation** selected.
+3. Open **Settings / AI provider**. Enter the API key in the masked local field
+   and choose **Save on this device**. The field clears; the status confirms local
+   storage, not authentication. Never paste the key into chat or source/config files.
+4. Choose **OpenAI live**, enter an accessible model ID, and choose **Save provider
+   and model**. The initial model suggestion is gpt-4o-mini; account access is
+   unverified. The screen displays the actual saved selection/model.
+5. Choose **Test connection**. This sends a fixed greeting to OpenAI using the
+   saved model and key, validates the reply, and never sends actions to a robot.
+   Failure messages do not expose the key or response. Cancellation is available.
+6. Return, start the simulation, and try a non-identifying greeting and a supported
+   preview. Verify the header indicates OpenAI live. Use STOP during a separate
+   in-flight trial. End the session before changing provider/model/key.
+7. Repeat with the other robot. The same key is available; each branch has its own
+   provider/model choice. Select and save **Local fixture** for offline use.
 
-## Local launch
+The key reloads on future normal starts. Storage is Windows DPAPI CurrentUser at
+`%LOCALAPPDATA%/RobotHub/Secrets/openai.dpapi`; nonsecret preferences are separate.
+**Remove saved key** clears disk and in-memory references. Startup/menu browsing,
+save and simulation startup do not themselves send a model request. Remembered
+live preference sends submitted text only after Send test text. No environment
+or reference-project key is automatically imported. tools/start-live.cmd is now
+only a compatibility launcher for the latest tested normal build.
 
-1. Double-click tools/start-live.cmd in the repository.
-2. Enter a model ID available to your API project. Enter uses gpt-4o-mini as the
-   documented structured-output example; account access has not been verified.
-3. Paste your API key at the hidden local prompt. Do not paste it into a chat,
-   source file or command argument. The launcher does not write a key file or
-   change persistent environment variables. It passes key/model to the new app's
-   process environment and restores the launcher's old environment afterward.
-4. Choose either robot and its simulation. Confirm the header says OpenAI live.
-5. Try a non-identifying request such as "Say hello without moving", then a
-   supported simulated preview. STOP remains available and cancels the HTTP task.
-6. Close this app and launch normally for the entirely local phrase fixture.
-
-The app launches only simulated robots. No cloud request occurs merely by opening
-menus or starting the simulator. Submitted text and the selected app prompt go to
-OpenAI when Send test text is pressed. Avoid identifying participant material.
-Exact stop input is handled locally. No voice/audio is sent. No conversation
-history is sent; every request is stateless. The API call sets store:false; this is
-not a claim about all provider retention policies.
+No voice/audio is sent. Requests remain stateless and set store:false; this is not
+a claim about all provider retention policies. Avoid identifying participant data.
 
 ## Implementation and limitations
 
@@ -45,14 +52,10 @@ Model reply text is untrusted output; live refusal/health/technique behavior sti
 needs evaluation, and prompts alone do not establish safe behavior. Final trainer
 routines, live speech and physical SDKs remain unavailable.
 
-Regression smoke flags force the local provider, even if --live-provider was also
-provided. Ordinary launch needs no credentials. The live launcher was syntax-
-checked but not interactively run with a real key. Current Windows policy was
-RemoteSigned; no machine policy was changed.
-
-Official documentation inspected 2026-09-24:
-- [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
-- [Text generation / Responses API](https://developers.openai.com/api/docs/guides/text)
+Regression commands force fixture mode and isolated settings. `test credentials`
+uses four separate processes and a copied build with dummy keys only. Explicit
+`--test-settings-root` is restricted to a robot-hub-credentials-* directory under
+system temp and disables all live requests. Do not use that flag for normal use.
 
 ## Evidence still required
 

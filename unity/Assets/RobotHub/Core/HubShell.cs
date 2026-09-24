@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace RobotHub
@@ -27,16 +29,61 @@ namespace RobotHub
         bool scriptedSmoke;
         string fixtureInput="demo";
         bool liveProvider;
+        ProviderSettings providerSettings;
+        bool showSettings, regressionMode, isolatedSettings;
+        string keyInput="", modelInput="gpt-4o-mini", connectionStatus="Connection not tested.";
+        bool liveInput;
+        Task<TrainerReply> connectionTest;
+        CancellationTokenSource connectionCancellation;
+        OpenAiTrainerProvider connectionProvider;
+        bool Testing => connectionTest != null;
+        SessionContext SelectedContext => navigation?.Application == null ? null : new SessionContext(
+            navigation.Robot.Id,navigation.Application.Id,"settings",navigation.Backend);
+
+        void OpenSettings()
+        {
+            if(coordinator.Active!=null || Testing) return;
+            keyInput="";
+            var context=SelectedContext;
+            if(context!=null) { var preference=providerSettings.For(context); liveInput=preference.live; modelInput=preference.model; }
+            connectionStatus="Connection not tested.";
+            showSettings=true;
+        }
+        void FinishConnectionTest()
+        {
+            if(connectionTest==null || !connectionTest.IsCompleted) return;
+            // Never expose provider exception payloads or test response content in settings/logs.
+            if(connectionTest.IsCanceled) connectionStatus="Connection test cancelled.";
+            else if(connectionTest.IsFaulted) { var observed=connectionTest.Exception; connectionStatus="Connection test failed. Check key, model access and network."; }
+            else connectionStatus="Connection verified for the selected model. No robot action was dispatched.";
+            connectionProvider.Dispose(); connectionProvider=null;
+            connectionCancellation.Dispose(); connectionCancellation=null; connectionTest=null;
+        }
+        void TestConnection()
+        {
+            if(Testing || coordinator.Active!=null || !providerSettings.HasKey || SelectedContext==null || isolatedSettings) return;
+            var preference=providerSettings.For(SelectedContext);
+            try
+            {
+                connectionProvider=new OpenAiTrainerProvider(providerSettings.Credential,preference.model);
+                connectionCancellation=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                connectionStatus="Testing saved model with OpenAI…";
+                connectionTest=connectionProvider.Respond(SelectedContext,"hello",connectionCancellation.Token);
+            }
+            catch { connectionProvider?.Dispose(); connectionProvider=null; connectionCancellation?.Dispose(); connectionCancellation=null; connectionStatus="Connection test could not start."; }
+        }
 
         void Update()
         {
+            FinishConnectionTest();
             coordinator.PollServices();
             if(coordinator.Error != null) sessionError=coordinator.Error;
             if (!scriptedSmoke && !coordinator.Closing) session?.Update(Time.unscaledDeltaTime);
         }
-        void OnDestroy() { EndSimulation(); }
+        void OnDestroy() { connectionCancellation?.Cancel(); connectionProvider?.Dispose(); EndSimulation(); }
         bool WantsToQuit()
         {
+            connectionCancellation?.Cancel();
             bool result = EndSimulation();
             if (!result) quitVetoes++;
             return result;
@@ -48,6 +95,7 @@ namespace RobotHub
         }
         void StartSimulation()
         {
+            if(Testing) return;
             if (!EndSimulation()) return;
             sessionError = null;
             fixtureInput = "demo";
@@ -56,9 +104,13 @@ namespace RobotHub
                 if (navigation.Backend != Backend.Simulated) throw new InvalidOperationException("Hardware is unavailable.");
                 var provider = navigation.Robot.Factory() as Simulation.ISimulationProvider
                     ?? throw new InvalidOperationException("Simulation provider is unavailable.");
+                var preference=providerSettings.For(SelectedContext);
+                liveProvider=!regressionMode && preference.live;
+                if(liveProvider && (!providerSettings.HasKey || isolatedSettings))
+                    throw new InvalidOperationException("OpenAI needs a saved key. Open Settings or select Local fixture.");
                 coordinator.Start(() => new Simulation.SimulationSession(provider,
                     new SessionContext(navigation.Robot.Id,navigation.Application.Id,"local-preview",Backend.Simulated),
-                    liveProvider ? new OpenAiTrainerProvider(Environment.GetEnvironmentVariable("OPENAI_API_KEY"),Environment.GetEnvironmentVariable("ROBOT_HUB_MODEL")) : null));
+                    liveProvider ? new OpenAiTrainerProvider(providerSettings.Credential,preference.model) : null));
                 sessionError = coordinator.Error;
                 if (!coordinator.Closing && session?.Adapter is Simulation.IPaceControl pace)
                     pace.SetPace(settings.Pace(session.Context));
@@ -71,14 +123,36 @@ namespace RobotHub
             Application.runInBackground = true;
             Application.wantsToQuit += WantsToQuit;
             Application.targetFrameRate = 60;
-            liveProvider=Array.IndexOf(Environment.GetCommandLineArgs(),"--live-provider")>=0;
-            // Regression commands must never activate a paid/network provider.
-            if(Array.Exists(Environment.GetCommandLineArgs(),arg=>arg.EndsWith("-smoke",StringComparison.Ordinal))) liveProvider=false;
+            var args=Environment.GetCommandLineArgs();
+            regressionMode=Array.Exists(args,arg=>arg.EndsWith("-smoke",StringComparison.Ordinal));
+            // Explicit test storage only accepts an isolated directory under the system temp directory.
+            // Tests never load the owner's key or make network calls.
+            string settingsRoot=ProviderSettings.DefaultRoot;
+            int testRoot=Array.IndexOf(args,"--test-settings-root");
+            if(testRoot>=0)
+            {
+                if(testRoot+1>=args.Length) throw new ArgumentException("Missing test settings root.");
+                string candidate=Path.GetFullPath(args[testRoot+1]);
+                if(!candidate.StartsWith(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)
+                    || !Path.GetFileName(candidate).StartsWith("robot-hub-credentials-",StringComparison.Ordinal))
+                    throw new ArgumentException("Test settings must use a robot-hub-credentials-* directory under system temp.");
+                settingsRoot=candidate; isolatedSettings=true;
+            }
+            else if(regressionMode) settingsRoot=Path.Combine(Path.GetTempPath(),"robot-hub-credentials-"+Guid.NewGuid().ToString("N"));
+            providerSettings=new ProviderSettings(settingsRoot,()=>coordinator.Active==null && !Testing);
             try { navigation = new CatalogNavigation(ProductionCatalog.Create()); }
             catch (Exception e) { startupError = e.Message; Debug.LogException(e); }
         }
         IEnumerator Start()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--credentials-smoke")>=0)
+            {
+                yield return null;
+                int exit=0;
+                try { CredentialsSmoke(); }
+                catch(Exception e) { Debug.LogException(e); exit=1; }
+                Application.Quit(exit); yield break;
+            }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--bridge-smoke") >= 0)
             {
                 var routine = BridgeSmoke();
@@ -174,6 +248,45 @@ namespace RobotHub
             yield return null;
             yield return null;
             Application.Quit(result);
+        }
+
+        void CredentialsSmoke()
+        {
+            if(!isolatedSettings) throw new Exception("Credential smoke requires explicit isolated storage.");
+            var args=Environment.GetCommandLineArgs();
+            int index=Array.IndexOf(args,"--credentials-stage");
+            if(index<0 || index+1>=args.Length) throw new Exception("Missing credential stage.");
+            string stage=args[index+1];
+            navigation.SelectRobot("reachy"); navigation.SelectApplication("personal-trainer");
+            var context=SelectedContext;
+            if(stage=="save")
+            {
+                if(providerSettings.HasKey || !providerSettings.SaveKey("robot-hub-offline-dummy-credential") ||
+                    !providerSettings.SavePreference(context,true,"test-model")) throw new Exception("Packaged save failed.");
+            }
+            else if(stage=="reload")
+            {
+                if(providerSettings.Credential!="robot-hub-offline-dummy-credential" || !providerSettings.For(context).live ||
+                    providerSettings.For(context).model!="test-model") throw new Exception("Packaged restart reload failed.");
+                navigation.ChangeRobot(); navigation.SelectRobot("spot"); navigation.SelectApplication("exercise-trainer");
+                if(providerSettings.For(SelectedContext).live || !providerSettings.HasKey) throw new Exception("Shared key/scoped preference failed.");
+                StartSimulation();
+                if(session==null || providerSettings.RemoveKey() || providerSettings.SaveKey("blocked-dummy-key") ||
+                    providerSettings.SavePreference(SelectedContext,true,"test-model")) throw new Exception("Active simulation mutation guard failed.");
+                if(!EndSimulation() || !providerSettings.SaveKey("robot-hub-offline-replacement")) throw new Exception("Post-session replacement failed.");
+            }
+            else if(stage=="remove")
+            {
+                if(providerSettings.Credential!="robot-hub-offline-replacement" || !providerSettings.RemoveKey()) throw new Exception("Packaged replacement/removal failed.");
+            }
+            else if(stage=="absent")
+            {
+                if(providerSettings.HasKey) throw new Exception("Removed credential reloaded.");
+                ProviderSettingsChecks.Run();
+            }
+            else throw new Exception("Unknown credential stage.");
+            if(OpenAiTrainerProvider.RequestsStarted!=0) throw new Exception("Credential workflow unexpectedly sent a request.");
+            Debug.Log("HUB_CREDENTIAL_STAGE_PASS: "+stage+"; no provider requests.");
         }
 
         IEnumerator BridgeSmoke()
@@ -369,6 +482,12 @@ namespace RobotHub
             scroll = GUILayout.BeginScrollView(scroll);
             GUILayout.Label("Robot Hub", title);
             GUILayout.Label("Physical activity applications", subtitle);
+            if(showSettings)
+            {
+                DrawSettings();
+                GUILayout.EndScrollView(); GUILayout.EndArea(); return;
+            }
+            if(GUILayout.Button("Settings / AI provider",button)) OpenSettings();
             GUILayout.Space(22);
             if (startupError != null) GUILayout.Label("Catalog unavailable: " + startupError, body);
             else
@@ -398,7 +517,8 @@ namespace RobotHub
                     if (selected != (int)navigation.Backend) navigation.SelectBackend((Backend)selected);
                     GUILayout.Space(18);
                     GUILayout.Label(navigation.Readiness, body);
-                    GUILayout.Label(liveProvider ? "Dialogue: OpenAI live (sends submitted text) | Audio: text only" : "Dialogue: local fixture | Audio: text only", body);
+                    var preference=providerSettings.For(SelectedContext);
+                    GUILayout.Label(preference.live ? "Dialogue: OpenAI / "+preference.model+" (sends submitted text) | Audio: text only" : "Dialogue: local fixture | Audio: text only", body);
                     GUILayout.Label("Robot instance: not configured   |   Session: inactive", body);
                     GUI.enabled = navigation.Backend == Backend.Simulated && string.IsNullOrEmpty(navigation.Readiness);
                     if (GUILayout.Button(GUI.enabled ? "Start local simulation" : "Hardware unavailable", button)) StartSimulation();
@@ -419,6 +539,49 @@ namespace RobotHub
             GUILayout.Label("Local motion previews available. Trainer dialogue and hardware remain in development.", body);
             GUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        void DrawSettings()
+        {
+            GUILayout.Space(12);
+            GUILayout.Label("Settings / AI provider",subtitle);
+            if(isolatedSettings) GUILayout.Label("ISOLATED TEST STORAGE · Network disabled",body);
+            GUILayout.Label("One OpenAI key is shared by Reachy and Spot on this Windows account.",body);
+            GUILayout.Label(providerSettings.Status,body);
+            GUI.enabled=!Testing;
+            GUILayout.Label("API key (hidden; leave blank to keep the saved key)",body);
+            keyInput=GUILayout.PasswordField(keyInput,'*',4096,GUILayout.Height(30));
+            if(GUILayout.Button("Save on this device",button))
+            {
+                if(providerSettings.SaveKey(keyInput)) { keyInput=""; connectionStatus="Connection not tested."; }
+            }
+            if(GUILayout.Button("Remove saved key",button))
+            {
+                if(providerSettings.RemoveKey()) { keyInput=""; connectionStatus="Connection not tested."; }
+            }
+            var context=SelectedContext;
+            if(context==null) GUILayout.Label("Select a robot and application to configure its provider/model and test connection.",body);
+            else
+            {
+                GUILayout.Label(navigation.Robot.Name+" / "+navigation.Application.Name+" / "+navigation.Backend,body);
+                liveInput=GUILayout.SelectionGrid(liveInput ? 1 : 0,new[]{"Local fixture","OpenAI live"},2,button)==1;
+                GUILayout.Label("Model ID",body);
+                modelInput=GUILayout.TextField(modelInput,120,GUILayout.Height(30));
+                if(GUILayout.Button("Save provider and model",button) && providerSettings.SavePreference(context,liveInput,modelInput))
+                    connectionStatus="Connection not tested.";
+                if(providerSettings.PreferenceStatus!=null) GUILayout.Label(providerSettings.PreferenceStatus,body);
+                var saved=providerSettings.For(context);
+                GUILayout.Label("Saved selection: "+(saved.live ? "OpenAI / "+saved.model : "Local fixture")+". Test connection uses saved model: "+saved.model,body);
+                GUILayout.Label("Test connection sends a fixed greeting to OpenAI. Saving alone sends nothing.",body);
+                GUI.enabled=!Testing && providerSettings.HasKey && !isolatedSettings;
+                if(GUILayout.Button("Test connection",button)) TestConnection();
+            }
+            GUI.enabled=true;
+            GUILayout.Label(connectionStatus,body);
+            if(Testing && GUILayout.Button("Cancel connection test",button)) { connectionCancellation.Cancel(); connectionStatus="Cancelling connection test…"; }
+            GUI.enabled=!Testing;
+            if(GUILayout.Button("Back to robot library",button)) { keyInput=""; showSettings=false; }
+            GUI.enabled=true;
         }
 
         void DrawSimulation()

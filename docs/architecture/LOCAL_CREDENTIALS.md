@@ -1,9 +1,11 @@
 # In-app provider settings and persistent local API key
 
-Owner decision 2026-09-24. **Planned, not implemented yet.** This supersedes the
-temporary launcher-only, process-environment-only credential workflow as the
-product design. Next P05 task is implementing this decision before asking the
-owner to re-enter a key for more live tests.
+Owner decision 2026-09-24. **Implemented and offline-tested 2026-09-24.**
+This replaces the temporary launcher/environment workflow. Native Windows DPAPI
+CurrentUser is called through P/Invoke because Unity's current API profile does
+not expose managed ProtectedData. There is no plaintext fallback or automatic
+environment/reference-key import. See [evidence](../testing/P05_CREDENTIALS.md).
+Actual live API authentication/model access remains pending.
 
 ## Required user flow
 

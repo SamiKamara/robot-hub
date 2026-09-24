@@ -103,3 +103,19 @@ in `builds/latest/windows/`. Refresh and launch-check at each testable milestone
 never promote failed/untested output. Reference: dinosmathventure-source/AGENTS.md
 Before stopping item 10 and Local machine instructions, inspected read-only.
 No commit cadence or other reference-repository instructions are imported.
+
+## U021 — Credential implementation and regression isolation (2026-09-24)
+
+U019 is now implemented and offline-tested. Unity's current API profile lacks
+managed ProtectedData, so use native Windows DPAPI CurrentUser via P/Invoke;
+there is no plaintext fallback. Separate protected shared key and versioned scoped
+nonsecret settings. Atomic replacement preserves old credentials on failure.
+Do not import process/reference-project credentials. The legacy helper now opens
+the ordinary latest tested build. Explicit connection testing sends a fixed
+hello and cannot dispatch an action. Session/test activity blocks mutations.
+
+Regression launches use fresh isolated stores; explicit test roots are restricted
+to robot-hub-credentials-* under system temp and disable live calls. Four-process
+standalone persistence/relocation and real masked UI checks passed with dummy
+values. Actual API/model acceptance and corpus/context tasks remain open; see
+../testing/P05_CREDENTIALS.md. Earlier U018/U019 planning wording is historical.

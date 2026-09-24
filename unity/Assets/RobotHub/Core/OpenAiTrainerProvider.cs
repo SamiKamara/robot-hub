@@ -17,6 +17,7 @@ namespace RobotHub
         [Serializable] sealed class Content { public string type; public string text; }
         readonly HttpClient client;
         readonly string key,model;
+        internal static int RequestsStarted;
         public OpenAiTrainerProvider(string key,string model,HttpMessageHandler handler=null)
         {
             if(string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(model) || model.Length>120 ||
@@ -52,6 +53,7 @@ namespace RobotHub
             {
                 request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
                 request.Content=new StringContent(body,Encoding.UTF8,"application/json");
+                Interlocked.Increment(ref RequestsStarted);
                 using(var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellation))
                 {
                     if(!response.IsSuccessStatusCode) throw new InvalidOperationException("Provider HTTP failure "+(int)response.StatusCode);

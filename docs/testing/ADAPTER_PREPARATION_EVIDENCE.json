@@ -1,0 +1,60 @@
+{
+  "date": "2026-09-24",
+  "scope": "Hardware guard with in-memory bridge doubles; no SDK or physical robot",
+  "cwd": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub",
+  "base_revision": "3af17180880c834724498881bf937e758be2df5b",
+  "uncommitted": true,
+  "commands": [
+    "python tools/task.py test fast",
+    "python tools/task.py build windows",
+    "python tools/task.py smoke"
+  ],
+  "fast": {
+    "command": [
+      "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+      "-batchmode",
+      "-nographics",
+      "-quit",
+      "-projectPath",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+      "-executeMethod",
+      "RobotHub.Editor.HubTasks.Test",
+      "-logFile",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\fast.log"
+    ],
+    "exit_code": 0,
+    "passed": true,
+    "time": "2026-09-24T12:32:10+03:00"
+  },
+  "build": {
+    "command": [
+      "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+      "-batchmode",
+      "-nographics",
+      "-quit",
+      "-projectPath",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+      "-executeMethod",
+      "RobotHub.Editor.HubTasks.Build",
+      "-logFile",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+    ],
+    "exit_code": 0,
+    "passed": true,
+    "time": "2026-09-24T12:33:20+03:00",
+    "artifact_sha256": "ce4acb346fd644bc9b2434a7829defdf9e099472b8efc5a46302704a680bc7b1"
+  },
+  "smoke": {
+    "passed": true,
+    "exit_code": 0,
+    "exe_sha256": "76a4560e40ec43334f5300f52d45e74f55579709d5ea01eb838f24c7ac9e568b",
+    "screenshot": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shell.png",
+    "artifact_sha256": "ce4acb346fd644bc9b2434a7829defdf9e099472b8efc5a46302704a680bc7b1",
+    "scope": "shell and imported component API; no simulator/hardware acceptance"
+  },
+  "sources": {
+    "unity/Assets/RobotHub/Core/ContractChecks.cs": "3dc040ec7169fe76cebe7998248a36920b0827299cb284e231d4a2df73b8fa87",
+    "unity/Assets/RobotHub/Core/HardwareGateChecks.cs": "1ff199b84c1af83035268424b65c9f87b98f12b689fb1565b238c2d82d0fa134",
+    "unity/Assets/RobotHub/Core/HardwareGate.cs": "75bfe247ed587d307807a3d41e0d3e85643cfc97e4f9e70c952b41195ff3dfc0"
+  }
+}

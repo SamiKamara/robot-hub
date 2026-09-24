@@ -1,0 +1,1012 @@
+{
+  "files": [
+    {
+      "path": "Assets/Plugins/Google.Protobuf.meta",
+      "sha": "c9d3ca96b7145771f46a1621cb17c53e0b23fb06",
+      "size": 172
+    },
+    {
+      "path": "Assets/Plugins/Google.Protobuf/lib.meta",
+      "sha": "d415abf6ddb6be3fecd4319ff6f00e91fdcbf89d",
+      "size": 172
+    },
+    {
+      "path": "Assets/Plugins/Google.Protobuf/lib/net45.meta",
+      "sha": "b7670b6f7232af15e74ace38030fcdd3e0bb81c8",
+      "size": 172
+    },
+    {
+      "path": "Assets/Plugins/Google.Protobuf/lib/net45/Google.Protobuf.dll",
+      "sha": "38279874f82a8b58d2ec9e0d323d6556efe8e837",
+      "size": 131
+    },
+    {
+      "path": "Assets/Plugins/Google.Protobuf/lib/net45/Google.Protobuf.dll.meta",
+      "sha": "d6a537838eb6c3d5679a5fae67a923328f7978d8",
+      "size": 569
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core.Api.meta",
+      "sha": "f5d5149c2a54ccb3a705f995d650347a73eecb3f",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core.Api/lib.meta",
+      "sha": "88c1aedbae157da39fd8a270412afbbb191801f2",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core.Api/lib/net45.meta",
+      "sha": "8012e3d581b43f939034c5e8d17152147fe9de77",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core.Api/lib/net45/Grpc.Core.Api.dll",
+      "sha": "33fb8dc3fe7f0c9072d02334d53c0f9756dda7bd",
+      "size": 130
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core.Api/lib/net45/Grpc.Core.Api.dll.meta",
+      "sha": "7b939f861c82c80916fb3c519318a6f2307f50c4",
+      "size": 611
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core.meta",
+      "sha": "47737027eea8208c852320da4174a6edc19f95d5",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/lib.meta",
+      "sha": "0e284f0be56c40d8a5d515aa1b8659a9250205ff",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/lib/net45.meta",
+      "sha": "85acb0b286ba31c4b1303495db45f3f28ac739d2",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/lib/net45/Grpc.Core.dll",
+      "sha": "8be4747134d3b43b1b5c6daf8958c17ca05e6001",
+      "size": 131
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/lib/net45/Grpc.Core.dll.meta",
+      "sha": "f22a7c4c3b1f9f19f431288065799c3b890b3c05",
+      "size": 611
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/runtimes.meta",
+      "sha": "921669fdd34f0eee858210a32286c335fb9e2820",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/runtimes/win.meta",
+      "sha": "1491ee6f0d6f2d41b97a824738bdcf13ab1a58a5",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/runtimes/win/x64.meta",
+      "sha": "ac2a063f989deece7129835edfce556dfabdf8f8",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/runtimes/win/x64/grpc_csharp_ext.dll",
+      "sha": "c94690801649fd65da10167254125d982ccc5f0e",
+      "size": 133
+    },
+    {
+      "path": "Assets/Plugins/Grpc.Core/runtimes/win/x64/grpc_csharp_ext.dll.meta",
+      "sha": "a42f84fc8aaa3a9fa6ac83ae159a16341d4ba690",
+      "size": 2140
+    },
+    {
+      "path": "Assets/Plugins/System.Buffers.meta",
+      "sha": "c55cf0fcc4ac9864f88b8709de7af3690ee084f9",
+      "size": 172
+    },
+    {
+      "path": "Assets/Plugins/System.Buffers/lib.meta",
+      "sha": "754fcaee5f10e37ef51355f48d7b6390d9b49cbf",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/System.Buffers/lib/net45.meta",
+      "sha": "00368db2d4f4de95d8cb3584d83606d5fd301b39",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/System.Buffers/lib/net45/System.Buffers.dll",
+      "sha": "2b6f6fc3529fa2e0f56e4ebbbd3becaaef8f5376",
+      "size": 130
+    },
+    {
+      "path": "Assets/Plugins/System.Buffers/lib/net45/System.Buffers.dll.meta",
+      "sha": "6a9eae1c5b8bd0dcf106d34e9aecde5d71e26d68",
+      "size": 611
+    },
+    {
+      "path": "Assets/Plugins/System.Memory.meta",
+      "sha": "d75fe3632272c4cefa634420950784a5bb703816",
+      "size": 172
+    },
+    {
+      "path": "Assets/Plugins/System.Memory/lib.meta",
+      "sha": "eab9851920f36f9db159bb4c49cb7924e25136ce",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/System.Memory/lib/net45.meta",
+      "sha": "2d33fd95298c0c1f7b1c0fbcbef5152b0cc462e0",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/System.Memory/lib/net45/System.Memory.dll",
+      "sha": "0c5a892481df65584e16db69413f123a13616305",
+      "size": 131
+    },
+    {
+      "path": "Assets/Plugins/System.Memory/lib/net45/System.Memory.dll.meta",
+      "sha": "11af5eae04c85ab246b558bd8d293d523c871cd6",
+      "size": 611
+    },
+    {
+      "path": "Assets/Plugins/System.Runtime.CompilerServices.Unsafe.meta",
+      "sha": "918aaecd5b619eb74faa8c4754073d7d7f4324e9",
+      "size": 172
+    },
+    {
+      "path": "Assets/Plugins/System.Runtime.CompilerServices.Unsafe/lib.meta",
+      "sha": "b3a382aed11b2be417e9408be31b1fda861f6751",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/System.Runtime.CompilerServices.Unsafe/lib/net45.meta",
+      "sha": "4154241974e02c3764dff90c567f49bc0c4c1240",
+      "size": 214
+    },
+    {
+      "path": "Assets/Plugins/System.Runtime.CompilerServices.Unsafe/lib/net45/System.Runtime.CompilerServices.Unsafe.dll",
+      "sha": "4f3ee132aab29c1cda6ffb2c8c504fa61c1559b2",
+      "size": 130
+    },
+    {
+      "path": "Assets/Plugins/System.Runtime.CompilerServices.Unsafe/lib/net45/System.Runtime.CompilerServices.Unsafe.dll.meta",
+      "sha": "c3988cadd4e6333a0b469b605d7b68901bcd7687",
+      "size": 611
+    },
+    {
+      "path": "Assets/ReachyControlApp/Editor/ReachyStandaloneBuildPostprocessor.cs",
+      "sha": "7a6c973251ad22685b6dd3a639346ad8c0b78d84",
+      "size": 12912
+    },
+    {
+      "path": "Assets/ReachyControlApp/Editor/ReachyStandaloneBuildPostprocessor.cs.meta",
+      "sha": "5a7c3cafa3af413667ccfb751208c19bc426714d",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyAnimationCreator.cs",
+      "sha": "4fc4b92649540205f7310da5ac2edf020913e110",
+      "size": 30255
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyAnimationCreator.cs.meta",
+      "sha": "20333828db9a76f9f645749d850f6cbb2b9debe9",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyControlBootstrap.cs",
+      "sha": "a30776376c69a947ee3ce2db60dd3e469f9e9a54",
+      "size": 610
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyControlBootstrap.cs.meta",
+      "sha": "90e6f3f1c707ed3d221d0fb91212f056cde1ab3c",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyControlMode.cs",
+      "sha": "256608ff92702daed3cf81222aab4bf02b08db28",
+      "size": 124
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyControlMode.cs.meta",
+      "sha": "bacc54dece1e442b7adcba53f86023cb467105a5",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyGrpcClient.cs",
+      "sha": "d7018a6a2d134a5176fe75541505b2cec2f3dd75",
+      "size": 128261
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyGrpcClient.cs.meta",
+      "sha": "74de0428d43db5ee0883f1a6b1052be7efc5ab87",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyRuntimeControlUI.cs",
+      "sha": "c9322c57f21a6770eda427caf1e00541dc4f3a6a",
+      "size": 1284660
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/ReachyRuntimeControlUI.cs.meta",
+      "sha": "3ad75e415b40dfe24625647ea23db46da741be1d",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/VoiceAgentBridge.cs",
+      "sha": "4270548423243d487710478776ae551e3b8171c9",
+      "size": 80231
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/VoiceAgentBridge.cs.meta",
+      "sha": "82572c78e2d9ef2479ed1b87ed3a3fe9caffab7f",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/VoiceAgentStatusPanel.cs",
+      "sha": "f22e92704ba7d567b351729ab72f37cce9d8f6f9",
+      "size": 12510
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/VoiceAgentStatusPanel.cs.meta",
+      "sha": "47c30335b2006a291f4d6ac304bcb07f49058e39",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/VoiceCommandRouter.cs",
+      "sha": "ec150d65cfbeeb6d2df64e1833ab565e95c65119",
+      "size": 10649
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/VoiceCommandRouter.cs.meta",
+      "sha": "0de8b429f4911a50a13a1149b1be19dd984fd43c",
+      "size": 243
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/VoiceTranscriptIntentParser.cs",
+      "sha": "ca75ef13de08887b2fe8a5e2ceb63dbc059fd2af",
+      "size": 36129
+    },
+    {
+      "path": "Assets/ReachyControlApp/Scripts/VoiceTranscriptIntentParser.cs.meta",
+      "sha": "b5a63faf60ba0f6d600ad5babfa8547992abb7a7",
+      "size": 254
+    },
+    {
+      "path": "Assets/Scenes/OfficeScene.unity",
+      "sha": "7a1b7eb05e67a88690aa0d60e18bc72430bd15cc",
+      "size": 79661
+    },
+    {
+      "path": "Assets/Scenes/OfficeScene.unity.meta",
+      "sha": "629f5182fe81ee963c3a9cf4d92b58aacca3c2ba",
+      "size": 155
+    },
+    {
+      "path": "Assets/Scenes/SampleScene.unity",
+      "sha": "1c0360ef8b17461081176990c25e25a60ecc7611",
+      "size": 29263
+    },
+    {
+      "path": "Assets/Scenes/SampleScene.unity.meta",
+      "sha": "952bd1e9e110583d94b471a30ff4ddd69f4aee7d",
+      "size": 155
+    },
+    {
+      "path": "Assets/Scenes/SampleSceneSettings.lighting",
+      "sha": "d9e859168cd7c88a0bd50e4844b88b2bb10ce080",
+      "size": 1722
+    },
+    {
+      "path": "Assets/Scenes/SampleSceneSettings.lighting.meta",
+      "sha": "3d503589d761e4addb4f82c712143af4ff5a2aaf",
+      "size": 182
+    },
+    {
+      "path": "LICENSE",
+      "sha": "c1c3390e6960692f4fc2dfa21a8298916db6eb22",
+      "size": 19129
+    },
+    {
+      "path": "Packages/ReachySimulator/Editor.meta",
+      "sha": "366ba3d679d26c1a2c68b34843989800f65f370c",
+      "size": 172
+    },
+    {
+      "path": "Packages/ReachySimulator/Editor/DownloadTask.cs",
+      "sha": "d5367abfa6683e8c542f8f0a502caf3de58ec348",
+      "size": 3399
+    },
+    {
+      "path": "Packages/ReachySimulator/Editor/DownloadTask.cs.meta",
+      "sha": "d8e14446fd6a561f3f6ec31d59e1ed20685147dd",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Editor/Editor.asmdef",
+      "sha": "3e3fc5a791371d7a67ba0fb12ea3f2e7d2ce6f3e",
+      "size": 22
+    },
+    {
+      "path": "Packages/ReachySimulator/Editor/Editor.asmdef.meta",
+      "sha": "e40dc090def72b1b68f619e4aadf69a120a0108c",
+      "size": 166
+    },
+    {
+      "path": "Packages/ReachySimulator/Editor/MenuConfiguration.cs",
+      "sha": "0f009a2ef9145a8e830b6cf22a3d4fe8915d902b",
+      "size": 292
+    },
+    {
+      "path": "Packages/ReachySimulator/Editor/MenuConfiguration.cs.meta",
+      "sha": "f4d9135cfdad2e44f7d6439431abe64f27ecbeba",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials.meta",
+      "sha": "86561545ca4f02d5ad4d8dcc09fc06e815385819",
+      "size": 172
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Dynamixel_body.mat",
+      "sha": "682a485c401d87238f2babfdbe50433da766d127",
+      "size": 2066
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Dynamixel_body.mat.meta",
+      "sha": "a50d5706fe3da65478486d3b8620ab1053206420",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Dynamixel_horn.mat",
+      "sha": "07665c0882f5cf5229beef07e704b33fce0a8063",
+      "size": 2061
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Dynamixel_horn.mat.meta",
+      "sha": "1bac7dd73062c2844a7900e0e8eb3c3e63698011",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Gripper.physicMaterial",
+      "sha": "468d06e335f814112570e37cffca5a1e20ad567c",
+      "size": 320
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Gripper.physicMaterial.meta",
+      "sha": "fa6ff782659709b93e9c710ebf88b895e07989bb",
+      "size": 189
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/LogoPollen.jpg",
+      "sha": "d2d36b284602accc1372eda4d014338367219058",
+      "size": 130
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/LogoPollen.jpg.meta",
+      "sha": "76df05c88ea33594424b4d416bd95fbe02a49de2",
+      "size": 2085
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/MJF_painted.mat",
+      "sha": "0775447cf2ba16f83c80c80c258e7f5e87ca9272",
+      "size": 2035
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/MJF_painted.mat.meta",
+      "sha": "72887d069f84f2c3ace85e4afb9227707f87e67c",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/MJF_raw.mat",
+      "sha": "f173bccf49fe492ccb667c01fea58287c39c746f",
+      "size": 2059
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/MJF_raw.mat.meta",
+      "sha": "eba3b2a12419c767916f7bba418e2bbdf8b09771",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_color.mat",
+      "sha": "5a72c93956fa7df24bd3f34561f4dbf16dbfdbcd",
+      "size": 2061
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_color.mat.meta",
+      "sha": "848dfdfcc5d568f57ba8c0d3f6d335b9c6929261",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_dark_blue_color.mat",
+      "sha": "22a0c03555dba315ef0671169c76b2b647be92f4",
+      "size": 2071
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_dark_blue_color.mat.meta",
+      "sha": "53ad8d81977d4c0b08b4b2da82bbfc4a9dae2433",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_light_blue_color.mat",
+      "sha": "8b4db440b6d727dccd33722050cc9dfbd914cd1a",
+      "size": 2072
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_light_blue_color.mat.meta",
+      "sha": "16d7097a77366e9c95b6a337a06f0484a723646c",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_red_color.mat",
+      "sha": "a02f4a4106737747424ec1efe16dc0196284ccb2",
+      "size": 2063
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_red_color.mat.meta",
+      "sha": "655046435e76dba57b3fb0f06af7ddddc60b0b01",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_yellow_color.mat",
+      "sha": "0ca544328ac4ca70813bbe09a9762ea9ba60a0da",
+      "size": 2067
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Pollen_yellow_color.mat.meta",
+      "sha": "fefa85bfdfb9a009084dcf9e529ffc733cb39142",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Prototype Black Grid.mat",
+      "sha": "9bea3e79922e86a19a53e9dbeba8059c5984e151",
+      "size": 814
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/Prototype Black Grid.mat.meta",
+      "sha": "dc7e26257fa15ec63788bfc0dbff31649e927eee",
+      "size": 182
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/aluminium.mat",
+      "sha": "4cbde623565af8a8d6a58968b5764fd4015d7be8",
+      "size": 2056
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/aluminium.mat.meta",
+      "sha": "4b054a0c40804e61f073d2bbcf06f5a17f5505db",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/aluminium_anodized_black.mat",
+      "sha": "7e3c228e802b9ef1e78a6a3ed57d15488125a274",
+      "size": 2075
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/aluminium_anodized_black.mat.meta",
+      "sha": "2ed0bb45d0efcc89b0f5c2775a8c6eadfd514565",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/fabric.mat",
+      "sha": "2d69b895e19ea7829ccda1e6c42e9c6278ae3097",
+      "size": 2133
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/fabric.mat.meta",
+      "sha": "0cc59b6d2ccb0d8429fe1ab6a8ec640a114c733f",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/galvanized_steel.mat",
+      "sha": "a4fe7c08f8bd95a6a1ff7b4300a154be61ba4e52",
+      "size": 2044
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/galvanized_steel.mat.meta",
+      "sha": "9c68daea86bdaa1b84b8a10a6eda731984220759",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/glass.mat",
+      "sha": "a4dfc8c6f23d8acd4208983a84c30369e122ca8f",
+      "size": 2291
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/glass.mat.meta",
+      "sha": "0baba4265c3ffc9c219f9ef0ff8065f90bf97942",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/homepage_feature.png",
+      "sha": "2e66067c13cd00cee901968e64a8cb12932815aa",
+      "size": 131
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/homepage_feature.png.meta",
+      "sha": "a473c58dd0ce7dc54a886c7f157ac06e59d821a1",
+      "size": 2085
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/iris_color.mat",
+      "sha": "4a84cd27f60d1b01ab3318ee1d23a565ecbb8b40",
+      "size": 2059
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/iris_color.mat.meta",
+      "sha": "eb31be470c93b79d67e2439230bf02f473f166d2",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/lens_body.mat",
+      "sha": "14a513cdb36ddfe2e8ec0aaec5e0664549596627",
+      "size": 2100
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/lens_body.mat.meta",
+      "sha": "6a5aba775b65f044e1140e0bce68529ba18bc439",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/mariniere.jpg",
+      "sha": "5de4b47e572e1509da4d8672e190300663c651d8",
+      "size": 130
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/mariniere.jpg.meta",
+      "sha": "778894181c60c0ba2d09e1fab90b6944dbeb7e7d",
+      "size": 1935
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/metal_screw.mat",
+      "sha": "300b788b5523ae8c1a4c5e44050856d6a35f3d37",
+      "size": 2065
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/metal_screw.mat.meta",
+      "sha": "428ead118df4c83a26eac936e9b327daa577a1a7",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/plastic_black_matte.mat",
+      "sha": "24fd02133c970ba9e120c49b44c4ecc0f78eee6c",
+      "size": 2045
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/plastic_black_matte.mat.meta",
+      "sha": "bf856d127c584392180b85a6add50f0bbebe67a8",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/plastic_diffuse_white.mat",
+      "sha": "66f8ab7ff95a348c3bbbd22cc381ea1ebcaa9503",
+      "size": 2049
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/plastic_diffuse_white.mat.meta",
+      "sha": "f4f8c9997c72d1dec80fc61820364ff9ee4887c9",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/plastic_glossy_black.mat",
+      "sha": "db75b6aebb1b57bf2109cb059d35d9d0ec6c1afa",
+      "size": 2048
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/plastic_glossy_black.mat.meta",
+      "sha": "cd11eb5273a67a8d45522a3406a87fb60f617c52",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/rubber_black.mat",
+      "sha": "2057e0888b21f5b081380225cee07625eed63117",
+      "size": 2064
+    },
+    {
+      "path": "Packages/ReachySimulator/Materials/rubber_black.mat.meta",
+      "sha": "863775506d2281a77856a9e6dc3acb54386af0df",
+      "size": 188
+    },
+    {
+      "path": "Packages/ReachySimulator/Meshes.meta",
+      "sha": "67d68fe0dc3f20e2bfc4001ccc9f7d2d9c20badb",
+      "size": 172
+    },
+    {
+      "path": "Packages/ReachySimulator/Meshes/reachy_articulations_ready.fbx",
+      "sha": "9bf67b3aa7b3f622fa99a85b91c5abc5cf31033e",
+      "size": 132
+    },
+    {
+      "path": "Packages/ReachySimulator/Meshes/reachy_articulations_ready.fbx.meta",
+      "sha": "f851c6660c14897e76604bba7df711c1799bd3db",
+      "size": 11129
+    },
+    {
+      "path": "Packages/ReachySimulator/Plugins.meta",
+      "sha": "868a9357682598531bd297b257d06db89982ae64",
+      "size": 172
+    },
+    {
+      "path": "Packages/ReachySimulator/Plugins/Arm_kinematics.dll",
+      "sha": "010a99be84e7d6a097e86d4c8b36a902579f9c67",
+      "size": 132
+    },
+    {
+      "path": "Packages/ReachySimulator/Plugins/Arm_kinematics.dll.meta",
+      "sha": "a9df5244fe0c3df686c3bf2b02c117fef843dd39",
+      "size": 526
+    },
+    {
+      "path": "Packages/ReachySimulator/Plugins/libArm_kinematics.dylib",
+      "sha": "a84d8b6144621f50faa68fa708c4e797bb0d9e3d",
+      "size": 131
+    },
+    {
+      "path": "Packages/ReachySimulator/Plugins/libArm_kinematics.dylib.meta",
+      "sha": "ff2fa07ddf42ecb440f6ccb3683da4c9321ea145",
+      "size": 616
+    },
+    {
+      "path": "Packages/ReachySimulator/Plugins/libArm_kinematics.so",
+      "sha": "59d7338b36b855f689d9b39b30a0f20df2f442bf",
+      "size": 131
+    },
+    {
+      "path": "Packages/ReachySimulator/Plugins/libArm_kinematics.so.meta",
+      "sha": "8f115e8543528d6d66f1a8327ff66a6ad0f71c28",
+      "size": 526
+    },
+    {
+      "path": "Packages/ReachySimulator/Prefabs.meta",
+      "sha": "5134fc1375a01228a986659099fe2750bcc295c2",
+      "size": 172
+    },
+    {
+      "path": "Packages/ReachySimulator/Prefabs/Reachy.prefab",
+      "sha": "a8a6349eeb79ab637488e0bc39d59ae822312c03",
+      "size": 135799
+    },
+    {
+      "path": "Packages/ReachySimulator/Prefabs/Reachy.prefab.meta",
+      "sha": "e6818e26eba36cc9bd820b3e6c3badac3ea0b39d",
+      "size": 154
+    },
+    {
+      "path": "Packages/ReachySimulator/Prefabs/Server.prefab",
+      "sha": "f1117194f82daf82c642d8cc27fac7d591167e77",
+      "size": 1735
+    },
+    {
+      "path": "Packages/ReachySimulator/Prefabs/Server.prefab.meta",
+      "sha": "94ac8b8746c9bc2fb51f9fffafababbfca93ff92",
+      "size": 154
+    },
+    {
+      "path": "Packages/ReachySimulator/Prefabs/Support.prefab",
+      "sha": "94375c5dfa2a4eac6de6914d31d0a7b3f31b2b84",
+      "size": 4761
+    },
+    {
+      "path": "Packages/ReachySimulator/Prefabs/Support.prefab.meta",
+      "sha": "134e8ee02cb89b2601c23477e4386c5b713b7cb0",
+      "size": 154
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts.meta",
+      "sha": "e9790edc2e79978e13826ba37a7cceeb9942a40d",
+      "size": 172
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ArmKinematics.cs",
+      "sha": "2c6f88e78d9f4bdfbcd255108f7d8092dd87e24f",
+      "size": 45627
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ArmKinematics.cs.meta",
+      "sha": "27ac5cb2e4ebe680412d69f47a938adfb5924b09",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ArmKinematicsGrpc.cs",
+      "sha": "535f8b23abc84d6d9444feeab4464c6f81e450c6",
+      "size": 10677
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ArmKinematicsGrpc.cs.meta",
+      "sha": "dbd64409ab2e026465b74b07d866b262b45dc21f",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/CameraReachy.cs",
+      "sha": "c892321e6b8a65d6791c17c2b322e8283932ff9e",
+      "size": 78434
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/CameraReachy.cs.meta",
+      "sha": "c144cb321e878011892f109715426577666b85dd",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/CameraReachyGrpc.cs",
+      "sha": "3473b1321b8645b8ef88f699c21d3427476bc37e",
+      "size": 28316
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/CameraReachyGrpc.cs.meta",
+      "sha": "c8cb5a2a7b292ce5e99803784d009c49078ed09f",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/CameraServiceServer.cs",
+      "sha": "29a99c0c440a52ba29f9907c6f01fa423de32e00",
+      "size": 5047
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/CameraServiceServer.cs.meta",
+      "sha": "eedd4625644d6d6e03d4f7b1c20a378c7e09b846",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Fan.cs",
+      "sha": "574ee4a7f762d07dd82b6eaf30089f64352cbc3b",
+      "size": 56592
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Fan.cs.meta",
+      "sha": "1c12ba1a701ff3d3c1fabe2ceed122352e02fb19",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/FanGrpc.cs",
+      "sha": "66636a31d7a4a9d9a5f3a60b24bd70c918e01c58",
+      "size": 13393
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/FanGrpc.cs.meta",
+      "sha": "f071e06e3fdbace5dda1e39de75ebcdb1ef21f52",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ForceSensor.cs",
+      "sha": "cb94c6d8dc50e7c4834b838aaef0c55d02399fa2",
+      "size": 690
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ForceSensor.cs.meta",
+      "sha": "c301dcbd6548272bd28cdad7e4838de06b40c06d",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/FullbodyCartesianCommand.cs",
+      "sha": "c8e08ea5da49306de8238a9afd35ebb03b13c8e1",
+      "size": 20569
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/FullbodyCartesianCommand.cs.meta",
+      "sha": "970d2e401ba99a0f6ed449839f371bd2f2dbd338",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/FullbodyCartesianCommandGrpc.cs",
+      "sha": "b607f0333ed1cad1390173327c3eaf1a77dfed54",
+      "size": 10744
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/FullbodyCartesianCommandGrpc.cs.meta",
+      "sha": "4cab8d16f8af522f191829a21efdb8638dfe2c14",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Joint.cs",
+      "sha": "a8140e3e6e4df54c0666c202e90a9d7c5757893c",
+      "size": 121948
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Joint.cs.meta",
+      "sha": "6e53d12c0fb696e9f2e98dbfe7c27572ec633806",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/JointController.cs",
+      "sha": "40993e7ffd9a5477dc27ccce52e1e9ef0e3612f7",
+      "size": 1731
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/JointController.cs.meta",
+      "sha": "1c26ad1040c01ce6550ceaf02030459a480e9c75",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/JointGrpc.cs",
+      "sha": "ebb7cad09380b40bbe3597154a6d2ea0a4071b82",
+      "size": 17677
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/JointGrpc.cs.meta",
+      "sha": "6da52a53731ed0aa76fb8f85666b01a52f65c7a8",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/JointServiceServer.cs",
+      "sha": "28d237b5d86cc1d3ca28b3f4eecbc763e8d4e017",
+      "size": 30006
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/JointServiceServer.cs.meta",
+      "sha": "8abad6c0041818c7b2bf17432dc77cb39b2f8161",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Kinematics.cs",
+      "sha": "574d4f8bd7939225c8c17f6c8786fb2658897df2",
+      "size": 22186
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Kinematics.cs.meta",
+      "sha": "7e790825f7bdc01dc858566676eb27458de591ee",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/MobilePlatformReachy.cs",
+      "sha": "5cd88d5d2d24c3c16be1cf9580f6fb488eaa203c",
+      "size": 134721
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/MobilePlatformReachy.cs.meta",
+      "sha": "e6ad7a4367169f746073eb6bb29effccf2fbb696",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/MobilePlatformReachyGrpc.cs",
+      "sha": "8d4f2b578711583dca883838dc9717541ed6bf8c",
+      "size": 50186
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/MobilePlatformReachyGrpc.cs.meta",
+      "sha": "7fb1fce6b64bb6a4eb5fa42e8703a7abd2dcfc80",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ObjInReachyFrame.cs",
+      "sha": "a43af3c8e8121b4df9c57d2188c8b759b2e790b7",
+      "size": 915
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ObjInReachyFrame.cs.meta",
+      "sha": "3109b8dadd9398d7b6430966f7d1d8611a696f5a",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/OrbitaKinematics.cs",
+      "sha": "bba2f8181b8eeca29f62b299797a919eba2236b8",
+      "size": 7440
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/OrbitaKinematics.cs.meta",
+      "sha": "5e2a9d9fd729b4a7078da2570dc61942a6a1a667",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Reachy.asmdef",
+      "sha": "25e134b741ad8c30d8796db48f17e90d79c25061",
+      "size": 286
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Reachy.asmdef.meta",
+      "sha": "1fec7aef7044949ec71790a1bfb435bffbb4dd13",
+      "size": 166
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ReachyController.cs",
+      "sha": "79adb77b6b1bf4e5209f86d9172f389be422d5f6",
+      "size": 17099
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ReachyController.cs.meta",
+      "sha": "8aba927cbd41b11f6cf50d31c7781dcff1aa5712",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ResetRobot.cs",
+      "sha": "71d388586ad492da8e9abad66a731fee1e16c4cf",
+      "size": 3608
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/ResetRobot.cs.meta",
+      "sha": "3d46842ebd85cbbf09b233b625fc6c687f499b73",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/RestartSignal.cs",
+      "sha": "8fe7397dfd71d9b14f24ecaa11509805008e09c9",
+      "size": 13211
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/RestartSignal.cs.meta",
+      "sha": "0036d5d67129c3fe853e77bf6f907ce82c5284c7",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/RestartSignalGrpc.cs",
+      "sha": "ed346b10847969b80501570c414d8390cf98c830",
+      "size": 7619
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/RestartSignalGrpc.cs.meta",
+      "sha": "69ff67d09f6b32a952bca3eb9b38037bb8a59afa",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Sensor.cs",
+      "sha": "438228bcdb986515b9d240efbfe5e1bc99d8e84f",
+      "size": 53043
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Sensor.cs.meta",
+      "sha": "0caba141ed67221814e4e096bc60369dc90517fa",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/SensorGrpc.cs",
+      "sha": "25c070145d7a3b99f6a1cd8be59b9bbcbae1d206",
+      "size": 12926
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/SensorGrpc.cs.meta",
+      "sha": "c08d8219c896f0bf186cba34b52a997854793077",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Trajectory.cs",
+      "sha": "d4f7219ccb218cf44cba3180d14ac9564d03f190",
+      "size": 20084
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/Trajectory.cs.meta",
+      "sha": "be57be2903860966441e4770d030e8dac68f7b25",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/TrajectoryGrpc.cs",
+      "sha": "a6ba0e331be84039d2625e402bfbbc19cfb88062",
+      "size": 7924
+    },
+    {
+      "path": "Packages/ReachySimulator/Scripts/TrajectoryGrpc.cs.meta",
+      "sha": "76ef6199aa271ea2772ef9e1bede0cdc8c76f7a6",
+      "size": 243
+    },
+    {
+      "path": "Packages/ReachySimulator/package.json",
+      "sha": "01a38f1bee41208f253aec735d9e9c0d3cc3b37b",
+      "size": 695
+    },
+    {
+      "path": "Packages/ReachySimulator/package.json.meta",
+      "sha": "8cc6e20a83e0242f67004af930ed015590c4bae6",
+      "size": 163
+    },
+    {
+      "path": "Packages/manifest.json",
+      "sha": "7cc7420586a145e33a6d7420a5011baaf3c8125d",
+      "size": 1722
+    },
+    {
+      "path": "Packages/packages-lock.json",
+      "sha": "31a8e81ec25ed0cc7552c6339e48ccf355fae51b",
+      "size": 8998
+    },
+    {
+      "path": "ProjectSettings/ProjectVersion.txt",
+      "sha": "6c676f051194a5fc9526daf36216fcf70ece5265",
+      "size": 85
+    }
+  ],
+  "repository": "https://github.com/SamiKamara/reachy1-unityproject",
+  "revision": "40767e74639ccbd934e29bb0639c992bd068d310",
+  "treeTruncated": false
+}

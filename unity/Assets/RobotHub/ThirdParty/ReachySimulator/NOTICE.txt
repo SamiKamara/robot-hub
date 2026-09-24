@@ -1,0 +1,28 @@
+Reachy Simulator JointController compatibility sample
+
+Source: SamiKamara/reachy1-unityproject
+Revision: 40767e74639ccbd934e29bb0639c992bd068d310
+URL: https://github.com/SamiKamara/reachy1-unityproject/blob/40767e74639ccbd934e29bb0639c992bd068d310/Packages/ReachySimulator/Scripts/JointController.cs
+Package: com.pollenrobotics.reachysimulator 1.2.0
+Package author: Pollen Robotics (https://www.pollen-robotics.com)
+Source application contributor: Sami Kamara / Sami Nikkanen (repository owner)
+License declared by source package and repository: CC-BY-NC-SA-4.0
+License URL: https://creativecommons.org/licenses/by-nc-sa/4.0/
+Full source license is retained as LICENSE.txt. No warranties are provided.
+
+JointController.cs was copied unchanged. SHA-256:
+46d7b8c60074eb3688aa10843570994c9d20784e830fe41bc011b5a203cb6b13
+Robot Hub adds a separate compatibility probe; this file is not yet used by a robot simulator.
+Compilation and a public-API smoke check do not validate joint dynamics, stopping or hardware.
+P02 visual migration (2026-09-24): Resources/ReachyVisual contains the source Reachy
+prefab, FBX mesh, materials and their original metadata from the same revision/package.
+The prefab is adapted: removed all MonoBehaviours, cameras, colliders and articulation
+components; retained transforms and mesh renderers only. New deterministic local
+joint service drives elbow offsets. This is a kinematic visualization, not the original
+physics simulator or a hardware model. Adapted visual assets retain CC-BY-NC-SA-4.0.
+Exact upstream blob IDs, downloaded SHA-256 hashes (including verified LFS mesh) and
+the adapted prefab hash are recorded in docs/architecture/REACHY_VISUAL_IMPORT.json.
+The source prefab's Left/Right Shoulder Cap mesh references (4300002/4300004)
+do not resolve in the source FBX under the pinned editor. Their two decorative
+MeshFilter/Renderer pairs were removed; transforms and joint hierarchy remain.
+No source gRPC/native binaries, server, voice environment or network bootstrap is included.

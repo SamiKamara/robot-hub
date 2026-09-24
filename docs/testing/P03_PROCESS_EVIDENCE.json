@@ -1,0 +1,128 @@
+{
+  "date": "2026-09-24",
+  "cwd": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub",
+  "uncommitted": true,
+  "scope": "P03 local process fixture; no SDK/network/physical robot",
+  "results": {
+    "build": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Build",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-09-24T12:52:27+0300",
+      "artifact_sha256": "cd6d1b1b8c4c380a99e4de0eb1c4ef36f8911871c3ce004f234cd81cc3342057"
+    },
+    "integration": {
+      "command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-pz5eiwfq\\app\\RobotHub.exe",
+        "--integration-smoke",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\integration.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "bridge_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-pz5eiwfq\\app\\RobotHub.exe",
+        "--bridge-smoke",
+        "--bridge-python",
+        "C:\\Program Files\\Python314\\python.exe",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\bridge.log"
+      ],
+      "bridge_exit_code": 0,
+      "shutdown_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-pz5eiwfq\\app\\RobotHub.exe",
+        "--shutdown-smoke",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shutdown.log"
+      ],
+      "shutdown_exit_code": 0,
+      "captures": {
+        "shutdown-blocked.png": "3c757799740aad391c1269746da1d7fd8f40118d1db039005c58ccda569da7f6",
+        "shutdown-recovered.png": "17e6d41cd5bb281691408c7b9f34d8b2c04556c2fa03899ac58bb36b73e429ea"
+      },
+      "backend": "simulated",
+      "scope": "packaged session lifecycle; no SDK/audio/model services",
+      "artifact_sha256": "cd6d1b1b8c4c380a99e4de0eb1c4ef36f8911871c3ce004f234cd81cc3342057"
+    },
+    "simulation-reachy": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "reachy",
+        "--app",
+        "personal-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-reachy.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "reachy",
+      "app": "personal-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "cd6d1b1b8c4c380a99e4de0eb1c4ef36f8911871c3ce004f234cd81cc3342057",
+      "time": "2026-09-24T12:53:00+0300",
+      "screenshots": {
+        "reachy-initial.png": "17e6d41cd5bb281691408c7b9f34d8b2c04556c2fa03899ac58bb36b73e429ea",
+        "reachy-moving.png": "d3d20615f98098023fccb96fe89897bc90c93c977e30bd269cd73daef8cd0b66",
+        "reachy-stopped.png": "b0243adfc1812ea5e16af1d9305d82067d9b639dee0b15756fe68aa92f9f5290",
+        "reachy-completed.png": "209be94b72c0c4a4613b6808858514c877e923891f968d5001ae003d996a1490"
+      }
+    },
+    "simulation-spot": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "spot",
+        "--app",
+        "exercise-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-spot.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "spot",
+      "app": "exercise-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "cd6d1b1b8c4c380a99e4de0eb1c4ef36f8911871c3ce004f234cd81cc3342057",
+      "time": "2026-09-24T12:53:05+0300",
+      "screenshots": {
+        "spot-initial.png": "a3ea67c01b27f39036c521f733a871a4e1eb83b9d1abe2f75058d1efff1618ca",
+        "spot-moving.png": "52b3ae636d27e8b441d84eb46f0eb72c8fa259ecdaf0e7b14d1a91446867ba76",
+        "spot-stopped.png": "2d145c9b2fb8ccb1323d776af4535f1c5f43e5f4e027088cf0cadc79e7a2279a",
+        "spot-completed.png": "72eecec9c912ede659fc20d41a98b6b971662a2664d4c2c108147ba59dd28080",
+        "spot-body.png": "c2e4c999d80271e807c2c576ee37f04a23fbc03dfcb5a41853817a5dc65e2aa3"
+      }
+    }
+  },
+  "sources": {
+    "services/bridge_fixture.py": "6a1c85f35ddc0766f7e3ade1dd92e251fa334769da64bb55e8f861ad9546d554",
+    "unity/Assets/RobotHub/Core/LocalBridgeFixture.cs": "9fe262349e4c73957efa3f9d4bd289eceb34c0fc9c26ee8cf57e745681ff9520",
+    "unity/Assets/RobotHub/Core/SessionCoordinator.cs": "2f3decf0b9967a018a3bcef5af8ecbb2d21a858adc822c9186d4063cdd60f51e",
+    "unity/Assets/RobotHub/Core/SessionServices.cs": "5aba096ed8b45ff73f5f8eba630ee5928145196c91343c69e142b9e88b81ee4f",
+    "unity/Assets/RobotHub/Core/HubShell.cs": "92f2f20ae69e83f0d119b0bd3f4aaa8957501d6e23b826e06334ac01d06845c7",
+    "tools/task.py": "38da195616bc885b891d7fae33c9c6a31d868f4a222b50a561615e6dae1a6217"
+  }
+}

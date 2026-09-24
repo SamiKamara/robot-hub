@@ -1,0 +1,70 @@
+{
+  "date": "2026-09-24",
+  "scope": "handoff documentation consistency and pre-commit validation; no runtime change",
+  "cwd": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub",
+  "next": "P05 in-app protected persistent credentials, then actual live verification and corpus/A-F",
+  "checks": {
+    "local_markdown_links": "pass",
+    "staged_secret_patterns": "no matches; heuristic scan",
+    "generated_outputs_excluded": "pass",
+    "desktop_shortcut_target_arguments_workdir": "pass",
+    "fast": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Test",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\fast.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-09-24T18:31:40+0300"
+    },
+    "integration": {
+      "command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-bpl2xbon\\app\\RobotHub.exe",
+        "--integration-smoke",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\integration.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "bridge_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-bpl2xbon\\app\\RobotHub.exe",
+        "--bridge-smoke",
+        "--bridge-python",
+        "C:\\Program Files\\Python314\\python.exe",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\bridge.log"
+      ],
+      "bridge_exit_code": 0,
+      "shutdown_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-bpl2xbon\\app\\RobotHub.exe",
+        "--shutdown-smoke",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shutdown.log"
+      ],
+      "shutdown_exit_code": 0,
+      "captures": {
+        "shutdown-blocked.png": "f5677c27358a0d841f8ceaf163df300e460a5bb2f6f6c490c9cc1153b7ce762d",
+        "shutdown-recovered.png": "02238058d0bf64e5700596ad41278ea49110a29ebe468906b0bfc67d4936f174"
+      },
+      "backend": "simulated",
+      "scope": "packaged session lifecycle; no SDK/audio/model services",
+      "artifact_sha256": "44343542315fa757ad364bb4faffad456c6277038f6e92797448ccfa27e9e7e8"
+    }
+  },
+  "limitations": [
+    "No persistent credential UI/storage implemented",
+    "No live API success established",
+    "No physical robots tested",
+    "Unity serialized assets retain generated trailing spaces; whitespace check ignores blank-at-eol"
+  ]
+}

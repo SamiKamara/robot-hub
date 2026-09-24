@@ -1,0 +1,10 @@
+{
+  "robotId": "reachy",
+  "applicationId": "personal-trainer",
+  "backend": "simulated",
+  "dialogueProvider": "fixture",
+  "audio": "text-test",
+  "robotInstanceId": null,
+  "hardwareModel": null,
+  "note": "Documentation only. Provider credentials will be entered/saved in the in-app settings under LOCAL_CREDENTIALS.md; implementation pending. The secret lives in a separate Windows-protected local store, never in this JSON. Model/provider preferences are scoped by robot/app/backend."
+}

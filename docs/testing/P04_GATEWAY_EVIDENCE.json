@@ -1,0 +1,67 @@
+{
+  "date": "2026-09-24",
+  "cwd": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub",
+  "uncommitted": true,
+  "scope": "Typed simulation command gateway; no external parser/provider",
+  "results": {
+    "build": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Build",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-09-24T12:57:41+0300",
+      "artifact_sha256": "1b1d160485d35e258562b944c8563205b21b247d52ddb968df6171fbcd098270"
+    },
+    "integration": {
+      "command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-4bulb0qx\\app\\RobotHub.exe",
+        "--integration-smoke",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\integration.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "bridge_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-4bulb0qx\\app\\RobotHub.exe",
+        "--bridge-smoke",
+        "--bridge-python",
+        "C:\\Program Files\\Python314\\python.exe",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\bridge.log"
+      ],
+      "bridge_exit_code": 0,
+      "shutdown_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-4bulb0qx\\app\\RobotHub.exe",
+        "--shutdown-smoke",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shutdown.log"
+      ],
+      "shutdown_exit_code": 0,
+      "captures": {
+        "shutdown-blocked.png": "f7b4433b8c28d16ebff330e5c9597621deea27a29ba6bccc84fd2bfba20cd168",
+        "shutdown-recovered.png": "17e6d41cd5bb281691408c7b9f34d8b2c04556c2fa03899ac58bb36b73e429ea"
+      },
+      "backend": "simulated",
+      "scope": "packaged session lifecycle; no SDK/audio/model services",
+      "artifact_sha256": "1b1d160485d35e258562b944c8563205b21b247d52ddb968df6171fbcd098270"
+    }
+  },
+  "sources": {
+    "unity/Assets/RobotHub/Core/CommandGateway.cs": "00cebb021ba222c126bc8809b1d4a897f8b367f64156312ac0aeb53e186ea53c",
+    "unity/Assets/RobotHub/Core/CommandGatewayChecks.cs": "76b291c29053178101017cc18819e1c3482631415df1cee68453c65e335a9bc2",
+    "unity/Assets/RobotHub/Core/HubShell.cs": "667dd7633ca141dcc9287b19e4b1fed1c6e9255c44d0964cfa4c52e95db66ad6",
+    "unity/Assets/RobotHub/Core/Simulation/SimulationSession.cs": "4c2e5d23bd0ad11d9c41a534299a0306d25cb78c050a64688963898e8ec3610d"
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "date": "2026-09-24",
+  "cwd": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub",
+  "uncommitted": true,
+  "scope": "Packaged simulated cleanup failure, real Unity quit veto, recovery; no hardware or SDK",
+  "results": {
+    "build": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Build",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-09-24T12:46:29+0300",
+      "artifact_sha256": "0afc07f6f00e1f9f8b14b27837a80f1dfb04856112b2f74aa0406f28880d9f3b"
+    },
+    "integration": {
+      "command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-0_eayutd\\app\\RobotHub.exe",
+        "--integration-smoke",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\integration.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "shutdown_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-0_eayutd\\app\\RobotHub.exe",
+        "--shutdown-smoke",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shutdown.log"
+      ],
+      "shutdown_exit_code": 0,
+      "captures": {
+        "shutdown-blocked.png": "f7b4433b8c28d16ebff330e5c9597621deea27a29ba6bccc84fd2bfba20cd168",
+        "shutdown-recovered.png": "17e6d41cd5bb281691408c7b9f34d8b2c04556c2fa03899ac58bb36b73e429ea"
+      },
+      "backend": "simulated",
+      "scope": "packaged session lifecycle; no SDK/audio/model services",
+      "artifact_sha256": "0afc07f6f00e1f9f8b14b27837a80f1dfb04856112b2f74aa0406f28880d9f3b"
+    }
+  },
+  "sources": {
+    "unity/Assets/RobotHub/Core/HubShell.cs": "7d8c74a54c9fc39c302e697cf0decbe6b1968965c817fcaefb7752099b0a3ce7",
+    "tools/task.py": "4978ec35b8368aba9471d0e00042f9fa229a3e6d095164c07bc9d535961eba8c"
+  }
+}

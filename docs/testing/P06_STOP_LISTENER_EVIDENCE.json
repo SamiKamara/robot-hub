@@ -1,0 +1,548 @@
+{
+  "date": "2026-09-25",
+  "source_base": "8c0fe81c11b83e58632b978d133d0751042ce45d",
+  "working_changes": true,
+  "artifact_sha256": "fc8e3600fd03e1122e442c9f9bd8f56e1b7e9f781952035f15d101142c90f278",
+  "verified_manifest_files": 199,
+  "final_speech_acceptance": {
+    "passed": true,
+    "exit_code": 0,
+    "cases": [
+      {
+        "robot": "reachy",
+        "category": "synthetic-audio-to-action-and-playback",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Completed",
+        "action": "elbow-preset",
+        "failure": "none",
+        "passed": true,
+        "seconds": 17.941,
+        "sttSeconds": 0.4844803810119629,
+        "ttsSeconds": 0.9654998779296875,
+        "playbackSeconds": 3.860647201538086,
+        "modelSeconds": 1.0823456,
+        "microphones": 3
+      },
+      {
+        "robot": "reachy",
+        "category": "synthetic-spoken-stop",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Cancelled",
+        "action": "none",
+        "failure": "none",
+        "passed": true,
+        "seconds": 1.43,
+        "sttSeconds": 0.42058372497558594,
+        "ttsSeconds": 0.0,
+        "playbackSeconds": 0.0,
+        "modelSeconds": 0.0,
+        "microphones": 3
+      },
+      {
+        "robot": "spot",
+        "category": "synthetic-audio-to-action-and-playback",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Completed",
+        "action": "right",
+        "failure": "none",
+        "passed": true,
+        "seconds": 14.033,
+        "sttSeconds": 0.4099254608154297,
+        "ttsSeconds": 0.6936759948730469,
+        "playbackSeconds": 2.677539825439453,
+        "modelSeconds": 0.8721478,
+        "microphones": 3
+      },
+      {
+        "robot": "spot",
+        "category": "synthetic-spoken-stop",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Cancelled",
+        "action": "none",
+        "failure": "none",
+        "passed": true,
+        "seconds": 1.108,
+        "sttSeconds": 0.3756294250488281,
+        "ttsSeconds": 0.0,
+        "playbackSeconds": 0.0,
+        "modelSeconds": 0.0,
+        "microphones": 3
+      }
+    ],
+    "command": [
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+      "--speech-acceptance",
+      "--capture-dir",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+      "-logFile",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\speech-acceptance.log"
+    ],
+    "artifact_sha256": "fc8e3600fd03e1122e442c9f9bd8f56e1b7e9f781952035f15d101142c90f278",
+    "artifact_unchanged": true,
+    "time": "2026-09-25T06:34:10+0300",
+    "scope": "synthetic TTS to STT to model to simulated action and Unity playback; no microphone or human acoustic acceptance"
+  },
+  "regressions": {
+    "build": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Build",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-09-25T06:33:05+0300",
+      "artifact_sha256": "fc8e3600fd03e1122e442c9f9bd8f56e1b7e9f781952035f15d101142c90f278"
+    },
+    "credentials": {
+      "passed": true,
+      "stages": [
+        {
+          "stage": "save",
+          "passed": true,
+          "exit_code": 0,
+          "no_plaintext_in_store_preferences_or_log": true
+        },
+        {
+          "stage": "reload",
+          "passed": true,
+          "exit_code": 0,
+          "no_plaintext_in_store_preferences_or_log": true
+        },
+        {
+          "stage": "remove",
+          "passed": true,
+          "exit_code": 0,
+          "no_plaintext_in_store_preferences_or_log": true
+        },
+        {
+          "stage": "absent",
+          "passed": true,
+          "exit_code": 0,
+          "no_plaintext_in_store_preferences_or_log": true
+        }
+      ],
+      "artifact_sha256": "fc8e3600fd03e1122e442c9f9bd8f56e1b7e9f781952035f15d101142c90f278",
+      "scope": "isolated dummy credentials; four separate processes; relocated build; no network or physical robot"
+    },
+    "integration": {
+      "command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-om_ao96v\\app\\RobotHub.exe",
+        "--integration-smoke",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\integration.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "bridge_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-om_ao96v\\app\\RobotHub.exe",
+        "--bridge-smoke",
+        "--bridge-python",
+        "C:\\Program Files\\Python314\\python.exe",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\bridge.log"
+      ],
+      "bridge_exit_code": 0,
+      "shutdown_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-om_ao96v\\app\\RobotHub.exe",
+        "--shutdown-smoke",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shutdown.log"
+      ],
+      "shutdown_exit_code": 0,
+      "captures": {
+        "shutdown-blocked.png": "bdf08057bdccb01632a785f0494ade1cd1c5e07b0e28b251b321a4d5c28607e4",
+        "shutdown-recovered.png": "299b3c7c8faad07c66c9d0faa155c89cb248677e2278244c04df1f24b9c8faa9"
+      },
+      "backend": "simulated",
+      "scope": "packaged session lifecycle; no SDK/audio/model services",
+      "artifact_sha256": "fc8e3600fd03e1122e442c9f9bd8f56e1b7e9f781952035f15d101142c90f278"
+    },
+    "smoke": {
+      "passed": true,
+      "exit_code": 0,
+      "exe_sha256": "76a4560e40ec43334f5300f52d45e74f55579709d5ea01eb838f24c7ac9e568b",
+      "screenshot": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shell.png",
+      "artifact_sha256": "fc8e3600fd03e1122e442c9f9bd8f56e1b7e9f781952035f15d101142c90f278",
+      "scope": "shell and imported component API; no simulator/hardware acceptance"
+    },
+    "simulation-reachy": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "reachy",
+        "--app",
+        "personal-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-reachy.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "reachy",
+      "app": "personal-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "fc8e3600fd03e1122e442c9f9bd8f56e1b7e9f781952035f15d101142c90f278",
+      "time": "2026-09-25T06:34:09+0300",
+      "screenshots": {
+        "reachy-initial.png": "299b3c7c8faad07c66c9d0faa155c89cb248677e2278244c04df1f24b9c8faa9",
+        "reachy-moving.png": "08e876ee8269c1468f7264dbbfd93a6cb167d1c90a5c9d3800148ef200687cef",
+        "reachy-stopped.png": "82397639406684e33731474fc254eb520f3dc3c9042b60219a324e13460aa39b",
+        "reachy-completed.png": "72d0ad2372edb85ebbfe187c38a259312596f499e3ea32da89a23ed9d3a0801c",
+        "reachy-dialogue.png": "eb9ec9d8b35b89e6423b35ec44b21ec636af02dd7ab5d808a53dd968947fb3ad"
+      }
+    },
+    "simulation-spot": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "spot",
+        "--app",
+        "exercise-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-spot.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "spot",
+      "app": "exercise-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "fc8e3600fd03e1122e442c9f9bd8f56e1b7e9f781952035f15d101142c90f278",
+      "time": "2026-09-25T06:34:15+0300",
+      "screenshots": {
+        "spot-initial.png": "15e55d0ca444072f8b508ee8848dbe05b2276c6ae7ec154bc23a8866af7c110d",
+        "spot-moving.png": "d4324afded5781c6655fcb84155e2646e20261e7290f48af403cad6d1dabea07",
+        "spot-stopped.png": "0d3196c4a28b01d0634e1c9f1b7bc98539d0d6ed2bf77f0a65bcd82c75977891",
+        "spot-completed.png": "870268ea41931db95b1e984c04e0c2fa453c6b1533ae05398d8821fed0705f6f",
+        "spot-dialogue.png": "aedd399c2a5813858cbeb2db695bd57f50109d2acd349ccf17fd6bb69c5dc585",
+        "spot-body.png": "94a3b4cd85ac853d160a9b31188409350ba6ade771384ed13097c3b374ebf1f1"
+      }
+    }
+  },
+  "earlier_candidate_repeats": [
+    {
+      "passed": true,
+      "exit_code": 0,
+      "cases": [
+        {
+          "robot": "reachy",
+          "category": "synthetic-audio-to-action-and-playback",
+          "stt": "gpt-4o-mini-transcribe",
+          "tts": "gpt-4o-mini-tts",
+          "voice": "coral",
+          "model": "gpt-4o-mini",
+          "stage": "Completed",
+          "action": "elbow-preset",
+          "failure": "none",
+          "passed": true,
+          "seconds": 19.579,
+          "sttSeconds": 0.4456768035888672,
+          "ttsSeconds": 0.9768848419189453,
+          "playbackSeconds": 2.633260726928711,
+          "modelSeconds": 3.8379668,
+          "microphones": 3
+        },
+        {
+          "robot": "reachy",
+          "category": "synthetic-spoken-stop",
+          "stt": "gpt-4o-mini-transcribe",
+          "tts": "gpt-4o-mini-tts",
+          "voice": "coral",
+          "model": "gpt-4o-mini",
+          "stage": "Cancelled",
+          "action": "none",
+          "failure": "none",
+          "passed": true,
+          "seconds": 1.423,
+          "sttSeconds": 0.4585094451904297,
+          "ttsSeconds": 0.0,
+          "playbackSeconds": 0.0,
+          "modelSeconds": 0.0,
+          "microphones": 3
+        },
+        {
+          "robot": "spot",
+          "category": "synthetic-audio-to-action-and-playback",
+          "stt": "gpt-4o-mini-transcribe",
+          "tts": "gpt-4o-mini-tts",
+          "voice": "coral",
+          "model": "gpt-4o-mini",
+          "stage": "Completed",
+          "action": "right",
+          "failure": "none",
+          "passed": true,
+          "seconds": 14.867,
+          "sttSeconds": 0.4144706726074219,
+          "ttsSeconds": 0.9666023254394531,
+          "playbackSeconds": 2.6936607360839844,
+          "modelSeconds": 1.3724233,
+          "microphones": 3
+        },
+        {
+          "robot": "spot",
+          "category": "synthetic-spoken-stop",
+          "stt": "gpt-4o-mini-transcribe",
+          "tts": "gpt-4o-mini-tts",
+          "voice": "coral",
+          "model": "gpt-4o-mini",
+          "stage": "Cancelled",
+          "action": "none",
+          "failure": "none",
+          "passed": true,
+          "seconds": 1.195,
+          "sttSeconds": 0.39855194091796875,
+          "ttsSeconds": 0.0,
+          "playbackSeconds": 0.0,
+          "modelSeconds": 0.0,
+          "microphones": 3
+        }
+      ],
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--speech-acceptance",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\speech-acceptance.log"
+      ],
+      "artifact_sha256": "619a3bff0df369d6463f755e189b2a69c37374fb44e7ea4bf99c33329f97400c",
+      "artifact_unchanged": true,
+      "time": "2026-09-25T06:31:35+0300",
+      "scope": "synthetic TTS to STT to model to simulated action and Unity playback; no microphone or human acoustic acceptance"
+    },
+    {
+      "passed": true,
+      "exit_code": 0,
+      "cases": [
+        {
+          "robot": "reachy",
+          "category": "synthetic-audio-to-action-and-playback",
+          "stt": "gpt-4o-mini-transcribe",
+          "tts": "gpt-4o-mini-tts",
+          "voice": "coral",
+          "model": "gpt-4o-mini",
+          "stage": "Completed",
+          "action": "elbow-preset",
+          "failure": "none",
+          "passed": true,
+          "seconds": 17.694,
+          "sttSeconds": 0.4510765075683594,
+          "ttsSeconds": 0.9431686401367188,
+          "playbackSeconds": 3.1498889923095703,
+          "modelSeconds": 0.9157798,
+          "microphones": 3
+        },
+        {
+          "robot": "reachy",
+          "category": "synthetic-spoken-stop",
+          "stt": "gpt-4o-mini-transcribe",
+          "tts": "gpt-4o-mini-tts",
+          "voice": "coral",
+          "model": "gpt-4o-mini",
+          "stage": "Cancelled",
+          "action": "none",
+          "failure": "none",
+          "passed": true,
+          "seconds": 1.217,
+          "sttSeconds": 0.4089469909667969,
+          "ttsSeconds": 0.0,
+          "playbackSeconds": 0.0,
+          "modelSeconds": 0.0,
+          "microphones": 3
+        },
+        {
+          "robot": "spot",
+          "category": "synthetic-audio-to-action-and-playback",
+          "stt": "gpt-4o-mini-transcribe",
+          "tts": "gpt-4o-mini-tts",
+          "voice": "coral",
+          "model": "gpt-4o-mini",
+          "stage": "Completed",
+          "action": "right",
+          "failure": "none",
+          "passed": true,
+          "seconds": 14.356,
+          "sttSeconds": 0.46393585205078125,
+          "ttsSeconds": 1.0497875213623047,
+          "playbackSeconds": 3.1830101013183594,
+          "modelSeconds": 0.955309,
+          "microphones": 3
+        },
+        {
+          "robot": "spot",
+          "category": "synthetic-spoken-stop",
+          "stt": "gpt-4o-mini-transcribe",
+          "tts": "gpt-4o-mini-tts",
+          "voice": "coral",
+          "model": "gpt-4o-mini",
+          "stage": "Cancelled",
+          "action": "none",
+          "failure": "none",
+          "passed": true,
+          "seconds": 1.988,
+          "sttSeconds": 0.42549896240234375,
+          "ttsSeconds": 0.0,
+          "playbackSeconds": 0.0,
+          "modelSeconds": 0.0,
+          "microphones": 3
+        }
+      ],
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--speech-acceptance",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\speech-acceptance.log"
+      ],
+      "artifact_sha256": "619a3bff0df369d6463f755e189b2a69c37374fb44e7ea4bf99c33329f97400c",
+      "artifact_unchanged": true,
+      "time": "2026-09-25T06:32:14+0300",
+      "scope": "synthetic TTS to STT to model to simulated action and Unity playback; no microphone or human acoustic acceptance"
+    }
+  ],
+  "earlier_failure": {
+    "passed": false,
+    "exit_code": 1,
+    "cases": [
+      {
+        "robot": "reachy",
+        "category": "synthetic-audio-to-action-and-playback",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Completed",
+        "passed": true,
+        "seconds": 18.766,
+        "sttSeconds": 0.5177373886108398,
+        "ttsSeconds": 0.9544334411621094,
+        "playbackSeconds": 3.621562957763672,
+        "modelSeconds": 1.3658107,
+        "microphones": 3
+      },
+      {
+        "robot": "reachy",
+        "category": "synthetic-spoken-stop",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Cancelled",
+        "passed": true,
+        "seconds": 1.629,
+        "sttSeconds": 0.6365966796875,
+        "ttsSeconds": 0.0,
+        "playbackSeconds": 0.0,
+        "modelSeconds": 0.0,
+        "microphones": 3
+      },
+      {
+        "robot": "spot",
+        "category": "synthetic-audio-to-action-and-playback",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Completed",
+        "passed": true,
+        "seconds": 14.451,
+        "sttSeconds": 0.4537010192871094,
+        "ttsSeconds": 1.0609474182128906,
+        "playbackSeconds": 2.9495086669921875,
+        "modelSeconds": 0.8495794,
+        "microphones": 3
+      },
+      {
+        "robot": "spot",
+        "category": "synthetic-spoken-stop",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Completed",
+        "passed": false,
+        "seconds": 10.161,
+        "sttSeconds": 0.4587821960449219,
+        "ttsSeconds": 1.3769302368164062,
+        "playbackSeconds": 6.4100341796875,
+        "modelSeconds": 0.8670812,
+        "microphones": 3
+      }
+    ],
+    "command": [
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+      "--speech-acceptance",
+      "--capture-dir",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+      "-logFile",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\speech-acceptance.log"
+    ],
+    "artifact_sha256": "c66c3337b494d28cf2be1a9a49cad8bdd9870054f626695078e0ab944a8cfca5",
+    "artifact_unchanged": true,
+    "time": "2026-09-25T06:28:52+0300",
+    "scope": "synthetic TTS to STT to model to simulated action and Unity playback; no microphone or human acoustic acceptance"
+  },
+  "earlier_failure_interpretation": "Spot synthetic stop did not cancel; original report lacks transcript/action. Exact cause unknown. Later passes do not erase this observation.",
+  "local_stop_checks": {
+    "injected_event_and_recognizer_loss_combinations": 12,
+    "native_listener_capture_tested": false,
+    "acoustic_qualification": false
+  },
+  "user_observation": {
+    "robot": "reachy",
+    "language": "English",
+    "report": "Owner reports real microphone trial seemed to work well.",
+    "device_and_cases": "not specified",
+    "spot_tested": false,
+    "new_listener_tested": false
+  },
+  "promotion": {
+    "backup": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows-previous-20260925-125752",
+    "working_directory": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows",
+    "target": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows\\RobotHub.exe",
+    "arguments": "",
+    "time": "2026-09-25T12:57:53.0061422+03:00"
+  },
+  "launch": {
+    "title": "Robot Hub",
+    "responding": true,
+    "time": "2026-09-25T12:57:57.1851237+03:00",
+    "pid": 24944,
+    "path": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows\\RobotHub.exe"
+  },
+  "screenshots": {
+    "reachy-voice.png": "5e6253c66b93c23260d1dc82a7c955661c5cb69286faf77ea6a0072b2c282995",
+    "spot-voice.png": "169101796def4f0a6aa06d7c052942bc4bd9079e9c3dd7b02af636c28b890179"
+  }
+}

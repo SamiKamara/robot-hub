@@ -1,41 +1,71 @@
 using System;
 using System.Collections.Generic;
 using RobotHub.Simulation;
+using RobotHub.Applications.Spot;
 using UnityEngine;
 
 namespace RobotHub.Robots.Spot
 {
-    public sealed class SpotSimulation : SimulatedAdapter, IPaceControl
+    public sealed class SpotSimulation : SimulatedAdapter, IPaceControl, IWalkingSession
     {
         static readonly SimulationCommand[] commands = {
             new SimulationCommand("left", "Go to LEFT"), new SimulationCommand("center", "Go to CENTER"),
-            new SimulationCommand("right", "Go to RIGHT"), new SimulationCommand("body-demo", "Body-motion preview") };
+            new SimulationCommand("right", "Go to RIGHT"), new SimulationCommand("walk-1", "Walk 1 round"),
+            new SimulationCommand("walk-2", "Walk 2 rounds"), new SimulationCommand("walk-3", "Walk 3 rounds"),
+            new SimulationCommand("body-demo", "Body-motion preview") };
         public override IReadOnlyList<SimulationCommand> Commands => commands;
+        public SpotRoom Room { get; }
         public float Position { get; private set; }
         public float BodyOffset { get; private set; }
         public float Pace { get; private set; } = .7f;
-        float target;
+        public bool Localized { get; private set; } = true;
+        public int CompletedRounds { get; private set; }
+        public int RequestedRounds { get; private set; }
+        public string Destination => (State==ActivityState.Executing || State==ActivityState.Paused) && route!=null && leg<route.Length ? route[leg] : null;
+        public string Station => Localized ? Room.Station(Position) : null;
+        string[] route;
+        int leg;
+        double legElapsed;
         public override float MotionValue => Position + BodyOffset;
-        public override string Telemetry => $"Simulated position: {Position:F2} m\nBody offset: {BodyOffset:F2} m Â· Pace: {Pace:F2} m/s\nStation: {(Math.Abs(Position) < .001 ? "CENTER" : Math.Abs(Position + 2) < .001 ? "LEFT" : Math.Abs(Position - 2) < .001 ? "RIGHT" : "between stations")}";
-        public SpotSimulation(SessionContext context) : base(context, "spot") { }
+        public override string Telemetry => $"Simulated position: {Position:F2} m · Station: {(Localized ? Station ?? "between stations" : "unlocalized")}\n"+
+            $"Body offset: {BodyOffset:F2} m · Pace: {Pace:F2} m/s\n"+
+            $"Next: {Destination ?? "none"} · Rounds: {CompletedRounds}/{RequestedRounds}\n"+
+            "One round: CENTER > LEFT > CENTER > RIGHT > CENTER\n"+
+            $"Room: {SpotRoom.Revision} · Localized: {Localized} · Simulation only";
+        public SpotSimulation(SessionContext context,SpotRoom room=null) : base(context, "spot") { Room=room ?? new SpotRoom(); }
+        public void InvalidateLocalization() { Localized=false; }
         public bool SetPace(string level)
         {
-            if (!Accepting) return false;
-            if (level != "slow" && level != "normal") return false;
+            if (!Accepting || !Localized || !Room.Validated || (level != "slow" && level != "normal")) return false;
             Pace = level == "slow" ? .35f : .7f; return true;
+        }
+        protected override bool ReadyToContinue(out string reason)
+        {
+            reason="Room/localization invalidated. Pose held; start a new simulation.";
+            return Localized && Room.Validated;
         }
         protected override bool CanStart(string command, out string reason)
         {
-            reason = "Unknown Spot preview action.";
-            if (command == "left" || command == "center" || command == "right") return true;
-            if (command == "body-demo")
-            {
-                reason = "Body preview requires CENTER and a neutral body. Move to CENTER first.";
-                return Math.Abs(Position) < .001 && Math.Abs(BodyOffset) < .001;
-            }
-            return false;
+            if(!ReadyToContinue(out reason)) return false;
+            reason="Action requires a localized station and neutral body; rounds start at CENTER.";
+            if(Math.Abs(BodyOffset)>.001 || Station==null) return false;
+            if(command=="body-demo") return Station=="CENTER";
+            if(command=="left" || command=="center" || command=="right") return Room.Path(Station,command.ToUpperInvariant())!=null;
+            if(command=="walk-1" || command=="walk-2" || command=="walk-3")
+                return Station=="CENTER" && Room.Allows("CENTER","LEFT") && Room.Allows("LEFT","CENTER") &&
+                    Room.Allows("CENTER","RIGHT") && Room.Allows("RIGHT","CENTER");
+            reason="Unknown Spot action."; return false;
         }
-        protected override void Begin(string command) { target = command == "left" ? -2 : command == "right" ? 2 : 0; }
+        protected override void Begin(string command)
+        {
+            leg=0; legElapsed=0; CompletedRounds=0; RequestedRounds=0; route=null;
+            if(command=="body-demo") return;
+            if(command.StartsWith("walk-",StringComparison.Ordinal))
+            {
+                RequestedRounds=command[5]-'0'; route=SpotWalkingCatalog.Sequence(RequestedRounds);
+            }
+            else route=Room.Path(Station,command.ToUpperInvariant());
+        }
         protected override bool Advance(double seconds)
         {
             if (activeCommand == "body-demo")
@@ -43,8 +73,16 @@ namespace RobotHub.Robots.Spot
                 BodyOffset = elapsed >= 3 ? 0 : (float)(-.15 * Math.Sin(elapsed / 3 * Math.PI));
                 return elapsed >= 3;
             }
-            Position = Mathf.MoveTowards(Position, target, Pace * (float)seconds);
-            return Position == target;
+            legElapsed+=seconds;
+            if(legElapsed>Room.LegTimeout) { Fail("Simulated route timed out. Pose held; start a new simulation."); return false; }
+            float target=Room.Position(route[leg]);
+            Position = Mathf.MoveTowards(Position,target,Pace*(float)seconds);
+            // Arrival is checked against simulated pose, not a duration-based success timer.
+            if(Math.Abs(Position-target)>Room.ArrivalTolerance) return false;
+            // Keep actual pose; the next leg begins here (no teleport to a waypoint).
+            leg++; legElapsed=0;
+            if(RequestedRounds>0 && leg%SpotWalkingCatalog.Round.Count==0) CompletedRounds++;
+            return leg==route.Length;
         }
     }
 
@@ -62,7 +100,7 @@ namespace RobotHub.Robots.Spot
             Make("Rear wall", PrimitiveType.Cube, new Vector3(0,.45f,1.5f), new Vector3(6,1,.08f), new Color(.2f,.29f,.33f), root.transform);
             foreach (var id in new[] { "LEFT", "CENTER", "RIGHT" })
             {
-                float x = id == "LEFT" ? -2 : id == "RIGHT" ? 2 : 0;
+                float x = adapter.Room.Position(id);
                 Make(id, PrimitiveType.Cylinder, new Vector3(x,0,0), new Vector3(.6f,.01f,.6f), new Color(.18f,.65f,.73f), root.transform);
                 var label = new GameObject(id + " label"); label.transform.SetParent(root.transform);
                 label.transform.localPosition = new Vector3(x,.03f,-.7f);

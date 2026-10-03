@@ -27,17 +27,18 @@ namespace RobotHub
         bool stopped;
         public CancellationToken Token => cancellation.Token;
         public IReadOnlyCollection<string> Capabilities => Array.AsReadOnly(adapter.Commands.Select(c=>c.Id)
-            .Concat(new[]{"pause","resume","stop"}).Concat(adapter is IPaceControl ? new[]{"set_pace"} : Array.Empty<string>()).Where(allowed.Contains).ToArray());
+            .Concat(adapter is IWalkingSession ? new[]{"go_to_station","run_walk_round","pace-slow","pace-normal"}:Array.Empty<string>())
+            .Concat(adapter is IExerciseSession ? new[]{"demonstrate_exercise"}:Array.Empty<string>()).Concat(new[]{"pause","resume","stop"}).Concat(adapter is IPaceControl ? new[]{"set_pace"} : Array.Empty<string>()).Where(allowed.Contains).ToArray());
         public string[] Events => events.ToArray();
         public CommandResult FindResult(Guid id) { Poll(); return results.TryGetValue(id,out var result) ? result : null; }
         public CommandGateway(SimulatedAdapter adapter)
         { this.adapter=adapter ?? throw new ArgumentNullException(nameof(adapter)); allowed=PreviewActionProfiles.For(adapter.Context); }
-        public Dictionary<string,object> Proposal(string action, Guid? request=null, string pace=null) => new Dictionary<string,object> {
+        public Dictionary<string,object> Proposal(string action, Guid? request=null, string pace=null,string exerciseId=null,string station=null,int? count=null) => new Dictionary<string,object> {
             ["version"]=1, ["requestId"]=(request ?? Guid.NewGuid()).ToString("D"),
             ["generation"]=adapter.Context.Generation.ToString("D"), ["robot"]=adapter.Context.RobotId,
             ["application"]=adapter.Context.ApplicationId, ["instance"]=adapter.Context.InstanceId,
             ["backend"]="simulated", ["action"]=action,
-            ["parameters"]=pace==null ? new Dictionary<string,object>() : new Dictionary<string,object>{{"level",pace}}
+            ["parameters"]=station!=null ? new Dictionary<string,object>{{"id",station}} : count.HasValue ? new Dictionary<string,object>{{"count",count.Value}} : exerciseId!=null ? new Dictionary<string,object>{{"id",exerciseId}} : pace==null ? new Dictionary<string,object>() : new Dictionary<string,object>{{"level",pace}}
         };
         CommandResult Result(Guid id, ActionPhase phase, string code, bool remember=false)
         {
@@ -87,11 +88,20 @@ namespace RobotHub
             if(!(proposal["action"] is string action) || !Capabilities.Contains(action) ||
                 !(proposal["parameters"] is IDictionary<string,object> parameters))
                 return Result(id,ActionPhase.Rejected,"unsupported-action");
-            if(action=="set_pace" ? parameters.Count!=1 || !parameters.TryGetValue("level",out var level) ||
-                !(level is string text) || (text!="slow" && text!="normal") : parameters.Count!=0)
-                return Result(id,ActionPhase.Rejected,"invalid-parameters");
+            bool validParameters=parameters.Count==0;
+            if(action=="demonstrate_exercise")
+                validParameters=parameters.Count==1 && parameters.TryGetValue("id",out var exercise) && exercise is string exerciseId &&
+                    PreviewActionProfiles.Exercise(context,exerciseId)?.RepeatEligible==true;
+            else if(action=="go_to_station")
+                validParameters=parameters.Count==1 && parameters.TryGetValue("id",out var station) && station is string stationId &&
+                    (stationId=="LEFT" || stationId=="CENTER" || stationId=="RIGHT");
+            else if(action=="run_walk_round")
+                validParameters=parameters.Count==1 && parameters.TryGetValue("count",out var rounds) && rounds is int count && count>=1 && count<=3;
+            else if(action=="set_pace")
+                validParameters=parameters.Count==1 && parameters.TryGetValue("level",out var level) && level is string text && (text=="slow" || text=="normal");
+            if(!validParameters) return Result(id,ActionPhase.Rejected,"invalid-parameters");
             if(action=="stop") { Stop(); return Result(id,ActionPhase.Interrupted,"stopped"); }
-            string fingerprint=action+(action=="set_pace" ? ":"+(string)parameters["level"] : "");
+            string fingerprint=action+(action=="set_pace" ? ":"+(string)parameters["level"] : (action=="demonstrate_exercise" || action=="go_to_station") ? ":"+(string)parameters["id"] : action=="run_walk_round" ? ":"+parameters["count"] : "");
             if(results.TryGetValue(id,out var prior)) return payloads[id]==fingerprint ? prior : Result(id,ActionPhase.Rejected,"request-id-conflict");
             if(stopped || !adapter.Accepting) return Result(id,ActionPhase.Rejected,"session-ended");
             if(results.Count>=256) return Result(id,ActionPhase.Rejected,"session-request-limit");
@@ -99,12 +109,16 @@ namespace RobotHub
             bool accepted;
             if(action=="pause") accepted=adapter.Pause();
             else if(action=="resume") accepted=adapter.Resume();
+            else if(action=="pace-slow" || action=="pace-normal") accepted=((IPaceControl)adapter).SetPace(action=="pace-slow" ? "slow":"normal");
             else if(action=="set_pace") accepted=((IPaceControl)adapter).SetPace((string)parameters["level"]);
             else
             {
                 // Reserve ID before dispatch; an ambiguous exception must never retry movement.
                 Result(id,ActionPhase.Accepted,"dispatching",true);
-                try { accepted=adapter.Execute(context,action); }
+                string command=action=="demonstrate_exercise" ? (string)parameters["id"] :
+                    action=="go_to_station" ? ((string)parameters["id"]).ToLowerInvariant() :
+                    action=="run_walk_round" ? "walk-"+parameters["count"] : action;
+                try { accepted=adapter.Execute(context,command); }
                 catch { Stop(); return Result(id,ActionPhase.Failed,"ambiguous-dispatch",true); }
                 if(accepted) active=id;
                 return Result(id,accepted ? ActionPhase.Accepted : ActionPhase.Rejected,accepted ? "accepted" : "adapter-rejected",true);

@@ -31,7 +31,7 @@ namespace RobotHub.Simulation
                 Advance(model,100); Require(model.MotionValue==frozen,"pause holds pose");
                 Require(model.Resume(),"explicit resume accepted");
                 Advance(model,600); Require(model.Phase==ActionPhase.Completed && model.State==ActivityState.Idle,"observed simulated completion");
-                Require(robot=="reachy" ? model.MotionValue==0 : Math.Abs(model.MotionValue-2)<.001,"expected end state");
+                Require(robot=="reachy" ? model.MotionValue==0 : ((SpotSimulation)model).Station=="RIGHT","expected end state");
             }
             using(var model=Create(robot))
             {
@@ -82,7 +82,7 @@ namespace RobotHub.Simulation
                 model.Execute(model.Context,"left"); Advance(model,700);
                 Require(!model.Execute(model.Context,"body-demo"),"body demo outside CENTER rejected");
                 model.Execute(model.Context,"center"); Advance(model,700);
-                Require(model.Position==0,"returns to CENTER");
+                Require(model.Station=="CENTER","returns to CENTER within configured tolerance");
             }
             Debug.Log("HUB_SIMULATION_MODEL_PASS: " + robot + " success, stop, pause, fault injection, stale context and deterministic replay");
         }

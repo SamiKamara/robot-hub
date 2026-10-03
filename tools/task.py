@@ -34,9 +34,9 @@ def doctor():
         except subprocess.TimeoutExpired:
             checks["installed_version"] = False
     print(json.dumps({"unity": str(editor), "core": checks, "optional": {
-        "reachy_grpc": "not imported; not needed by shell",
-        "spot_sdk": "not installed by this project; not needed by shell",
-        "robot_identity": "unconfirmed for both robots", "cloud_audio": "not implemented"}}, indent=2))
+        "reachy_grpc": "isolated operator bridge; explicit runtime setup in bridges/SETUP.md",
+        "spot_sdk": "isolated operator bridge; explicit runtime setup in bridges/SETUP.md",
+        "robot_identity": "unconfirmed for both robots", "cloud_audio": "English push-to-record preview; explicit in-app opt-in; microphone/acoustic acceptance pending"}}, indent=2))
     return 0 if all(checks.values()) else 1
 
 
@@ -104,7 +104,7 @@ def simulation(robot, app):
     RESULTS.mkdir(exist_ok=True)
     log = RESULTS / f"simulation-{robot}.log"
     captures = [RESULTS / f"{robot}-{stage}.png" for stage in ("initial", "moving", "stopped", "completed", "dialogue")]
-    if robot == "spot": captures.append(RESULTS / "spot-body.png")
+    if robot == "spot": captures.extend(RESULTS / name for name in ("spot-body.png", "spot-round-moving.png", "spot-round-paused.png", "spot-round-completed.png"))
     for path in [log, *captures]:
         path.unlink(missing_ok=True)
     command = [str(exe), "--simulation-smoke", "--robot", robot, "--app", app,
@@ -202,13 +202,133 @@ def credentials():
     return 0 if record["passed"] else 1
 
 
+def hardware():
+    """Relocated process-double acceptance. No SDK imports, credentials or robot endpoints."""
+    source = ROOT / "builds/windows"
+    artifact = json.loads((source / "artifact.json").read_text())["sha256"]
+    RESULTS.mkdir(exist_ok=True)
+    log = RESULTS / "hardware.log"
+    log.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="robot-hub-hardware-") as directory:
+        copied = Path(directory) / "app"
+        shutil.copytree(source, copied)
+        command = [str(copied / "RobotHub.exe"), "--hardware-smoke", "--bridge-python", sys.executable,
+                   "--capture-dir", str(RESULTS),
+                   "-logFile", str(log)]
+        try:
+            result = subprocess.run(command, cwd=copied, timeout=180)
+            exit_code = result.returncode
+        except subprocess.TimeoutExpired:
+            exit_code = None
+        content = log.read_text(errors="replace") if log.exists() else ""
+        cases = [line.split("HUB_HARDWARE_CASE_PASS: ", 1)[1] for line in content.splitlines()
+                 if line.startswith("HUB_HARDWARE_CASE_PASS: ")]
+        record = {"command": command, "exit_code": exit_code, "cases": cases,
+                  "passed": exit_code == 0 and "HUB_HARDWARE_PASS:" in content and len(cases) == 14,
+                  "artifact_sha256": artifact,
+                  "scope": "relocated hardware transport doubles; no robot, SDK or network; not H1/H2"}
+        (RESULTS / "hardware.json").write_text(json.dumps(record, indent=2))
+        print(json.dumps(record, indent=2))
+        if not record["passed"]:
+            print(content[-6000:])
+        return 0 if record["passed"] else 1
+
+
+def live_acceptance(review=False):
+    """Explicit network test; Unity alone loads the saved DPAPI credential."""
+    source = ROOT / "builds/windows"
+    RESULTS.mkdir(exist_ok=True)
+    log = RESULTS / "live-acceptance.log"
+    log.unlink(missing_ok=True)
+    command = [str(source / "RobotHub.exe"), "--live-acceptance", "--capture-dir", str(RESULTS), "-logFile", str(log)]
+    if review:
+        (RESULTS / "live-synthetic-review.json").unlink(missing_ok=True)
+        command.append("--review-synthetic")
+    print("Running explicit OpenAI acceptance with saved in-app credential; synthetic text, simulation only.", flush=True)
+    result = subprocess.run(command, cwd=source, timeout=900)
+    content = log.read_text(errors="replace") if log.exists() else ""
+    cases = [json.loads(line.split("HUB_LIVE_CASE: ", 1)[1]) for line in content.splitlines()
+             if line.startswith("HUB_LIVE_CASE: ")]
+    record = {"passed": result.returncode == 0 and "HUB_LIVE_PASS:" in content,
+              "exit_code": result.returncode, "command": command, "cases": cases,
+              "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+              "artifact_sha256": json.loads((source / "artifact.json").read_text())["sha256"],
+              "scope": "explicit live provider; synthetic text; both simulations; no audio/hardware; no settings writes"}
+    (RESULTS / "live-acceptance.json").write_text(json.dumps(record, indent=2))
+    print(json.dumps(record, indent=2))
+    return 0 if record["passed"] else 1
+
+
+def audio_diagnostics():
+    """Four fixed synthetic speech requests; no playback, microphone or robot session."""
+    source = ROOT / "builds/windows"
+    RESULTS.mkdir(exist_ok=True)
+    log = RESULTS / "audio-diagnostics.log"
+    log.unlink(missing_ok=True)
+    command = [str(source / "RobotHub.exe"), "--audio-diagnostics", "-logFile", str(log)]
+    result = subprocess.run(command, cwd=source, timeout=180)
+    content = log.read_text(errors="replace") if log.exists() else ""
+    traces = [json.loads(line[line.index("{"):]) for line in content.splitlines()
+              if line.startswith("HUB_AUDIO_DIAGNOSTIC: ")]
+    record = {"passed": result.returncode == 0 and len(traces) == 4 and
+              all(t["phase"] == "complete" and t["failure"] == "none" for t in traces),
+              "exit_code": result.returncode, "command": command, "requests": traces,
+              "artifact_sha256": json.loads((source / "artifact.json").read_text())["sha256"],
+              "scope": "fixed synthetic input/announcement generation; no playback/microphone/session"}
+    (RESULTS / "audio-diagnostics.json").write_text(json.dumps(record, indent=2))
+    print(json.dumps(record, indent=2))
+    return 0 if record["passed"] else 1
+
+
+def speech_acceptance():
+    """Explicit cloud calls and speaker playback; never activates a microphone."""
+    source = ROOT / "builds/windows"
+    before = json.loads((source / "artifact.json").read_text())["sha256"]
+    RESULTS.mkdir(exist_ok=True)
+    log = RESULTS / "speech-acceptance.log"
+    log.unlink(missing_ok=True)
+    command = [str(source / "RobotHub.exe"), "--speech-acceptance", "--capture-dir", str(RESULTS), "-logFile", str(log)]
+    print("Running synthetic cloud speech acceptance; no microphone capture.", flush=True)
+    result = subprocess.run(command, cwd=source, timeout=600)
+    content = log.read_text(errors="replace") if log.exists() else ""
+    cases = [json.loads(line.split("HUB_AUDIO_CASE: ", 1)[1]) for line in content.splitlines() if line.startswith("HUB_AUDIO_CASE: ")]
+    after = json.loads((source / "artifact.json").read_text())["sha256"]
+    record = {"passed": result.returncode == 0 and "HUB_AUDIO_PASS:" in content and before == after,
+              "exit_code": result.returncode, "cases": cases, "command": command,
+              "artifact_sha256": before, "artifact_unchanged": before == after,
+              "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+              "scope": "synthetic TTS to STT to model to simulated action and selected Windows WASAPI playback; no microphone or human acoustic acceptance"}
+    (RESULTS / "speech-acceptance.json").write_text(json.dumps(record, indent=2))
+    print(json.dumps(record, indent=2))
+    return 0 if record["passed"] else 1
+
+
+def output_smoke():
+    """Explicit Windows endpoint integration; silent PCM, no cloud or recording."""
+    source = ROOT / "builds/windows"
+    artifact = json.loads((source / "artifact.json").read_text())["sha256"]
+    log = RESULTS / "output-smoke.log"
+    log.unlink(missing_ok=True)
+    command = [str(source / "RobotHub.exe"), "--output-smoke", "-logFile", str(log)]
+    result = subprocess.run(command, cwd=source, timeout=90)
+    content = log.read_text(errors="replace") if log.exists() else ""
+    summary = [line for line in content.splitlines() if line.startswith("HUB_OUTPUT_")]
+    record = {"passed": result.returncode == 0 and "HUB_OUTPUT_PASS:" in content,
+              "exit_code": result.returncode, "command": command, "summary": summary,
+              "artifact_sha256": artifact, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+              "scope": "silent PCM completion/cancellation on unmuted Windows render endpoints; no audible/microphone qualification"}
+    (RESULTS / "output-smoke.json").write_text(json.dumps(record, indent=2))
+    print(json.dumps(record, indent=2))
+    return 0 if record["passed"] else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor")
     sub.add_parser("status")
     tests = sub.add_parser("test")
-    tests.add_argument("suite", choices=["fast", "integration", "simulation", "credentials"])
+    tests.add_argument("suite", choices=["fast", "integration", "simulation", "credentials", "hardware"])
     tests.add_argument("--intentional-failure", action="store_true")
     tests.add_argument("--robot", choices=["reachy", "spot"])
     tests.add_argument("--app")
@@ -216,11 +336,22 @@ def main():
     build.add_argument("target", choices=["windows"])
     sub.add_parser("smoke")
     sub.add_parser("launch")
+    sub.add_parser("output-smoke", help="Windows output endpoint playback/cancellation; silent PCM, no cloud")
+    sub.add_parser("speech-acceptance", help="Explicit synthetic cloud audio/playback test; no microphone capture")
+    sub.add_parser("audio-diagnostics", help="Explicit fixed cloud TTS phase timings; no playback or microphone")
+    live = sub.add_parser("live-acceptance", help="Explicit OpenAI requests using the saved in-app key; simulation only")
+    live.add_argument("--review", action="store_true", help="Save fixed synthetic test replies locally for semantic review; never normal conversations")
     args = parser.parse_args()
     if args.command == "doctor": return doctor()
+    if args.command == "output-smoke": return output_smoke()
+    if args.command == "speech-acceptance": return speech_acceptance()
+    if args.command == "audio-diagnostics": return audio_diagnostics()
+    if args.command == "live-acceptance": return live_acceptance(args.review)
     if args.command == "status":
+        sys.stdout.reconfigure(encoding="utf-8")
         print((ROOT / "docs/status/CURRENT.md").read_text(encoding="utf-8")); return 0
     if args.command == "test":
+        if args.suite == "hardware": return hardware()
         if args.suite == "credentials": return credentials()
         if args.suite == "simulation": return simulation(args.robot, args.app)
         if args.suite == "integration": return integration()

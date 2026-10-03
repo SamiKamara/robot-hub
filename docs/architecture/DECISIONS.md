@@ -119,3 +119,226 @@ to robot-hub-credentials-* under system temp and disable live calls. Four-proces
 standalone persistence/relocation and real masked UI checks passed with dummy
 values. Actual API/model acceptance and corpus/context tasks remain open; see
 ../testing/P05_CREDENTIALS.md. Earlier U018/U019 planning wording is historical.
+
+## U022 — Explicit live acceptance and preserved negative evidence (2026-09-25)
+
+The owner's saved in-app key is now verified through normal provider/store code.
+`live-acceptance` is an explicit network command, separate from smoke/regressions;
+combined live/offline-isolated modes abort before credential loading. Do not mutate
+saved key/model/provider preferences in tests. Synthetic cases execute through the
+same shell session, provider, validation and simulation path; there is no direct
+robot/model shortcut. Reports contain fixed categories, kinds/actions/states and
+elapsed seconds, not raw prose/credentials. Only synthetic failure screens may be
+captured by this opt-in runner; no normal-conversation capture is added.
+
+Preserve failed attempts and refine prompts without relaxing expected actions.
+Provider errors expose only fixed codes/status numbers. The final 34/34 structural
+checks establish the bounded live preview, not semantic safety or reliability.
+P05 context/language work and every audio/physical gate remain open.
+
+## U023 — Bounded conversation and application-authored motion announcements (2026-09-25)
+
+Each dialogue owns six exchanges / 4,096 UTF-16 code units of RAM-only history,
+bound to its full SessionContext. Immutable provider snapshots are checked before
+HTTP; stop/end/switch/disconnect clears retained history and blocks late writes.
+Replay dialogue as user/assistant data; only validated action IDs and actual local
+outcomes enter instructions. No provider conversation ID or transcript persistence.
+Settings disclose recent-turn transmission; UI shows count/truncation.
+
+Semantic review exposed an extra navigation promise in an otherwise valid Spot
+body-demo reply. Discard model action prose and use fixed action announcements.
+A later live run dispatched Reachy elbow-preset for bare "again" despite prompt
+instructions. Locally force clarification for bare again/repeat/another/easier;
+this narrow rule is not a general intent detector. Keep arbitrary wording quality
+and broader paraphrase monitoring as ongoing limitations, not a safety guarantee.
+
+Explicit developer --review captures only fixed synthetic test wording in ignored
+local output. Portable evidence records metadata, review findings and file hashes.
+Preserve failed attempts, including a timeout run excluded from artifact acceptance
+because its execution overlapped a rebuild. See ../testing/P05_CONTEXT.md.
+
+## U024 — English, explicit per-session cloud speech preview (2026-09-25)
+
+Owner selected English for software testing. Implement STT and TTS directly in the
+existing Unity session using built-in audio and HTTPS, reusing the protected local
+key. No imported legacy voice sidecar/runtime or secret copy. Voice starts disabled
+per session; explicit microphone capture/upload, RAM-only clips/transcripts and
+AI-voice disclosure. Fifteen-second capture limit discards rather than auto-sends.
+Missing selected device fails instead of silently selecting another microphone.
+
+Start with half duplex to prevent own playback from being recognized as input.
+Fixed action announcements must finish playback before queueing motion; failure
+blocks dispatch. Stop/switch/end cancel all audio and invalidate late results.
+Synthetic cloud/audio/player tests are distinct from human microphone/listening
+acceptance. Windows default output and no spoken interruption while busy are
+explicit P06 limitations, not completion of those gates. See SESSION_SPEECH.md.
+
+## U025 — Optional local STOP and separate user/automated evidence (2026-09-25)
+
+Owner reports a positive real microphone trial on Reachy; do not extend this to
+Spot or the new listener. Add a session-owned Windows KeywordRecognizer for stop,
+explicitly enabled with headphone confirmation, separate from cloud STT. Native
+recognition uses Windows speech input/language, not the Unity selected device.
+Callback only latches an event; main-thread dispatch stops the gateway before
+simulation advances. Stop/end/switch dispose recognition; late callbacks are ignored.
+Loss of an enabled listener stops the session. No automated test opens this listener.
+
+Headphones are a mitigation, not measured echo cancellation. Native acoustic and
+busy-stage speech acceptance remain open. Display last STT/model/TTS/playback timing;
+stop on Unity audio configuration/device change. Independent output selection still
+pending. Keep the missed synthetic cloud-stop attempt in evidence; do not conflate
+cloud and native recognition. See ../testing/P06_STOP_LISTENER.md.
+
+## U026 — Selected host speech output (2026-09-25)
+
+Use a concrete per-session Windows render endpoint with shared-mode WASAPI for
+trainer speech, replacing Unity-default AudioSource playback. Resolve the initial
+default once; allow explicit idle selection and a local test tone; never silently
+reroute after device loss. Changing output invalidates the local STOP headphone
+confirmation. Device loss/master mute stops the session. Human audibility and actual
+robot speaker transport remain separate gates.
+
+Pin NAudio Core 2.2.1 and a narrowly modified Wasapi 2.2.1-robothub.1 for Unity Mono.
+Explicit native format-pointer marshalling resolves the observed Initialize failure;
+retain the patch/rebuild tool, source/DLL hashes and MIT/WDL notices. Native silent
+PCM tests qualify playback/cancellation only, not heard audio. See P06_OUTPUT_ROUTING.
+
+## U027 — P06 functional owner acceptance (2026-09-25)
+
+The owner reports all outstanding user-facing checks tested and working at this
+point. Accept P06 for the current local simulation preview using that confirmation
+plus retained automated evidence. Coverage follows the preceding operator handoff;
+no case counts, device inventory or new numeric acoustic metrics were supplied.
+Continue P07-R/S simulation work without re-requesting the same confirmation.
+Physical H1/H2, robot speakers, study and general reliability remain separate gates.
+See docs/testing/P06_USER_ACCEPTANCE.md.
+
+## 2026-09-26 — P07-R authored simulation catalog and bounded provider selection
+
+The Reachy app owns six stable-ID visualization trajectories (five exercises plus
+explicit celebration), descriptions and repeat eligibility. The robot simulator owns
+execution state; shared gateway/dialogue use descriptors and validated ID parameters.
+No model-generated joint values or hardware trajectories. LastCompletedExerciseId is
+set only after confirmed completion, retained across celebration/rejection and cleared
+with the session. Repeat is unavailable before an eligible completed exercise.
+
+For structured provider replies, use one finite catalog action ID on the wire and map
+it locally to demonstrate_exercise with a validated ID. Preserve the legacy elbow
+alias. Non-action replies have no action, and every reply must have 1–500 characters
+of explanation. Parser checks remain independent of provider schema constraints.
+Catalog speech is app-authored and must finish before dispatch; direct developer
+controls explicitly bypass spoken narration. A reported human completion triggers no
+motion or performance verification.
+
+A static English trainer vocabulary is supplied to STT after synthetic short-phrase
+mismatches. It contains neither conversation history nor dynamic commands; transcripts
+are not rewritten into an action. Recognition can still fail. P06 owner acceptance
+remains separate from new catalog automated evidence and all physical gates.
+See ../testing/P07_REACHY_CATALOG.md for preserved failures and final artifact.
+
+
+## 2026-09-28 — P07-S finite simulated walking routes
+
+The Spot trainer owns the authored round CENTER → LEFT → CENTER → RIGHT → CENTER,
+with explicit integer count 1–3. SpotRoom owns immutable schematic station geometry,
+coordinate-frame/revision identity and directed route validation. The Spot simulator
+owns execution, pose-based arrival, per-leg timeout, localization readiness and
+predefined paces. The shared gateway validates typed station/count parameters; finite
+provider aliases use the same adapter. No model coordinates or free paths are accepted.
+
+Pause freezes an unfinished leg and its active-time budget; explicit resume checks
+readiness. Localization loss, timeout, disconnect and STOP hold pose and cannot advance
+the remaining sequence. Full spoken session sequencing and in-motion conversational
+changes remain P08-S. The complete route is announced before this atomic walking action.
+
+The physical SDK/firmware and room are unavailable. Use local interpolation only for
+this simulation milestone; leave physical strategy selection and qualification open
+under P02-S-ADAPTER/H1-S/H2-S. GraphNav is a documented candidate, not an installed or
+validated dependency. See ../testing/P07_SPOT_ROUTES.md for contract, official sources,
+software evidence and remaining scope. P06 owner acceptance is unchanged.
+
+## 2026-09-28 — Ordinary players without development network listener
+
+Use BuildOptions.None for the shared Windows build/test pipeline. Tests remain
+available through explicit command-line entry points. Keep relocated tests and
+Windows firewall protections; do not add permissions per random test directory.
+Validate packaged boot configuration and record runtime listener checks.
+
+## 2026-09-28 — Audio deadlines and diagnostics
+
+Keep a 30-second total audio request deadline across headers and streamed body, linked
+to caller/session cancellation. Cancel abandoned synthesis. Preserve sanitized failure
+codes; explicit synthetic diagnostics measure phase/timing/status/bytes without payloads.
+No blind retries, longer deadline, firewall change, connection workaround or model change
+was justified. The original intermittent timeout cause remains unproven.
+
+## 2026-09-28 — Imported Reachy roll geometry
+
+Bind shoulder roll to local X in the imported transform hierarchy, not local Z along
+the upper arm. Invert right catalog roll sign. Validate end-effector/joint positions,
+not just quaternion angle magnitudes. Shoulder-motion peak is 30 degrees in simulation.
+
+Reachy imported shoulder pitch uses local -Y for negative-forward catalog angles. Elbow X hinges are correct; roll X with right sign inversion remains. Per-motion geometry assertions supersede rotation-magnitude-only acceptance.
+
+2026-09-28 owner decision: disable Unity splash screen and Unity logo in PlayerSettings. Verified build/startup; see SPLASH_DISABLED_EVIDENCE.json.
+
+
+## 2026-09-29 — Separate imported bind pose from application rest
+
+Use an app-authored arms-down relaxed baseline for Reachy simulation. Original source motor targets/offsets are not preserved by the visual-only import, and imported T-pose is not an SDK neutral-pose guarantee. Reauthor all six offsets and validate actual geometry. This does not specify physical robot targets.
+
+## 2026-09-29 — Current handoff ownership
+
+Root PROJECT_STATUS selects scope; CURRENT is the concise operational handoff;
+ROADMAP owns acceptance checkboxes; PROJECT_PLAN owns scope and dependencies.
+WORK_LOG and dated evidence preserve history. Replace obsolete current-state prose
+instead of adding another conflicting latest-build paragraph. Maintenance changes
+remain part of their existing P02/P03/P06/P07 responsibilities; next P08-R then P08-S.
+
+## 2026-09-30 — First hardware visit preparation
+
+Owner confirms the visit's Reachy is the same physical robot used with last year's
+reference project. Actual model/service version remains unverified. No familiar
+operator will be present, and the owner has not used Spot before. Prepare vendor
+network/dashboard and optional SDK readback instructions; defer Spot motion to an
+instructed visit. Do not enable production Hardware, guess physical presets or
+treat old-app/vendor success as Hub H1 evidence. No architecture, research scope
+or existing simulation acceptance changes; adapter/H1/H2 packages remain open.
+
+## 2026-10-03 — Reported lab use and explicit hardware completion path
+
+Owner reports the same Reachy tested through the old locally changed app at
+192.168.1.118 on Reachy's Wi-Fi; Spot own-Wi-Fi management at 192.168.80.3 and tablet
+control practiced with an experienced Spot user's guidance. Owner is now ready
+for own-software motion tests. These reported observations supersede the earlier
+missing-guidance assumption, not the Hub's still-open adapter/H1/H2 acceptance.
+Exact visit date, software versions and detailed motion/stop results were not supplied.
+Canonical facts: [LAB_VISIT_REPORTED_2026-10-03.md](../testing/LAB_VISIT_REPORTED_2026-10-03.md).
+
+Prioritize P02-R-ADAPTER then P02-S-ADAPTER, with each H1 at suitable access;
+P08 remains independent software work during waits. Operator means the on-site
+person following the procedure and lab rules; the owner may fill that role. Do not
+require a second instructor solely because of outdated preparation assumptions.
+Observed IPs become editable instance-profile inputs, not universal hardcoded defaults.
+
+The code audit finds concrete simulation coupling in the shell/session/gateway/
+dialogue/profiles, not merely a missing SDK. P02 includes a real managed hardware
+session, explicit read-only connect and operator test controls, packaged transport
+and Closing-time stop feedback. P09 now explicitly includes the full backend-neutral
+trainer path, physical catalogs and Spot navigation/body implementation before H2.
+This closes a planning gap without introducing another Unity project or expanding
+MVP/research scope. Prepared operator calibration can precede H2 acceptance;
+participant actions require their physical pass. Unsupported required features
+remain blockers pending a scope decision. No software was implemented in this update.
+
+## 2026-10-03 — Narrow operator hardware sessions and isolated SDK runtimes
+
+Implement both bridges behind the existing coordinator/HardwareGate; poll stop
+feedback during Closing and retain unresolved ownership. Read-only connect and
+reviewed operator trials are separate from P09/H2 participant/trainer actions.
+Reachy uses only pinned unary joint/config API (no old recovery/compliance/high-level
+SDK); Spot uses pinned authenticated SDK, non-force lease/keepalive, existing
+independent E-stop and reviewed safe-power-off STOP. Actual compatibility is pending.
+One build packages source/locks/setup; runtimes stay separate and only the selected
+bridge starts. Passwords use local DPAPI separately from the provider key. No robot
+was contacted, and no physical default or H1/H2 pass was introduced.

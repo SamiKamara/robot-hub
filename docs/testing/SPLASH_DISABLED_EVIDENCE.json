@@ -1,0 +1,51 @@
+{
+  "artifact_sha256": "deb9f442510a7f790d861bc63a41c449d4272219eb09a94ee87e04dd0a3fc0e6",
+  "settings": {
+    "m_ShowUnitySplashScreen": 0,
+    "m_ShowUnitySplashLogo": 0
+  },
+  "checks": {
+    "build": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Build",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-09-28T23:16:45+0300",
+      "artifact_sha256": "deb9f442510a7f790d861bc63a41c449d4272219eb09a94ee87e04dd0a3fc0e6"
+    },
+    "smoke": {
+      "passed": true,
+      "exit_code": 0,
+      "exe_sha256": "f5f73d8616a2500e0fb0223d83774e2d7f6a74c1bbdad772f4fefc9bf5812036",
+      "screenshot": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shell.png",
+      "artifact_sha256": "deb9f442510a7f790d861bc63a41c449d4272219eb09a94ee87e04dd0a3fc0e6",
+      "scope": "shell and imported component API; no simulator/hardware acceptance"
+    }
+  },
+  "promotion": {
+    "artifact_sha256": "deb9f442510a7f790d861bc63a41c449d4272219eb09a94ee87e04dd0a3fc0e6",
+    "file_count": 132,
+    "full_file_set_verified": true,
+    "previous_artifact": "30da8a50d895bc1f41469acf31980352e1c0ef8dc4bf37aa978120467c6866ce",
+    "previous_directory": "builds/latest/windows-previous-20260928-231701",
+    "shortcut": "C:/Users/samin/Desktop/Robot Hub - Latest Build.lnk",
+    "target": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows\\RobotHub.exe",
+    "arguments": "",
+    "working_directory": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows",
+    "pid": 30576,
+    "responsive": true,
+    "window_title": "Robot Hub",
+    "time": "2026-09-28T23:17:05.7291543+03:00"
+  },
+  "scope": "Player startup setting only; unchanged simulation/cloud checks not repeated."
+}

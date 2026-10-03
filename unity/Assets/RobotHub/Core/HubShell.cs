@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace RobotHub
 {
-    public sealed class HubShell : MonoBehaviour
+    public sealed partial class HubShell : MonoBehaviour
     {
         CatalogNavigation navigation;
         string startupError;
@@ -54,7 +54,7 @@ namespace RobotHub
             if(connectionTest==null || !connectionTest.IsCompleted) return;
             // Never expose provider exception payloads or test response content in settings/logs.
             if(connectionTest.IsCanceled) connectionStatus="Connection test cancelled.";
-            else if(connectionTest.IsFaulted) { var observed=connectionTest.Exception; connectionStatus="Connection test failed. Check key, model access and network."; }
+            else if(connectionTest.IsFaulted) { connectionStatus="Connection test failed ("+OpenAiTrainerProvider.FailureCode(connectionTest.Exception)+"). Check key, model access and network."; }
             else connectionStatus="Connection verified for the selected model. No robot action was dispatched.";
             connectionProvider.Dispose(); connectionProvider=null;
             connectionCancellation.Dispose(); connectionCancellation=null; connectionTest=null;
@@ -76,6 +76,9 @@ namespace RobotHub
         void Update()
         {
             FinishConnectionTest();
+            // Hardware stop/release callbacks must still drain while Closing.
+            hardwareSession?.Poll();
+            if(hardwareSession!=null && coordinator.Closing) EndSimulation();
             coordinator.PollServices();
             if(coordinator.Error != null) sessionError=coordinator.Error;
             if (!scriptedSmoke && !coordinator.Closing) session?.Update(Time.unscaledDeltaTime);
@@ -99,13 +102,14 @@ namespace RobotHub
             if (!EndSimulation()) return;
             sessionError = null;
             fixtureInput = "demo";
+            headphonesConfirmed=false;
             try
             {
                 if (navigation.Backend != Backend.Simulated) throw new InvalidOperationException("Hardware is unavailable.");
                 var provider = navigation.Robot.Factory() as Simulation.ISimulationProvider
                     ?? throw new InvalidOperationException("Simulation provider is unavailable.");
                 var preference=providerSettings.For(SelectedContext);
-                liveProvider=!regressionMode && preference.live;
+                liveProvider=!regressionMode && (preference.live || liveAcceptance);
                 if(liveProvider && (!providerSettings.HasKey || isolatedSettings))
                     throw new InvalidOperationException("OpenAI needs a saved key. Open Settings or select Local fixture.");
                 coordinator.Start(() => new Simulation.SimulationSession(provider,
@@ -125,6 +129,11 @@ namespace RobotHub
             Application.targetFrameRate = 60;
             var args=Environment.GetCommandLineArgs();
             regressionMode=Array.Exists(args,arg=>arg.EndsWith("-smoke",StringComparison.Ordinal));
+            speechAcceptance=Array.IndexOf(args,"--speech-acceptance")>=0;
+            audioDiagnostics=Array.IndexOf(args,"--audio-diagnostics")>=0;
+            liveAcceptance=Array.IndexOf(args,"--live-acceptance")>=0 || speechAcceptance || audioDiagnostics;
+            if(liveAcceptance && (regressionMode || Array.IndexOf(args,"--test-settings-root")>=0))
+            { Application.Quit(1); throw new ArgumentException("Live acceptance cannot be combined with isolated/offline tests."); }
             // Explicit test storage only accepts an isolated directory under the system temp directory.
             // Tests never load the owner's key or make network calls.
             string settingsRoot=ProviderSettings.DefaultRoot;
@@ -140,11 +149,51 @@ namespace RobotHub
             }
             else if(regressionMode) settingsRoot=Path.Combine(Path.GetTempPath(),"robot-hub-credentials-"+Guid.NewGuid().ToString("N"));
             providerSettings=new ProviderSettings(settingsRoot,()=>coordinator.Active==null && !Testing);
+            hardwareSettings=new Hardware.HardwareSettings(settingsRoot,()=>coordinator.Active==null && !Testing);
             try { navigation = new CatalogNavigation(ProductionCatalog.Create()); }
             catch (Exception e) { startupError = e.Message; Debug.LogException(e); }
         }
         IEnumerator Start()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--hardware-smoke")>=0)
+            {
+                var routine=HardwareSmoke();
+                while(true)
+                {
+                    bool next;
+                    try { next=routine.MoveNext(); }
+                    catch(Exception e) { Debug.LogException(e); coordinator=new SessionCoordinator(); Application.Quit(1); yield break; }
+                    if(!next) break;
+                    yield return routine.Current;
+                }
+                Application.Quit(0); yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--output-smoke")>=0)
+            {
+                var routine=OutputSmoke();
+                while(true)
+                {
+                    bool next;
+                    try { next=routine.MoveNext(); }
+                    catch(Exception e) { Debug.LogError("HUB_OUTPUT_FAIL: "+e.GetType().Name+" HRESULT="+e.HResult.ToString("X8")+" "+e.StackTrace); Application.Quit(1); yield break; }
+                    if(!next) break;
+                    yield return routine.Current;
+                }
+                Application.Quit(0); yield break;
+            }
+            if(liveAcceptance)
+            {
+                var routine=audioDiagnostics ? AudioDiagnostics() : speechAcceptance ? SpeechAcceptance() : LiveAcceptance();
+                while(true)
+                {
+                    bool next;
+                    try { next=routine.MoveNext(); }
+                    catch { Debug.LogError(speechAcceptance ? "HUB_AUDIO_FAIL: synthetic speech acceptance incomplete." : "HUB_LIVE_FAIL: acceptance incomplete; inspect sanitized case records."); EndSimulation(); Application.Quit(1); yield break; }
+                    if(!next) break;
+                    yield return routine.Current;
+                }
+                Application.Quit(0); yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"--credentials-smoke")>=0)
             {
                 yield return null;
@@ -380,6 +429,10 @@ namespace RobotHub
                 StartSimulation();
                 if (session == null) throw new Exception("Integration startup failed: " + sessionError);
                 var adapter = session.Adapter;
+                if(session.Dialogue.Conversation.Count!=0) throw new Exception("New session inherited dialogue memory");
+                session.Dialogue.Submit("hello"); session.Step(.5);
+                var memory=session.Dialogue.Conversation;
+                if(memory.Count!=1) throw new Exception("Packaged dialogue memory missing");
                 string command = Simulation.SimulationChecks.MotionCommand(robot);
                 if (previous != null && (adapter.Execute(previous.Context,command) || previous.Accepting))
                     throw new Exception("Old session remained actionable");
@@ -389,6 +442,7 @@ namespace RobotHub
                 if (iteration % 3 == 2) adapter.Disconnect();
                 float position = adapter.MotionValue;
                 if (!EndSimulation()) throw new Exception("Integration shutdown failed");
+                if(!memory.Closed || memory.Count!=0) throw new Exception("Session shutdown retained dialogue history");
                 adapter.Tick(1);
                 if (adapter.MotionValue != position || adapter.Accepting) throw new Exception("Old motion survived shutdown");
                 previous = adapter;
@@ -465,6 +519,38 @@ namespace RobotHub
             if(session.Dialogue.Stage!=FixtureStage.Cancelled || session.Adapter.MotionValue!=held)
                 throw new Exception("Visible dialogue stop failed");
             EndSimulation();
+            if(robot=="reachy") foreach(var exercise in Applications.Reachy.ReachyExerciseCatalog.All)
+            {
+                StartSimulation();
+                session.Dialogue.Submit(exercise.RepeatEligible ? "show "+exercise.Id : "show a celebration");
+                for(int step=0;step<155;step++) session.Step(.02);
+                Simulation.SimulationChecks.Require(session.Dialogue.Stage==FixtureStage.Acting && session.Adapter.MotionValue>.1,"catalog visible action "+exercise.Id);
+                Simulation.SimulationChecks.Require(Math.Abs(session.Visual.DisplayedMotionValue-session.Adapter.MotionValue)<.03,"catalog visual/telemetry "+exercise.Id);
+                scroll=Vector2.zero; session.Render(); yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder,"reachy-catalog-"+exercise.Id+".png")); yield return null;
+                for(int step=0;step<500;step++) session.Step(.02);
+                Simulation.SimulationChecks.Require(session.Dialogue.Stage==FixtureStage.Completed && session.Adapter.MotionValue==0,"catalog completion "+exercise.Id);
+                EndSimulation();
+            }
+            if(robot=="spot")
+            {
+                StartSimulation(); session.Dialogue.Submit("walk two rounds");
+                for(int step=0;step<155;step++) session.Step(.02);
+                var spot=(Robots.Spot.SpotSimulation)session.Adapter;
+                Simulation.SimulationChecks.Require(session.Dialogue.Stage==FixtureStage.Acting && spot.Position<-.1f,"visible walking round");
+                Simulation.SimulationChecks.Require(Math.Abs(session.Visual.DisplayedMotionValue-spot.Position)<.02,"walking visual telemetry");
+                scroll=Vector2.zero; session.Render(); yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder,"spot-round-moving.png")); yield return null;
+                spot.Pause(); float x=spot.Position; for(int step=0;step<100;step++) session.Step(.02);
+                Simulation.SimulationChecks.Require(spot.Position==x,"walking pause");
+                session.Render(); yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder,"spot-round-paused.png")); yield return null;
+                spot.Resume(); for(int step=0;step<2500;step++) session.Step(.02);
+                Simulation.SimulationChecks.Require(spot.CompletedRounds==2 && spot.Station=="CENTER" && session.Dialogue.Stage==FixtureStage.Completed,"visible round completion");
+                session.Render(); yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder,"spot-round-completed.png")); yield return null;
+                EndSimulation();
+            }
             Debug.Log("HUB_SIMULATION_PASS: " + robot + "/" + app + " simulated/fixture/text-test; visual motion, dialogue JSON pipeline, stop, fresh session and completion");
         }
         void OnGUI()
@@ -477,6 +563,7 @@ namespace RobotHub
                 button = new GUIStyle(GUI.skin.button) { fontSize = 19, padding = new RectOffset(20,20,14,14) };
             }
             GUI.backgroundColor = new Color(.20f, .33f, .43f);
+            if (hardwareSession != null) { DrawHardwareSession(); return; }
             if (session != null) { DrawSimulation(); return; }
             GUILayout.BeginArea(new Rect(36, 24, Screen.width - 72, Screen.height - 48));
             scroll = GUILayout.BeginScrollView(scroll);
@@ -517,12 +604,16 @@ namespace RobotHub
                     if (selected != (int)navigation.Backend) navigation.SelectBackend((Backend)selected);
                     GUILayout.Space(18);
                     GUILayout.Label(navigation.Readiness, body);
-                    var preference=providerSettings.For(SelectedContext);
-                    GUILayout.Label(preference.live ? "Dialogue: OpenAI / "+preference.model+" (sends submitted text) | Audio: text only" : "Dialogue: local fixture | Audio: text only", body);
-                    GUILayout.Label("Robot instance: not configured   |   Session: inactive", body);
-                    GUI.enabled = navigation.Backend == Backend.Simulated && string.IsNullOrEmpty(navigation.Readiness);
-                    if (GUILayout.Button(GUI.enabled ? "Start local simulation" : "Hardware unavailable", button)) StartSimulation();
-                    GUI.enabled = true;
+                    if(navigation.Backend==Backend.Hardware) DrawHardwareSettings();
+                    else
+                    {
+                        var preference=providerSettings.For(SelectedContext);
+                        GUILayout.Label(preference.live ? "Dialogue: OpenAI / "+preference.model+" (sends submitted text) | Audio: text only" : "Dialogue: local fixture | Audio: text only", body);
+                        GUILayout.Label("Robot instance: local preview   |   Session: inactive", body);
+                        GUI.enabled = string.IsNullOrEmpty(navigation.Readiness);
+                        if (GUILayout.Button("Start local simulation", button)) StartSimulation();
+                        GUI.enabled = true;
+                    }
                     if (sessionError != null) GUILayout.Label(sessionError, body);
                 }
                 GUILayout.Space(26);
@@ -535,8 +626,8 @@ namespace RobotHub
                 }
             }
             GUILayout.Space(30);
-            GUILayout.Label("Development preview · No robot connected", body);
-            GUILayout.Label("Local motion previews available. Trainer dialogue and hardware remain in development.", body);
+            GUILayout.Label("Development preview · No active robot session", body);
+            GUILayout.Label("Simulation trainer and operator hardware preparation. Physical qualification is pending.", body);
             GUILayout.EndScrollView();
             GUILayout.EndArea();
         }
@@ -573,6 +664,7 @@ namespace RobotHub
                 var saved=providerSettings.For(context);
                 GUILayout.Label("Saved selection: "+(saved.live ? "OpenAI / "+saved.model : "Local fixture")+". Test connection uses saved model: "+saved.model,body);
                 GUILayout.Label("Test connection sends a fixed greeting to OpenAI. Saving alone sends nothing.",body);
+                GUILayout.Label("Live text sends recent session turns with each request. Memory stays local until sent and clears on STOP or session end.",body);
                 GUI.enabled=!Testing && providerSettings.HasKey && !isolatedSettings;
                 if(GUILayout.Button("Test connection",button)) TestConnection();
             }
@@ -591,7 +683,7 @@ namespace RobotHub
             GUILayout.BeginArea(new Rect(22,18,panelWidth-24,Screen.height-36));
             GUILayout.Label(navigation.Robot.Name + " simulation", subtitle);
             GUILayout.Label(navigation.Application.Name, body);
-            GUILayout.Label(liveProvider ? "Simulated · OpenAI live · Text only" : "Simulated · Fixture controls · Text-test", body);
+            GUILayout.Label(liveProvider ? "Simulated · OpenAI live · "+(session.Voice==null ? "Text" : "Voice enabled") : "Simulated · Fixture controls · Text-test", body);
             GUI.backgroundColor = new Color(.8f,.2f,.18f);
             if(GUILayout.Button(coordinator.Closing ? "STOP / Retry shutdown" : "STOP",button))
             {
@@ -606,11 +698,17 @@ namespace RobotHub
             GUILayout.Label("State: " + adapter.State + " / " + adapter.Phase, body);
             GUILayout.Label(adapter.Telemetry, body);
             GUILayout.Label((liveProvider ? "OpenAI live · " : "Local text fixture · ") + session.Dialogue.Stage,body);
+            GUILayout.Label("Session memory: "+session.Dialogue.Conversation.Count+" / "+TrainerConversation.MaxTurns+" turns"+
+                (session.Dialogue.Conversation.Truncated ? " (older turns discarded)" : ""),body);
             GUILayout.Label(session.Dialogue.Message,body);
             fixtureInput=GUILayout.TextField(fixtureInput,128);
+            GUI.enabled=session.Voice?.InputBusy!=true && !session.Dialogue.Busy && adapter.Accepting;
             if(GUILayout.Button("Send test text",button)) { session.Dialogue.Submit(fixtureInput); fixtureInput=""; }
+            GUI.enabled=true;
+            DrawVoice();
             GUILayout.Space(10);
-            GUI.enabled = !coordinator.Closing && !session.Dialogue.Busy && adapter.Accepting && adapter.State == Simulation.ActivityState.Idle;
+            GUI.enabled = !coordinator.Closing && session.Voice?.InputBusy!=true && !session.Dialogue.Busy && adapter.Accepting && adapter.State == Simulation.ActivityState.Idle;
+            GUILayout.Label("Direct simulation controls (no spoken announcement)",body);
             foreach(var command in adapter.Commands)
                 if(GUILayout.Button(command.Label, button)) session.Gateway.Submit(session.Gateway.Proposal(command.Id));
             GUI.enabled = !coordinator.Closing && adapter.Accepting;

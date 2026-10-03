@@ -1,0 +1,336 @@
+{
+  "date": "2026-09-25",
+  "source_base": "8c0fe81c11b83e58632b978d133d0751042ce45d",
+  "working_changes": true,
+  "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475",
+  "manifest_files_verified": 203,
+  "build": {
+    "command": [
+      "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+      "-batchmode",
+      "-nographics",
+      "-quit",
+      "-projectPath",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+      "-executeMethod",
+      "RobotHub.Editor.HubTasks.Build",
+      "-logFile",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+    ],
+    "exit_code": 0,
+    "passed": true,
+    "time": "2026-09-25T13:18:28+0300",
+    "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475"
+  },
+  "output_native": {
+    "passed": true,
+    "exit_code": 0,
+    "command": [
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+      "--output-smoke",
+      "-logFile",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\output-smoke.log"
+    ],
+    "summary": [
+      "HUB_OUTPUT_PASS: selected Windows WASAPI endpoints=3; unavailable/muted skipped=0; silent PCM completion/cancellation. Audible routing not verified."
+    ],
+    "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475",
+    "time": "2026-09-25T13:18:56+0300",
+    "scope": "silent PCM completion/cancellation on unmuted Windows render endpoints; no audible/microphone qualification"
+  },
+  "speech": {
+    "passed": true,
+    "exit_code": 0,
+    "cases": [
+      {
+        "robot": "reachy",
+        "category": "synthetic-audio-to-action-and-playback",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Completed",
+        "action": "elbow-preset",
+        "failure": "none",
+        "passed": true,
+        "seconds": 19.26,
+        "sttSeconds": 0.49756669998168945,
+        "ttsSeconds": 1.1149845123291016,
+        "playbackSeconds": 2.829418182373047,
+        "modelSeconds": 1.4602963,
+        "microphones": 2
+      },
+      {
+        "robot": "reachy",
+        "category": "synthetic-spoken-stop",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Cancelled",
+        "action": "none",
+        "failure": "none",
+        "passed": true,
+        "seconds": 1.623,
+        "sttSeconds": 0.44135475158691406,
+        "ttsSeconds": 0.0,
+        "playbackSeconds": 0.0,
+        "modelSeconds": 0.0,
+        "microphones": 2
+      },
+      {
+        "robot": "spot",
+        "category": "synthetic-audio-to-action-and-playback",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Completed",
+        "action": "right",
+        "failure": "none",
+        "passed": true,
+        "seconds": 17.167,
+        "sttSeconds": 0.5855064392089844,
+        "ttsSeconds": 1.7165412902832031,
+        "playbackSeconds": 2.874225616455078,
+        "modelSeconds": 1.09421,
+        "microphones": 2
+      },
+      {
+        "robot": "spot",
+        "category": "synthetic-spoken-stop",
+        "stt": "gpt-4o-mini-transcribe",
+        "tts": "gpt-4o-mini-tts",
+        "voice": "coral",
+        "model": "gpt-4o-mini",
+        "stage": "Cancelled",
+        "action": "none",
+        "failure": "none",
+        "passed": true,
+        "seconds": 1.379,
+        "sttSeconds": 0.4083099365234375,
+        "ttsSeconds": 0.0,
+        "playbackSeconds": 0.0,
+        "modelSeconds": 0.0,
+        "microphones": 2
+      }
+    ],
+    "command": [
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+      "--speech-acceptance",
+      "--capture-dir",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+      "-logFile",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\speech-acceptance.log"
+    ],
+    "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475",
+    "artifact_unchanged": true,
+    "time": "2026-09-25T13:19:42+0300",
+    "scope": "synthetic TTS to STT to model to simulated action and selected Windows WASAPI playback; no microphone or human acoustic acceptance"
+  },
+  "regressions": {
+    "credentials": {
+      "passed": true,
+      "stages": [
+        {
+          "stage": "save",
+          "passed": true,
+          "exit_code": 0,
+          "no_plaintext_in_store_preferences_or_log": true
+        },
+        {
+          "stage": "reload",
+          "passed": true,
+          "exit_code": 0,
+          "no_plaintext_in_store_preferences_or_log": true
+        },
+        {
+          "stage": "remove",
+          "passed": true,
+          "exit_code": 0,
+          "no_plaintext_in_store_preferences_or_log": true
+        },
+        {
+          "stage": "absent",
+          "passed": true,
+          "exit_code": 0,
+          "no_plaintext_in_store_preferences_or_log": true
+        }
+      ],
+      "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475",
+      "scope": "isolated dummy credentials; four separate processes; relocated build; no network or physical robot"
+    },
+    "integration": {
+      "command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-lbippt0i\\app\\RobotHub.exe",
+        "--integration-smoke",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\integration.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "bridge_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-lbippt0i\\app\\RobotHub.exe",
+        "--bridge-smoke",
+        "--bridge-python",
+        "C:\\Program Files\\Python314\\python.exe",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\bridge.log"
+      ],
+      "bridge_exit_code": 0,
+      "shutdown_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-lbippt0i\\app\\RobotHub.exe",
+        "--shutdown-smoke",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shutdown.log"
+      ],
+      "shutdown_exit_code": 0,
+      "captures": {
+        "shutdown-blocked.png": "2db70641d96a21d1877fa34e6004d20a44152e0f71e78bf5ff6bc8138388c7c0",
+        "shutdown-recovered.png": "daa9c0a8be7437f75cdcd6172997359158d57f3b073f2c090d27bc0a41b432dd"
+      },
+      "backend": "simulated",
+      "scope": "packaged session lifecycle; no SDK/audio/model services",
+      "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475"
+    },
+    "smoke": {
+      "passed": true,
+      "exit_code": 0,
+      "exe_sha256": "76a4560e40ec43334f5300f52d45e74f55579709d5ea01eb838f24c7ac9e568b",
+      "screenshot": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shell.png",
+      "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475",
+      "scope": "shell and imported component API; no simulator/hardware acceptance"
+    },
+    "simulation-reachy": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "reachy",
+        "--app",
+        "personal-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-reachy.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "reachy",
+      "app": "personal-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475",
+      "time": "2026-09-25T13:19:34+0300",
+      "screenshots": {
+        "reachy-initial.png": "daa9c0a8be7437f75cdcd6172997359158d57f3b073f2c090d27bc0a41b432dd",
+        "reachy-moving.png": "461ff0dbb45eb49ad97b24ee2ef7caba9473ace7c737d9dce71cded7c288fcb3",
+        "reachy-stopped.png": "f6abd6889670f1d5626caa30ebf7adddda75ae8c40341b4a3f5f62dec56ad763",
+        "reachy-completed.png": "d85114ac3eb42d43499ce9859dd716d1d208b0a726622291639f437d6e827d2f",
+        "reachy-dialogue.png": "ca2c4ab2aa311e1274504309d4cd7b62e0fdde53b2d537a84ff747badf16c333"
+      }
+    },
+    "simulation-spot": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "spot",
+        "--app",
+        "exercise-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-spot.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "spot",
+      "app": "exercise-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475",
+      "time": "2026-09-25T13:19:40+0300",
+      "screenshots": {
+        "spot-initial.png": "11b85b8868d1206bae8173aacd55f15751733e97d1dcf709b483d6697e9ba105",
+        "spot-moving.png": "d4874b57a200d57a7dab1b4519530bda4595aff3f2a0b56f4e5c7b292ee03096",
+        "spot-stopped.png": "d6b878a113c1c75fb4a47bbd1a88978d3dcb4345ef74d67d054cb6686d123a16",
+        "spot-completed.png": "42955f05bc7fed66881a1a45a526054af8e20c5d192ae6b302cd1aab1503d2cf",
+        "spot-dialogue.png": "b4e114541647b5742f7176bd2e21ba5b5fa68b999b370bfb8e08243feee59a5b",
+        "spot-body.png": "42f7aa45a942db3f8f223ae5d44a5e4a577d955278b010f81bb2a1fda1ff45ea"
+      }
+    }
+  },
+  "preserved_compatibility_failure": {
+    "passed": false,
+    "exit_code": 1,
+    "command": [
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+      "--output-smoke",
+      "-logFile",
+      "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\output-smoke.log"
+    ],
+    "summary": [
+      "HUB_OUTPUT_FAIL: COMException HRESULT=88890008   at System.Runtime.InteropServices.Marshal.ThrowExceptionForHR (System.Int32 errorCode) [0x0000a] in <1071a2cb0cb3433aae80a793c277a048>:0 "
+    ],
+    "artifact_sha256": "d79a431583ec8f036c5162ea1333d17243afc920ce30b8ee87d1090b3c9dfe48",
+    "time": "2026-09-25T13:10:38+0300",
+    "scope": "silent PCM completion/cancellation on unmuted Windows render endpoints; no audible/microphone qualification"
+  },
+  "compatibility_fix": "Explicit unmanaged format pointer at IAudioClient.Initialize in vendored NAudio.Wasapi; source patch and rebuild tool retained. Intermediate mix-only changes did not resolve player failure.",
+  "core_tests": [
+    "mix-rate conversion duration, front-channel mono mapping, surround silence, unsupported format rejection",
+    "both robots: explicit endpoint, blocked playback-time selection, recording exclusion, missing/muted-output stop and late result isolation",
+    "existing speech/STOP/context/contracts"
+  ],
+  "microphone_capture_tested": false,
+  "audible_endpoint_routing_tested": false,
+  "native_stop_recognition_tested": false,
+  "user_microphone_observation": "Earlier Reachy Unity-output build only; no new output/Spot acceptance inferred.",
+  "promotion": {
+    "backup": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows-previous-20260925-132114",
+    "time": "2026-09-25T13:21:15.3701060+03:00",
+    "target": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows\\RobotHub.exe",
+    "working_directory": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows",
+    "arguments": ""
+  },
+  "launch": {
+    "title": "Robot Hub",
+    "responding": true,
+    "path": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows\\RobotHub.exe",
+    "pid": 8860,
+    "time": "2026-09-25T13:21:19.4975601+03:00"
+  },
+  "screenshots": {
+    "reachy-voice.png": "307fb1ae279ce3e5ddbaf4e8a6373e171846ff315114c8ba142bd4393f785814",
+    "spot-voice.png": "083748993a55210c1f810041c897a61b60072c77c954dbb0415fb8f29886ce13"
+  },
+  "dependency_provenance": [
+    {
+      "package": "NAudio.Core",
+      "version": "2.2.1",
+      "url": "https://api.nuget.org/v3-flatcontainer/naudio.core/2.2.1/naudio.core.2.2.1.nupkg",
+      "package_sha256": "794645dbfd30e4880663d52d9d9224d55c301fa54228ff623c95d572c7887347",
+      "dll_sha256": "fcf493fc47a2f478a65303886b975fbdbf714cbb1f2d79f7fce97e4bb16b01a8"
+    },
+    {
+      "package": "NAudio.Wasapi",
+      "version": "2.2.1",
+      "url": "https://api.nuget.org/v3-flatcontainer/naudio.wasapi/2.2.1/naudio.wasapi.2.2.1.nupkg",
+      "package_sha256": "c8396b8dbab86a2619edfd9158beaf18c21cb86677099b5594950fd8651b9d1a",
+      "dll_sha256": "be0477194218cd343c6cff3517822f644276b2cfb98c0b77518b35fbf0e3fdc9",
+      "modified": true,
+      "source_url": "https://codeload.github.com/naudio/NAudio/zip/refs/tags/v2.2.1",
+      "source_sha256": "21cb31a3e0f2810c1e04692717a3f465b3c1b83027b14ac129179bd2546fcf47",
+      "patch": "mono-format-pointer.patch",
+      "patch_sha256": "80e670e184005e61a6ceda4fc07a7d48ba2a3569611f44586e6f2da391f73197",
+      "reason": "Marshal IAudioClient.Initialize format explicitly as an unmanaged pointer for Unity Mono; original library returns AUDCLNT_E_UNSUPPORTED_FORMAT on this player.",
+      "assembly_version": "2.2.1.0",
+      "build_version": "2.2.1-robothub.1"
+    }
+  ]
+}

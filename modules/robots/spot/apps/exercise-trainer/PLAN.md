@@ -1,8 +1,32 @@
 # Spot → Exercise Trainer Software
 
-Updated 2026-09-24. A module of the single Unity application, not an independent project/build. Read [hub plan](../../../../../PROJECT_PLAN.md) and [roadmap](../../../../../docs/status/ROADMAP.md). Stable proposed catalog key: `spot/exercise-trainer`.
+Updated 2026-10-04. A module of the single Unity application, not an independent project/build. Read [hub plan](../../../../../PROJECT_PLAN.md) and [roadmap](../../../../../docs/status/ROADMAP.md). Stable catalog key: `spot/exercise-trainer`.
 
 The robot provider is shared by all future applications for this robot; trainer persona/session behavior belongs to this application module. Module-specific P02/P07/P08 and H1/H2 gates are tracked only in the unified roadmap. P01 registration and P02 local kinematic preview are implemented and tested. Complete trainer behavior and hardware integration remain pending. See the shared simulation architecture/evidence for fidelity limits and source reuse.
+
+The [visit reported 2026-10-03](../../../../../docs/testing/LAB_VISIT_REPORTED_2026-10-03.md)
+records connection to Spot's own Wi-Fi at management IP 192.168.80.3 and tablet
+control practice under an experienced user's guidance. The owner is ready to be
+the on-site operator for prepared own-software tests under the lab's rules. Do not
+retain the pre-visit lack-of-experience blocker or infer SDK/Hub acceptance from it.
+P02-S-ADAPTER operator software is now prepared: actual compatible
+SDK identity/state, configured credentials/endpoint, managed bridge and explicit
+operator-only stand/small-body/stop controls. H1-S is independent of P08 and cloud.
+
+P07/P08 simulation completion alone leaves the physical scenario unimplemented.
+P09 must implement actual-SDK navigation/station/frame/localization and arrival
+feedback, walking/pace/pause/resume, body-routine/celebration feasibility and physical
+profiles. H2-S calibrates and qualifies them in the room before participant use.
+If SDK/body features cannot satisfy the required MVP, record it and obtain a scope
+decision instead of silently presenting a reduced scenario as complete.
+
+## Operator software preparation (2026-10-03)
+
+The shared hardware operator session and narrow SDK bridge are now implemented
+with offline/SDK-double acceptance. Do not recreate that software; use
+the current shared handoff for the next task. Actual robot compatibility/profile
+and H1 remain pending. Use CURRENT and P02_ADAPTER_SOFTWARE for exact scope.
+Without device access continue P08-R then P08-S. Trainer hardware still needs P09/H2.
 
 ## Scenario and capabilities
 

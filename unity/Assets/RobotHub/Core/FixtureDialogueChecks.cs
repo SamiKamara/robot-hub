@@ -10,6 +10,19 @@ namespace RobotHub
         public static void Run()
         {
             foreach(string robot in new[]{"reachy","spot"})
+                foreach(var fault in new[]{FaultMode.Reject,FaultMode.Timeout,FaultMode.Disconnect})
+                {
+                    var context=new SessionContext(robot,SimulationChecks.ApplicationFor(robot),"case-e",Backend.Simulated);
+                    SimulatedAdapter adapter=robot=="reachy"?(SimulatedAdapter)new Robots.Reachy.ReachySimulation(context):new Robots.Spot.SpotSimulation(context);
+                    var gate=new CommandGateway(adapter); var inbox=new ProposalInbox(gate); var dialogue=new FixtureDialogue(adapter,gate,inbox);
+                    adapter.NextFault=fault;
+                    Check(dialogue.Submit("demo"),"case E submit");
+                    for(int step=0;step<1000 && dialogue.Busy;step++) { adapter.Tick(.02); gate.Poll(); dialogue.Tick(.02); inbox.DrainOne(); }
+                    Check(dialogue.Stage==FixtureStage.Refused || dialogue.Stage==FixtureStage.Cancelled,"case E false completion "+fault);
+                    Check(adapter.Phase!=ActionPhase.Completed && !dialogue.Message.Contains("preview completed"),"case E false success message");
+                    gate.Stop(); adapter.Dispose();
+                }
+            foreach(string robot in new[]{"reachy","spot"})
                 for(int stopAt=-1;stopAt<3;stopAt++)
                 {
                     var context=new SessionContext(robot,SimulationChecks.ApplicationFor(robot),"local",Backend.Simulated);

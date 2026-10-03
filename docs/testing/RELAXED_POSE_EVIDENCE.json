@@ -1,0 +1,137 @@
+{
+  "date": "2026-09-29",
+  "artifact_sha256": "8bc2ca59abc4297787c6139281abc8689809fbe478dfea5c4b72002e9733ff02",
+  "catalog": "reachy-relaxed-motions-v3",
+  "source_revision": "40767e74639ccbd934e29bb0639c992bd068d310",
+  "source_runtime_executed": false,
+  "physical_acceptance": false,
+  "tests": {
+    "build": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Build",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-09-29T01:53:34+0300",
+      "artifact_sha256": "8bc2ca59abc4297787c6139281abc8689809fbe478dfea5c4b72002e9733ff02"
+    },
+    "simulation-reachy": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "reachy",
+        "--app",
+        "personal-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-reachy.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "reachy",
+      "app": "personal-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "8bc2ca59abc4297787c6139281abc8689809fbe478dfea5c4b72002e9733ff02",
+      "time": "2026-09-28T23:23:53+0300",
+      "screenshots": {
+        "reachy-initial.png": "7f1929ce8d7f67cf80ffb6df6d398eb78abbe4a74fe5e4b97c33452eb9d72ecb",
+        "reachy-moving.png": "47b3bf67a1f86116bdb15c4a44a91524e9d3f2dd6afac3d213cbb7761d2e8ebb",
+        "reachy-stopped.png": "1daee277e485f7e92d82b678f85d918304e123768700eebbe8187bf8a0ec6aa9",
+        "reachy-completed.png": "66f9f4ee9741bbc7afabb24149625a5b322da037e2c5065c4ab58274713fc3f4",
+        "reachy-dialogue.png": "8504a55c2b292093641da5db5f24c9b9c2e9d1fee6c3b4475e2dadd7bff0a13a"
+      }
+    },
+    "simulation-spot": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "spot",
+        "--app",
+        "exercise-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-spot.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "spot",
+      "app": "exercise-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "8bc2ca59abc4297787c6139281abc8689809fbe478dfea5c4b72002e9733ff02",
+      "time": "2026-09-29T01:53:56+0300",
+      "screenshots": {
+        "spot-initial.png": "21baa1c691fa8c32972763e536d42221254ac2fe94ab454ded7006181d3f3c70",
+        "spot-moving.png": "7e25aba320405eba5d22915f8ea34243547941dd522e0ad920ade13d72edcc2f",
+        "spot-stopped.png": "ad6d73b0ed3cfb23c0b2b407ae4870a26c0f935f0da98a9009a80f4604a23a48",
+        "spot-completed.png": "eb782ad0ec53d1d8dba8d8469b262099060f753dd0cfaadcf56abf4aaec63999",
+        "spot-dialogue.png": "3e4d2d8b40df7d6d468553da581721994e95e518aef3195770535a6e3ea7fa43",
+        "spot-body.png": "f852e17698d2bd57f865814b442a5865280a7ec447ae6eb3f1dd4d2da1795f87",
+        "spot-round-moving.png": "d8202763bebbdfc3e80e5b245a80299d7b3d66df9835f47cf36cd00c9ac4fa0b",
+        "spot-round-paused.png": "21ac95406dc8d4c56b06cebda15d39448e82d89cc6fbe0d9e1904b1000eb4e51",
+        "spot-round-completed.png": "f67a9aa53516026a68ea9143e318936ea33dbb66e4002abf257c6100c5d16d52"
+      }
+    },
+    "smoke": {
+      "passed": true,
+      "exit_code": 0,
+      "exe_sha256": "f5f73d8616a2500e0fb0223d83774e2d7f6a74c1bbdad772f4fefc9bf5812036",
+      "screenshot": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shell.png",
+      "artifact_sha256": "8bc2ca59abc4297787c6139281abc8689809fbe478dfea5c4b72002e9733ff02",
+      "scope": "shell and imported component API; no simulator/hardware acceptance"
+    },
+    "relaxed-promotion": {
+      "artifact_sha256": "8bc2ca59abc4297787c6139281abc8689809fbe478dfea5c4b72002e9733ff02",
+      "file_count": 132,
+      "full_file_set_verified": true,
+      "previous_artifact": "deb9f442510a7f790d861bc63a41c449d4272219eb09a94ee87e04dd0a3fc0e6",
+      "previous_directory": "builds/latest/windows-previous-20260929-015408",
+      "shortcut": "C:/Users/samin/Desktop/Robot Hub - Latest Build.lnk",
+      "target": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows\\RobotHub.exe",
+      "arguments": "",
+      "working_directory": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows",
+      "pid": 35064,
+      "responsive": true,
+      "window_title": "Robot Hub",
+      "time": "2026-09-29T01:54:12.4827697+03:00"
+    }
+  },
+  "geometry_log": [
+    "HUB_ARM_GEOMETRY: elbow-preset left_elbow=(0.0000, 0.0000, 0.0000) right_elbow=(0.0000, 0.0000, 0.0000) left_wrist=(-0.1613, 0.0993, 0.0266) right_wrist=(-0.1613, 0.0993, -0.0266)",
+    "HUB_ARM_GEOMETRY: shoulder_mobility left_elbow=(0.0000, 0.0724, -0.1255) right_elbow=(0.0000, 0.0724, 0.1255) left_wrist=(-0.0502, 0.1463, -0.2257) right_wrist=(-0.0502, 0.1463, 0.2257)",
+    "HUB_ARM_GEOMETRY: side_reach left_elbow=(0.0000, 0.0904, -0.1420) right_elbow=(0.0000, 0.0000, 0.0000) left_wrist=(-0.0622, 0.1826, -0.2518) right_wrist=(0.0000, 0.0000, 0.0000)",
+    "HUB_ARM_GEOMETRY: alternating_elbows left_elbow=(0.0000, 0.0000, 0.0000) right_elbow=(0.0000, 0.0000, 0.0000) left_wrist=(-0.1333, 0.0670, 0.0180) right_wrist=(0.0000, 0.0000, 0.0000)",
+    "HUB_ARM_GEOMETRY: front_reach left_elbow=(-0.1352, 0.0362, 0.0000) right_elbow=(-0.1352, 0.0362, 0.0000) left_wrist=(-0.3148, 0.1744, 0.0107) right_wrist=(-0.3148, 0.1744, -0.0107)",
+    "HUB_ARM_GEOMETRY: celebrate left_elbow=(0.0000, 0.1098, -0.1569) right_elbow=(0.0000, 0.1098, 0.1569) left_wrist=(-0.1000, 0.2302, -0.2609) right_wrist=(-0.1000, 0.2302, 0.2609)",
+    "HUB_ALL_ARM_GEOMETRY_PASS: all six catalog motions, actual elbow/wrist direction, laterality, pause and reference return."
+  ],
+  "captures": {
+    "test-results\\reachy-catalog-alternating_elbows.png": "8fed0d433c9ca5562d857c3bcd1081f619d23caf41957f2cafe13203801e3cc0",
+    "test-results\\reachy-catalog-celebrate.png": "4da003622869b2f7a509f346463223d536871e38af776724aba99362f6bf30e8",
+    "test-results\\reachy-catalog-elbow-preset.png": "40ba88900084bb60843b769e891b2549b3059facc9acd58992e37fd8da405084",
+    "test-results\\reachy-catalog-front_reach.png": "61b37993b62186726eec92e714d8e99cacca7b3479a86b78bda2bf40b0fa28be",
+    "test-results\\reachy-catalog-shoulder_mobility.png": "0749db8c6f1c2f214552d24c5ddd193334a6efcc3b3bb18693abc7d8d2afbf97",
+    "test-results\\reachy-catalog-side_reach.png": "80be498086b770b8f8c3bd75c209f79df7137c776c9b8c4552f808e1c301bd3e"
+  },
+  "sources": {
+    "unity\\Assets\\RobotHub\\Robots\\Reachy\\ReachySimulation.cs": "01f75eeae1617566cedbfd2f417de915b8379209a8b0e22352c2e54af4e358e9",
+    "unity\\Assets\\RobotHub\\Applications\\Reachy\\PersonalTrainer\\ReachyExerciseCatalog.cs": "b2c231c1e9adcdfd53b9c9ef000215ba4d01bec81b9be83c9e508f1fa53f32a1",
+    "unity\\Assets\\RobotHub\\Editor\\HubTasks.cs": "1c8bf54a651d419b0b630aa5b19319b8ad99392ec55c940e0a8c2fd938347dce"
+  }
+}

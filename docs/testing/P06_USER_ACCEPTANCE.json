@@ -1,0 +1,28 @@
+{
+  "date": "2026-09-25",
+  "kind": "owner-reported functional acceptance",
+  "statement_verbatim": "testasin kaikki aukiolevat minulle testattavat ja totetan ne tässä kohtaa toimiviksi",
+  "build_context": "c417f9e4603e12c0134be97079ba65051205318f999cb624f326e786e7bf4475",
+  "build_identity_basis": "latest delivered build in this conversation; owner did not independently supply a hash",
+  "scope_interpretation": "All outstanding operator-facing P06 checks listed in the current handoff, covering Reachy and Spot simulated sessions.",
+  "accepted_groups": [
+    "audible output selection and test tone",
+    "English microphone to trainer, simulated action and spoken feedback on both branches",
+    "local spoken STOP during processing, speech and motion",
+    "output mute/disconnection, no fallback and recovery",
+    "robot/session switching and old-playback cancellation"
+  ],
+  "outcome": "Owner considers all outstanding user tests functional at this point. P06 accepted for current local simulation preview.",
+  "not_supplied": [
+    "device inventory",
+    "individual trial counts/results",
+    "new measured acoustic or stage latencies",
+    "false/missed recognition rates"
+  ],
+  "independent_observation": false,
+  "hardware_acceptance": {
+    "reachy": false,
+    "spot": false
+  },
+  "limits": "Not a participant study, general recognition reliability estimate, clean-machine qualification, or physical robot/speaker acceptance. Prior failed attempts remain preserved."
+}

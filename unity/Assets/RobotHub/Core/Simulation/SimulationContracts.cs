@@ -21,6 +21,17 @@ namespace RobotHub.Simulation
         SimulationVisual CreateVisual(Transform parent, SimulatedAdapter adapter);
     }
 
+    public interface IExerciseSession { string LastCompletedExerciseId { get; } }
+    public class ExerciseDescription
+    {
+        public readonly string Id,Label,Description;
+        public readonly bool RepeatEligible;
+        protected ExerciseDescription(string id,string label,string description,bool repeatEligible)
+        { Id=id; Label=label; Description=description; RepeatEligible=repeatEligible; }
+    }
+
+    public interface IWalkingSession { }
+
     public interface IPaceControl { bool SetPace(string level); }
 
     // Same contextual command/result/cancellation boundary is intended for later hardware adapters.
@@ -80,7 +91,9 @@ namespace RobotHub.Simulation
             if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0)
                 throw new ArgumentOutOfRangeException(nameof(seconds));
             Clock += seconds;
-            if (!Accepting || State != ActivityState.Executing) return;
+            if (!Accepting) return;
+            if((State==ActivityState.Executing || State==ActivityState.Paused) && !ReadyToContinue(out var reason)) { Fail(reason); return; }
+            if (State != ActivityState.Executing) return;
             waiting += seconds;
             if (activeFault == FaultMode.Disconnect && waiting >= .6) { Disconnect(); return; }
             if (activeFault == FaultMode.Timeout)
@@ -100,6 +113,7 @@ namespace RobotHub.Simulation
             }
         }
 
+        protected virtual bool ReadyToContinue(out string reason) { reason=null; return true; }
         protected abstract bool CanStart(string command, out string reason);
         protected abstract void Begin(string command);
         protected abstract bool Advance(double seconds);
@@ -112,6 +126,7 @@ namespace RobotHub.Simulation
         public bool Resume()
         {
             if (!Accepting || State != ActivityState.Paused) return false;
+            if(!ReadyToContinue(out var reason)) { Fail(reason); return false; }
             State = ActivityState.Executing; Feedback = "Resumed in simulation."; return true;
         }
         public bool Stop()
@@ -128,7 +143,7 @@ namespace RobotHub.Simulation
             Accepting = false; activeCommand = null; State = ActivityState.Disconnected;
             SetResult(ActionPhase.Failed, "Simulated connection lost. Pose held; new simulation required.");
         }
-        void Fail(string reason)
+        protected void Fail(string reason)
         {
             Accepting = false; activeCommand = null; State = ActivityState.Fault;
             SetResult(ActionPhase.Failed, reason);

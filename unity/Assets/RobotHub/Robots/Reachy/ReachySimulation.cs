@@ -1,27 +1,39 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using RobotHub.Applications.Reachy;
 using RobotHub.Simulation;
 using UnityEngine;
 
 namespace RobotHub.Robots.Reachy
 {
     // In-process simulated joint service. Values are visualization offsets, never hardware limits.
-    public sealed class ReachySimulation : SimulatedAdapter
+    public sealed class ReachySimulation : SimulatedAdapter, IExerciseSession
     {
-        static readonly SimulationCommand[] commands = { new SimulationCommand("elbow-preset", "Show elbow preset") };
+        static readonly SimulationCommand[] commands = ReachyExerciseCatalog.All.Select(x=>new SimulationCommand(x.Id,x.Label))
+            .Concat(new[]{new SimulationCommand("repeat_last","Repeat last completed exercise")}).ToArray();
         public override IReadOnlyList<SimulationCommand> Commands => commands;
-        public float ElbowDegrees { get; private set; }
-        public override float MotionValue => ElbowDegrees;
-        public override string Telemetry => $"Simulated elbow offset: {ElbowDegrees:F1}°\nPreset range: 0–45° (visualization only)";
+        public ReachyPose Pose { get; private set; }
+        public string LastCompletedExerciseId { get; private set; }
+        ReachyExercise current;
+        public float ElbowDegrees => Pose.LeftElbow;
+        public override float MotionValue => Pose.Magnitude;
+        public override string Telemetry => $"Simulated exercise: {current?.Label ?? "none"}\nOffset from relaxed pose: {MotionValue:F1}° · arms down at rest\nLast repeatable exercise: {LastCompletedExerciseId ?? "none"}\nVisualization only; physical motions unqualified";
         public ReachySimulation(SessionContext context) : base(context, "reachy") { }
         protected override bool CanStart(string command, out string reason)
-        { reason = "Unknown Reachy preset."; return command == "elbow-preset"; }
-        protected override void Begin(string command) { }
+        {
+            reason="Unknown exercise or no completed exercise to repeat.";
+            var id=command=="repeat_last" ? LastCompletedExerciseId : command;
+            return ReachyExerciseCatalog.Find(id)!=null;
+        }
+        protected override void Begin(string command)
+        { current=ReachyExerciseCatalog.Find(command=="repeat_last" ? LastCompletedExerciseId : command); }
         protected override bool Advance(double seconds)
         {
-            // Four-second authored triangle; explicit clock makes replay and cancellation deterministic.
-            ElbowDegrees = (float)(45 * Math.Max(0, elapsed <= 2 ? elapsed / 2 : (4 - elapsed) / 2));
-            return elapsed >= 4;
+            Pose=current.At(elapsed);
+            bool completed=elapsed>=current.Duration;
+            if(completed && current.RepeatEligible) LastCompletedExerciseId=current.Id;
+            return completed;
         }
     }
 
@@ -29,11 +41,12 @@ namespace RobotHub.Robots.Reachy
     {
         readonly GameObject root;
         readonly ReachySimulation adapter;
-        readonly Transform left, right;
-        readonly Quaternion leftRest, rightRest;
+        readonly Transform[] joints=new Transform[6];
+        readonly Quaternion[] rests=new Quaternion[6];
+        static readonly string[] jointNames={"Left Elbow Pitch","Right Elbow Pitch","Left Shoulder Pitch","Right Shoulder Pitch","Left Shoulder Roll","Right Shoulder Roll"};
         Vector3 viewDirection = new Vector3(-1,.2f,0);
         public override Vector3 ViewDirection => viewDirection;
-        public override float DisplayedMotionValue => Quaternion.Angle(leftRest,left.localRotation);
+        public override float DisplayedMotionValue => (float)Math.Sqrt(joints.Select((joint,i)=>Math.Pow(Quaternion.Angle(rests[i],joint.localRotation),2)).Sum()/2);
         public ReachyVisual(Transform parent, ReachySimulation adapter)
         {
             this.adapter = adapter;
@@ -48,12 +61,19 @@ namespace RobotHub.Robots.Reachy
             root.name = "Reachy simulation visual";
             foreach (var item in root.GetComponentsInChildren<Transform>())
             {
-                if (item.name == "Left Elbow Pitch") left = item;
-                if (item.name == "Right Elbow Pitch") right = item;
+                int joint=Array.IndexOf(jointNames,item.name); if(joint>=0) joints[joint]=item;
                 if (item.name == "Right Camera") viewDirection = new Vector3(item.forward.x,.2f,item.forward.z).normalized;
             }
-            if (left == null || right == null) { UnityEngine.Object.Destroy(root); throw new InvalidOperationException("Reachy elbow hierarchy missing."); }
-            leftRest = left.localRotation; rightRest = right.localRotation;
+            if (joints.Any(j=>j==null)) { UnityEngine.Object.Destroy(root); throw new InvalidOperationException("Reachy elbow hierarchy missing."); }
+            // App-authored relaxed baseline, separate from the imported bind T-pose.
+            // Longitudinal forearm orientation makes elbow flexion point forward.
+            joints[4].localRotation*=Quaternion.AngleAxis(75,Vector3.right);
+            joints[5].localRotation*=Quaternion.AngleAxis(75,Vector3.right);
+            joints[0].localRotation*=Quaternion.AngleAxis(-90,Vector3.up);
+            joints[1].localRotation*=Quaternion.AngleAxis(90,Vector3.forward);
+            joints[0].localRotation*=Quaternion.AngleAxis(10,Vector3.right);
+            joints[1].localRotation*=Quaternion.AngleAxis(10,Vector3.right);
+            for(int i=0;i<joints.Length;i++) rests[i]=joints[i].localRotation;
             if (root.GetComponentsInChildren<Renderer>().Length == 0) throw new InvalidOperationException("Reachy has no renderers.");
         }
         public override Bounds Bounds
@@ -68,8 +88,12 @@ namespace RobotHub.Robots.Reachy
         }
         public override void Refresh()
         {
-            left.localRotation = leftRest * Quaternion.AngleAxis(adapter.ElbowDegrees, Vector3.right);
-            right.localRotation = rightRest * Quaternion.AngleAxis(adapter.ElbowDegrees, Vector3.right);
+            var values=adapter.Pose.Values;
+            // Offsets are relative to the relaxed baseline, not the imported T-pose.
+            // With arms down, shoulder pitch local X rotates forward about the
+            // body's lateral axis. Signs mirror across the two imported frames.
+            for(int i=0;i<joints.Length;i++)
+                joints[i].localRotation=rests[i]*Quaternion.AngleAxis(i==5 || i==2 ? -values[i] : values[i],Vector3.right);
         }
         public override void Dispose() { if (root != null) UnityEngine.Object.Destroy(root); }
     }

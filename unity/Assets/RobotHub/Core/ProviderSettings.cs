@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace RobotHub
 {
-    // This is the only secret store. Never serialize the in-memory credential in preferences.
+    // Provider secrets are separate from hardware passwords. Never serialize credentials in preferences.
     public sealed class ProviderSettings
     {
         [Serializable] public sealed class Preference

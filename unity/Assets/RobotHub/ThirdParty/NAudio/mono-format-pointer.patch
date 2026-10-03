@@ -1,0 +1,29 @@
+--- a/CoreAudioApi/Interfaces/IAudioClient.cs
++++ b/CoreAudioApi/Interfaces/IAudioClient.cs
+@@ -18,7 +18,7 @@
+             AudioClientStreamFlags streamFlags,
+             long hnsBufferDuration, // REFERENCE_TIME
+             long hnsPeriodicity, // REFERENCE_TIME
+-            [In] WaveFormat pFormat,
++            IntPtr pFormat,
+             [In] ref Guid audioSessionGuid);
+ 
+         /// <summary>
+--- a/CoreAudioApi/AudioClient.cs
++++ b/CoreAudioApi/AudioClient.cs
+@@ -97,8 +97,13 @@
+             Guid audioSessionGuid)
+         {
+             this.shareMode = shareMode;
+-            int hresult = audioClientInterface.Initialize(shareMode, streamFlags, bufferDuration, periodicity, waveFormat, ref audioSessionGuid);
+-            Marshal.ThrowExceptionForHR(hresult);
++            IntPtr format = WaveFormat.MarshalToPtr(waveFormat);
++            try
++            {
++                int hresult = audioClientInterface.Initialize(shareMode, streamFlags, bufferDuration, periodicity, format, ref audioSessionGuid);
++                Marshal.ThrowExceptionForHR(hresult);
++            }
++            finally { Marshal.FreeHGlobal(format); }
+             // may have changed the mix format so reset it
+             mixFormat = null;
+         }

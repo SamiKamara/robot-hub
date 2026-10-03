@@ -1,68 +1,78 @@
-# Hardware preparation boundary
+# Hardware operator preparation
 
-2026-09-24. Partial P02-R-ADAPTER/P02-S-ADAPTER work, not a live adapter or H1 pass.
+Updated 2026-10-04. Reachy and Spot now have separate narrow production SDK
+bridges and an operator hardware view in the single Unity build. The managed
+session uses the existing SessionCoordinator and HardwareGate. Offline software
+acceptance is recorded in [P02_ADAPTER_SOFTWARE.md](../testing/P02_ADAPTER_SOFTWARE.md).
+No physical robot was contacted. Actual compatibility/profiles and H1/H2 remain open.
 
-`Core/HardwareGate.cs` is a new, SDK-independent Unity boundary. Both robot/app
-contexts exercise the same gate using an in-memory bridge double. Production
-providers still refuse Hardware activation; no bridge is registered or started.
-The existing simulation contract is unchanged. This boundary is not yet wired
-to `IRobotSession` or the shell; that integration belongs with the actual adapters
-and P03 coordinator. It does not enforce process-wide single ownership by itself.
+## Connection and ownership
 
-## Implemented behavior
+Provider factories remain inert. Hardware selection opens local settings;
+only explicit Connect launches the selected Python bridge and contacts its endpoint.
+Connect reads identity/state and performs Spot authentication/time synchronization.
+It does not restart/setup Reachy, change compliance, register/configure E-stop,
+acquire a Spot lease, power on, stand or move. Observed lab addresses are editable
+instance data. Reachy's service port is deliberately unfilled.
 
-- An immutable profile requires robot, app, instance, version, preset and finite
-  reviewed bounds. There are no physical defaults; test values are synthetic.
-- Fresh ordered telemetry must match identity/version and report capability and
-  control readiness. Wrong context and out-of-order samples cannot change state.
-- Only the profile's preset can dispatch, with one request in flight. Receipt and
-  running feedback remain distinct from completion. Expired completion fails.
-- Stop invalidates the action before calling the bridge, using a separate request
-  ID. Timeout, readiness loss, invalid clock, disconnect and ambiguous dispatch
-  enter StopUnverified. No movement retry or readiness-based restart occurs.
-- Stop acceptance is insufficient. Only a matching StopVerified result allows
-  release; a release exception retains unresolved ownership. Explicit stop retry
-  uses the same idempotency key. New motion requires a new session after stop.
+Bridges use bounded JSON lines over redirected stdin/stdout, a protocol version,
+session GUID, ordered state samples and correlated action/stop/release IDs.
+The selected runtime path is explicit, and inactive dependencies never start.
+Spot passwords use a separate CurrentUser DPAPI store outside checkout/build;
+passwords enter the child via stdin, never process arguments/config/logs.
+See [setup](../../bridges/SETUP.md), [Reachy API audit](../../bridges/reachy_README.md)
+and the Spot bridge notes. SDK pins are tested client dependencies, not evidence
+of compatibility with either actual robot.
 
-## Required bridge implementation (still pending)
+## Motion and stopping
 
-Bridge methods must enqueue promptly rather than block the Unity thread on RPCs.
-Callbacks must be serialized onto the gate's owner thread. A bridge must bind the
-reviewed immutable preset configuration to its SDK command, validate telemetry
-age before translating timestamps into the host monotonic clock, and verify
-identity, capabilities and robot-specific readiness. A boolean from an arbitrary
-remote caller is not sufficient evidence. The future transport must authenticate
-its peer and correlate generation/request IDs; no wire protocol is implemented.
+Unreviewed profiles allow readback only. Actual identity/API, joint units,
+starting pose, numeric range/displacement/rate/timing, completion and stop
+criteria must be filled and reviewed before an operator trial. The bridge
+independently validates the profile against actual readback; checkboxes cannot
+override missing identity, fresh telemetry, control or E-stop readiness.
+Simulation catalog offsets/rest never become physical motor targets.
 
-StopVerified must be derived from robot-specific fresh feedback and a reviewed
-stop procedure. The gate tests only its handling of this assertion; they do not
-validate the assertion itself. Loss of communications cannot establish stop.
-Operator controls must remain visible while stop/release are unresolved. The
-application must not terminate the bridge or discard the session in that state.
+Reachy uses only the narrow joint/config API, one stiff selected joint and a
+reviewed measured-position hold. STOP requires independent advancing sensor
+timestamps, physical position/goal agreement and stable samples. No compliance,
+neutral movement or service restart is implicit. The API provides generation
+and joint-map fingerprint, not serial/software-version authentication; the
+operator verifies the actual instance and server externally. Its unauthenticated
+gRPC transport is restricted to the reviewed lab network; it is not a secure
+remote-control deployment. Unknown generation or clock/timestamp disagreement
+blocks motion. The actual suitability of hold remains H1-R evidence.
 
-Reachy: old source recovery can restart/setup the robot, and cancellation of its
-pose task is not physical-stop evidence. Do not import those behaviors implicitly.
-Identify the actual model, supported joint API, telemetry units, control mode and
-stop primitive before implementing the live bridge. No stiffness or neutral-pose
-change is an implicit connect/stop operation.
+Spot uses the pinned SDK, fresh serial/software/state, time sync, existing
+independent E-stop and explicit non-force lease acquisition/keepalive. Acquisition
+and motor readiness are separate; Hub never powers on. Only stand and one
+reviewed body-pitch test exist. STOP is the reviewed balance-aware safe-position
+and motor-power-off command, requiring fresh SDK completion plus distinct
+powered-off state/low-velocity samples. It is not freeze or a claimed certified
+emergency control. Lease loss, stale state or an ambiguous RPC cannot restart motion.
 
-Spot: select SDK against actual robot software; authenticate, read identity/state,
-establish time sync and explicitly acquire ownership without forcibly taking it.
-Independent E-stop readiness and ownership keepalive loss must gate motion.
-Command acceptance and feedback are separate. The documented freeze command
-does not maintain balance, so it must not be substituted for a verified stop.
-No automatic power-on, stand, walk or release is part of connection.
+## Managed lifecycle
 
-Primary references inspected (not dependency pins):
-[SDK setup](https://dev.bostondynamics.com/docs/python/quickstart),
-[command API](https://dev.bostondynamics.com/python/bosdyn-client/src/bosdyn/client/robot_command.html),
-[E-stop](https://dev.bostondynamics.com/docs/concepts/estop_service).
-No SDK installed or vendored by this preparation step.
+The hardware session owns the transport before Start. Partial startup remains
+owned until cleanup. Polling continues while Closing; normal action admission
+is disabled. At most one state poll is outstanding. Sensor age includes queue
+dwell at the C# boundary. STOP invalidates action work before sending its own
+idempotent request; no automatic movement retry is possible.
 
-## Remaining acceptance
+An unresolved physical stop/release retains the operator screen and ownership,
+blocks replacement/normal quit and keeps STOP available. RPC acceptance or
+process exit never proves physical stop after control/movement delivery was
+possible. Strictly read-only cleanup is separate from physical StopVerified.
+Release requires its correlated acknowledgement and process exit. Explicit
+stop/release retries reuse their original IDs; repeated lifecycle polling does
+not resend ambiguous motion/release automatically.
 
-Live connection/readback, robot-specific readiness, transport, stop verification,
-operator UI and bridge packaging remain open for both adapters. H1 preparation
-records are in [H1_PREPARATION.md](../testing/H1_PREPARATION.md). They are gated
-worksheets, not executable live-test instructions until those missing pieces exist.
-Continue independent P03 software work while hardware details remain unavailable.
+## Handoff boundary
+
+The build packages bridge source, locks, tests and setup notes, with reproducible
+external runtime setup. Relocated SDK/process-double and simulation evidence
+are software results. Before live motion, follow the separate H1 worksheets and
+robot-specific operator procedure, filling every device-only blank. Actual
+robot/version/endpoint changes require review. Keep Reachy and Spot evidence separate.
+P09 still implements the full hardware trainer/catalog/routes before H2; the
+operator view has no LLM, voice, participant actions or full trainer fallback.

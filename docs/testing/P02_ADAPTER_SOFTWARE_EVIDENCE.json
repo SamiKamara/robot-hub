@@ -1,0 +1,251 @@
+{
+  "recorded_at_utc": "2026-10-03T21:04:45.231868+00:00",
+  "report_date": "2026-10-04",
+  "source_revision": "8c0fe81c11b83e58632b978d133d0751042ce45d",
+  "dirty_tree": true,
+  "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090",
+  "artifact_files": 145,
+  "backend": "offline SDK/process doubles and simulated fixture/text",
+  "results": {
+    "build": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Build",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-10-03T23:58:56+0300",
+      "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090"
+    },
+    "hardware": {
+      "command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-hardware-0r1ajb4f\\app\\RobotHub.exe",
+        "--hardware-smoke",
+        "--bridge-python",
+        "C:\\Program Files\\Python314\\python.exe",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\hardware.log"
+      ],
+      "exit_code": 0,
+      "cases": [
+        "reachy/readonly",
+        "reachy/normal",
+        "reachy/delayed",
+        "reachy/stale",
+        "reachy/crash",
+        "reachy/release-failure",
+        "reachy/production-refusal",
+        "spot/readonly",
+        "spot/normal",
+        "spot/delayed",
+        "spot/stale",
+        "spot/crash",
+        "spot/release-failure",
+        "spot/production-refusal"
+      ],
+      "passed": true,
+      "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090",
+      "scope": "relocated hardware transport doubles; no robot, SDK or network; not H1/H2"
+    },
+    "integration": {
+      "command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-dntzs9rd\\app\\RobotHub.exe",
+        "--integration-smoke",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\integration.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "bridge_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-dntzs9rd\\app\\RobotHub.exe",
+        "--bridge-smoke",
+        "--bridge-python",
+        "C:\\Program Files\\Python314\\python.exe",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\bridge.log"
+      ],
+      "bridge_exit_code": 0,
+      "shutdown_command": [
+        "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-integration-dntzs9rd\\app\\RobotHub.exe",
+        "--shutdown-smoke",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shutdown.log"
+      ],
+      "shutdown_exit_code": 0,
+      "captures": {
+        "shutdown-blocked.png": "1fe895c9333025d0ba8d1ed28871af0f381574471d7c62b52918a1857706f97f",
+        "shutdown-recovered.png": "7f1929ce8d7f67cf80ffb6df6d398eb78abbe4a74fe5e4b97c33452eb9d72ecb"
+      },
+      "backend": "simulated",
+      "scope": "packaged session lifecycle; no SDK/audio/model services",
+      "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090"
+    },
+    "simulation-reachy": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "reachy",
+        "--app",
+        "personal-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-reachy.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "reachy",
+      "app": "personal-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090",
+      "time": "2026-10-03T23:59:58+0300",
+      "screenshots": {
+        "reachy-initial.png": "7f1929ce8d7f67cf80ffb6df6d398eb78abbe4a74fe5e4b97c33452eb9d72ecb",
+        "reachy-moving.png": "47b3bf67a1f86116bdb15c4a44a91524e9d3f2dd6afac3d213cbb7761d2e8ebb",
+        "reachy-stopped.png": "1daee277e485f7e92d82b678f85d918304e123768700eebbe8187bf8a0ec6aa9",
+        "reachy-completed.png": "66f9f4ee9741bbc7afabb24149625a5b322da037e2c5065c4ab58274713fc3f4",
+        "reachy-dialogue.png": "8504a55c2b292093641da5db5f24c9b9c2e9d1fee6c3b4475e2dadd7bff0a13a"
+      }
+    },
+    "simulation-spot": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "spot",
+        "--app",
+        "exercise-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-spot.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "spot",
+      "app": "exercise-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090",
+      "time": "2026-10-03T23:59:58+0300",
+      "screenshots": {
+        "spot-initial.png": "21baa1c691fa8c32972763e536d42221254ac2fe94ab454ded7006181d3f3c70",
+        "spot-moving.png": "7e25aba320405eba5d22915f8ea34243547941dd522e0ad920ade13d72edcc2f",
+        "spot-stopped.png": "ad6d73b0ed3cfb23c0b2b407ae4870a26c0f935f0da98a9009a80f4604a23a48",
+        "spot-completed.png": "eb782ad0ec53d1d8dba8d8469b262099060f753dd0cfaadcf56abf4aaec63999",
+        "spot-dialogue.png": "3e4d2d8b40df7d6d468553da581721994e95e518aef3195770535a6e3ea7fa43",
+        "spot-body.png": "f852e17698d2bd57f865814b442a5865280a7ec447ae6eb3f1dd4d2da1795f87",
+        "spot-round-moving.png": "d8202763bebbdfc3e80e5b245a80299d7b3d66df9835f47cf36cd00c9ac4fa0b",
+        "spot-round-paused.png": "21ac95406dc8d4c56b06cebda15d39448e82d89cc6fbe0d9e1904b1000eb4e51",
+        "spot-round-completed.png": "f67a9aa53516026a68ea9143e318936ea33dbb66e4002abf257c6100c5d16d52"
+      }
+    },
+    "smoke": {
+      "passed": true,
+      "exit_code": 0,
+      "exe_sha256": "f5f73d8616a2500e0fb0223d83774e2d7f6a74c1bbdad772f4fefc9bf5812036",
+      "screenshot": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shell.png",
+      "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090",
+      "scope": "shell and imported component API; no simulator/hardware acceptance"
+    },
+    "adapter-sdk": {
+      "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090",
+      "passed": true,
+      "records": [
+        {
+          "robot": "reachy",
+          "backend": "offline SDK doubles",
+          "command": [
+            "C:\\Users\\samin\\Desktop\\Gradu\\tmp\\robot-hub-reachy-lockcheck\\Scripts\\python.exe",
+            "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-adapter-sdk-6rjryggz\\HardwareBridges\\reachy_tests.py",
+            "--sdk"
+          ],
+          "cwd": "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-adapter-sdk-6rjryggz\\HardwareBridges",
+          "exit_code": 0,
+          "passed": true,
+          "tests": 34,
+          "source_sha256": "cfecaf959ebf2055010901d470b5ff73a2cb9233b0c9d75b09d9cb45c7b298f8"
+        },
+        {
+          "robot": "spot",
+          "backend": "offline SDK doubles",
+          "command": [
+            "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\spot-sdk-setup\\venv\\Scripts\\python.exe",
+            "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-adapter-sdk-6rjryggz\\HardwareBridges\\test_spot_bridge.py",
+            "-v"
+          ],
+          "cwd": "C:\\Users\\samin\\AppData\\Local\\Temp\\robot-hub-adapter-sdk-6rjryggz\\HardwareBridges",
+          "exit_code": 0,
+          "passed": true,
+          "tests": 31,
+          "source_sha256": "8dd39d9fd51af5d9431058a7c1c460bab64a93df5b916a122f708ebb511bc7fe"
+        }
+      ],
+      "scope": "packaged source copied outside checkout; actual pinned SDK/protobuf with doubles/Reachy loopback only; no physical robots"
+    },
+    "adapter-promotion": {
+      "passed": true,
+      "artifact_sha256": "17af83841f9e3dab423bc63719653748c7c704d8be7ddc49c0a4f138a7d64090",
+      "files": 145,
+      "shortcut": "C:\\Users\\samin\\Desktop\\Robot Hub - Latest Build.lnk",
+      "target": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows\\RobotHub.exe",
+      "arguments": "",
+      "working_directory": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows",
+      "previous_build": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\previous\\before-adapters-20261004-000208",
+      "manifest_verified": true,
+      "launched_via_shortcut": true,
+      "responding": true,
+      "main_window": "Robot Hub",
+      "time": "2026-10-04T00:02:15.4994933+03:00"
+    }
+  },
+  "source_sha256": {
+    "unity/Assets/RobotHub/Core/HardwareTransport.cs": "d9fa30357c62846d68545e0e56c64e25d9c80f10be3b63d2500cd75f6ca24b2a",
+    "unity/Assets/RobotHub/Core/HardwareSettings.cs": "8f1fdf3bb4bbe67052d9435047a2988d0da929cc35704db9652d666888f5fb8a",
+    "unity/Assets/RobotHub/Core/HardwareSession.cs": "7fef397d2f90f96be6cb6016422e9aea6845071a5e58cfa0c99492d0f23dbc60",
+    "unity/Assets/RobotHub/Core/HardwareSessionChecks.cs": "b8169b2067c1f9af16323e4bca9252f7a8307b3561d583deb67a7187e86c824b",
+    "unity/Assets/RobotHub/Core/HubShell.Hardware.cs": "7b6d6bdb1451dfbc09a9d06cc8ca4046855db6b33eae02c817caa0a637859ef2",
+    "unity/Assets/RobotHub/Core/HubShell.cs": "362ff4bf75f963f800d57207d9e2b603c3a46a856e9eb0e1cd46f9283c7607e4",
+    "unity/Assets/RobotHub/Editor/HubTasks.cs": "5c4445d88ac599f8123a86845dca009b8022a65a6507c0fc2ee897f614b0ef5a",
+    "tools/task.py": "7d5964ff636a296a8622e309a2e88947a6729223d8a403e7f8363a987be65dc0",
+    "bridges/reachy_bridge.py": "cfecaf959ebf2055010901d470b5ff73a2cb9233b0c9d75b09d9cb45c7b298f8",
+    "bridges/reachy_tests.py": "b367a829463cb86fc098d0adf960ed504eeec1a1152e7dfa39abc99a08da3744",
+    "bridges/requirements-reachy.txt": "fbffb6bd91bdb67178f0cea9e2094bd7b1b42d7289bef307ce5a020de76083f5",
+    "bridges/spot_bridge.py": "8dd39d9fd51af5d9431058a7c1c460bab64a93df5b916a122f708ebb511bc7fe",
+    "bridges/test_spot_bridge.py": "c2e87f60632873e8da94c96c632e509a2c042a828f6ad15e5f3609caa4a7e275",
+    "bridges/requirements-spot.txt": "11cbe7d328412231ce0d615b4daf5ff98a518dc14408a906d96fbdee2145e00c"
+  },
+  "failed_attempts": [
+    {
+      "artifact_sha256": "214616d30cb3960c6d824e94cc0f1e1c0f78ca11598b1d30fe5057b3fa062540",
+      "scope": "packaged hardware smoke",
+      "outcome": "13 cases passed; Spot invalid-endpoint cleanup failed, quit was vetoed and runner timed out",
+      "cause": "Unity JsonUtility expands null nested profile; stop/release included an unexpected profile object",
+      "correction": "operational wire DTO omits connect-only profile/credentials; final production-refusal cases pass"
+    }
+  ],
+  "physical": {
+    "reachy_connected": false,
+    "spot_connected": false,
+    "H1_R": "pending",
+    "H1_S": "pending",
+    "H2_R": "pending",
+    "H2_S": "pending"
+  }
+}

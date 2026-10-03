@@ -1,8 +1,30 @@
 # Reachy → Personal Trainer Software
 
-Updated 2026-09-24. A module of the single Unity application, not an independent project/build. Read [hub plan](../../../../../PROJECT_PLAN.md) and [roadmap](../../../../../docs/status/ROADMAP.md). Stable proposed catalog key: `reachy/personal-trainer`.
+Updated 2026-10-04. A module of the single Unity application, not an independent project/build. Read [hub plan](../../../../../PROJECT_PLAN.md) and [roadmap](../../../../../docs/status/ROADMAP.md). Stable catalog key: `reachy/personal-trainer`.
 
 The robot provider is shared by all future applications for this robot; trainer persona/session behavior belongs to this application module. Module-specific P02/P07/P08 and H1/H2 gates are tracked only in the unified roadmap. P01 registration and P02 local kinematic preview are implemented and tested. Complete trainer behavior and hardware integration remain pending. See the shared simulation architecture/evidence for fidelity limits and source reuse.
+
+The [visit reported 2026-10-03](../../../../../docs/testing/LAB_VISIT_REPORTED_2026-10-03.md)
+confirms the same physical Reachy and old-app testing after a local default-IP
+change to 192.168.1.118 on Reachy's own Wi-Fi. Exact generation/service version,
+modified app revision and motion/stop details were not supplied. P02-R-ADAPTER
+operator software is now prepared: explicit configurable read-only connection,
+identity/joint telemetry, then an operator-only reviewed small preset/STOP/disconnect
+in the single build. Offline implementation can proceed while physical profile
+fields remain pending. H1-R follows at first suitable access and needs no trainer/AI.
+
+P08 completes session sequencing; P09 implements the actual physical exercise
+profiles, joint/unit mapping and backend-neutral trainer integration before H2-R.
+Simulation catalog offsets/rest are not physical targets. H2-R verifies each enabled
+motion and the micro-break; participant availability depends on those physical passes.
+
+## Operator software preparation (2026-10-03)
+
+The shared hardware operator session and narrow SDK bridge are now implemented
+with offline/SDK-double acceptance. Do not recreate that software; use
+the current shared handoff for the next task. Actual robot compatibility/profile
+and H1 remain pending. Use CURRENT and P02_ADAPTER_SOFTWARE for exact scope.
+Without device access continue P08-R then P08-S. Trainer hardware still needs P09/H2.
 
 ## Scenario and capabilities
 
@@ -15,7 +37,7 @@ Out of scope: automatic technique/pose assessment, clinical advice, persistent p
 
 ### Inspected reference baseline
 
-On 2026-09-23 the GitHub tree and selected source files were inspected at revision `40767e74639ccbd934e29bb0639c992bd068d310`. This is not an executed or validated trainer baseline. `ProjectSettings/ProjectVersion.txt` pins 2021.3.24f1; this is the historical source version, not the Robot Hub target. The owner selected Unity 2022.3.62f3 to match current Revola. Audit and migrate reused components, then verify simulator, plugins and packaged operation before claiming compatibility. The actual target robot remains unconfirmed.
+On 2026-09-23 the GitHub tree and selected source files were inspected at revision `40767e74639ccbd934e29bb0639c992bd068d310`. This is not an executed or validated trainer baseline. `ProjectSettings/ProjectVersion.txt` pins 2021.3.24f1; this is the historical source version, not the Robot Hub target. The owner selected Unity 2022.3.62f3 to match current Revola. Audit and migrate reused components, then verify simulator, plugins and packaged operation before claiming compatibility. The owner now confirms the same physical robot; exact hardware/service/SDK version remains unconfirmed. The locally changed app used at the visit is not identified by this historical inspected commit.
 
 Relevant paths: `Packages/ReachySimulator`, `Assets/ReachyControlApp/Scripts/ReachyGrpcClient.cs`, `VoiceAgentBridge.cs`, `VoiceCommandRouter.cs`, `ReachyControlBootstrap.cs`, and `Assets/Scenes`. The inspected router accepts `move_joint` and `set_custom_pose`; do not expose that general-purpose interface to the trainer LLM. Audit component behavior, .meta/GUID dependencies and licenses before reuse. Original contributor attribution must be retained.
 

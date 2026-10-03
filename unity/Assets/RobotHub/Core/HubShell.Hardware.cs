@@ -1,0 +1,223 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using RobotHub.Hardware;
+using UnityEngine;
+
+namespace RobotHub
+{
+    public sealed partial class HubShell
+    {
+        HardwareSettings hardwareSettings;
+        HardwareSession hardwareSession => coordinator.Active as HardwareSession;
+        HardwareConnection hardwareConnection;
+        string hardwareRobot, robotPassword = "", numericError;
+        bool advancedHardware;
+        readonly Dictionary<string,string> hardwareNumbers = new Dictionary<string,string>();
+        IHardwareProvider SelectedHardwareProvider => navigation.Robot?.Factory() as IHardwareProvider;
+        void LoadHardwareSettings()
+        {
+            if(hardwareRobot==navigation.Robot.Id && hardwareConnection!=null) return;
+            hardwareRobot=navigation.Robot.Id; hardwareConnection=hardwareSettings.Load(hardwareRobot);
+            hardwareNumbers.Clear(); robotPassword=""; numericError=null;
+        }
+        void StartHardware()
+        {
+            if(Testing || isolatedSettings || regressionMode || !EndSimulation()) return;
+            LoadHardwareSettings();
+            var provider=SelectedHardwareProvider;
+            if(provider==null) { sessionError="Hardware provider unavailable."; return; }
+            if(string.IsNullOrWhiteSpace(hardwareConnection.host) || string.IsNullOrWhiteSpace(hardwareConnection.instance))
+            { sessionError="Enter the robot instance and endpoint."; return; }
+            try
+            {
+                // Snapshot: active physical bounds cannot change when settings are edited later.
+                var configuration=JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(hardwareConnection));
+                var context=new SessionContext(hardwareRobot,navigation.Application.Id,configuration.instance,Backend.Hardware);
+                string script=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",provider.BridgeScript);
+                coordinator.Start(()=>new HardwareSession(context,configuration,new HardwareProcessTransport(script),()=>Time.realtimeSinceStartupAsDouble));
+                if(hardwareSession==null) { sessionError=coordinator.Error; return; }
+                string secret=string.IsNullOrEmpty(robotPassword) ? hardwareSettings.Password(hardwareRobot) : robotPassword;
+                try { hardwareSession.Start(configuration.username,secret); }
+                finally { robotPassword=""; secret=null; }
+                sessionError=null;
+            }
+            catch { sessionError="Hardware startup failed. Review the runtime and endpoint; use disconnect to clean up."; }
+        }
+        string HardwareField(string label,string value)
+        {
+            GUILayout.Label(label,body);
+            return GUILayout.TextField(value ?? "",4096,GUILayout.Height(28));
+        }
+        double HardwareNumber(string label,string key,double value)
+        {
+            if(!hardwareNumbers.TryGetValue(key,out var text)) text=value.ToString("R",CultureInfo.InvariantCulture);
+            text=HardwareField(label,text); hardwareNumbers[key]=text;
+            if(string.IsNullOrWhiteSpace(text)) { numericError="Fill the numeric profile fields before saving a reviewed profile."; return value; }
+            if(!double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var parsed) || !HardwareProfile.Finite(parsed))
+            { numericError="Enter finite numbers using a decimal point."; return value; }
+            return parsed;
+        }
+        void DrawHardwareSettings()
+        {
+            LoadHardwareSettings();
+            var provider=SelectedHardwareProvider;
+            if(provider==null) { GUILayout.Label("No operator hardware adapter registered.",body); return; }
+            GUILayout.Label("Operator preparation · H1 pending · Dialogue and voice disabled",body);
+            hardwareConnection.instance=HardwareField("Robot instance label",hardwareConnection.instance);
+            hardwareConnection.host=HardwareField("Endpoint (observed lab address; editable)",hardwareConnection.host);
+            hardwareConnection.python=HardwareField("Bridge Python executable (see HardwareBridges/SETUP.md)",hardwareConnection.python);
+            if(provider.RequiresCredentials)
+            {
+                hardwareConnection.username=HardwareField("Robot username",hardwareConnection.username);
+                GUILayout.Label("Robot password (masked; blank keeps saved password)",body);
+                robotPassword=GUILayout.PasswordField(robotPassword,'*',4096,GUILayout.Height(28));
+                if(GUILayout.Button("Remove saved robot password",button)) hardwareSettings.RemovePassword(hardwareRobot);
+            }
+            if(GUILayout.Button(advancedHardware ? "Hide reviewed motion profile" : "Review operator motion profile",button)) advancedHardware=!advancedHardware;
+            numericError=null;
+            if(advancedHardware)
+            {
+                var p=hardwareConnection.profile;
+                GUILayout.Label("Fill from the actual robot and the prepared H1 procedure. Blank/unreviewed profiles allow read-only connection.",body);
+                p.expected_version=HardwareField("Expected robot/API version",p.expected_version);
+                p.joint=HardwareField("Selected joint / body_pitch",p.joint);
+                p.units=HardwareField("Joint units (SDK radians: rad)",p.units);
+                p.preset=HardwareField("Reviewed preset ID",p.preset);
+                p.minimum=HardwareNumber("Minimum position","min",p.minimum);
+                p.maximum=HardwareNumber("Maximum position","max",p.maximum);
+                p.target=HardwareNumber("Target position","target",p.target);
+                p.rate=HardwareNumber("Maximum rate (rad/s)","rate",p.rate);
+                p.maximum_delta=HardwareNumber("Maximum single-test displacement (rad)","delta",p.maximum_delta);
+                p.timeout=HardwareNumber("Command timeout (seconds)","timeout",p.timeout);
+                p.freshness=HardwareNumber("Maximum telemetry age (seconds)","fresh",p.freshness);
+                p.tolerance=HardwareNumber("Completion tolerance (rad)","tol",p.tolerance);
+                double samples=HardwareNumber("Required fresh stop samples (integer)","samples",p.stop_samples);
+                if(samples<0 || samples>100 || samples!=Math.Floor(samples)) numericError="Stop samples must be a bounded whole number.";
+                else p.stop_samples=(int)samples;
+                if(provider.RequiresControlAcquisition)
+                {
+                    p.expected_serial=HardwareField("Expected actual robot serial",p.expected_serial);
+                    p.sdk_version=HardwareField("Reviewed SDK version",p.sdk_version);
+                    p.estop_config_id=HardwareField("Independent E-stop configuration ID",p.estop_config_id);
+                    p.estop_endpoint_id=HardwareField("Independent E-stop endpoint ID",p.estop_endpoint_id);
+                    p.stop_mode=HardwareField("Reviewed stop mode (safe_power_off)",p.stop_mode);
+                    p.stop_velocity_tolerance=HardwareNumber("Stopped velocity tolerance (SDK units)","stopvel",p.stop_velocity_tolerance);
+                    p.estop_verified=GUILayout.Toggle(p.estop_verified,"Independent E-stop checked under SDK ownership");
+                }
+                else
+                {
+                    p.expected_joint_fingerprint=HardwareField("Expected joint-map fingerprint",p.expected_joint_fingerprint);
+                    p.stop_tolerance=HardwareNumber("STOP stability tolerance (rad)","stoptol",p.stop_tolerance);
+                    p.stop_interval=HardwareNumber("STOP sample interval (seconds)","stopinterval",p.stop_interval);
+                }
+                p.identity_reviewed=GUILayout.Toggle(p.identity_reviewed,"Actual robot identity and version reviewed");
+                p.stop_reviewed=GUILayout.Toggle(p.stop_reviewed,"Robot-specific stop and emergency procedure reviewed");
+                p.reviewed=GUILayout.Toggle(p.reviewed,"Preset, numeric limits and starting pose reviewed with operator");
+                if(!p.IsReviewed(out var reason)) GUILayout.Label(reason,body);
+            }
+            GUI.enabled=numericError==null && !isolatedSettings && !regressionMode && !Testing;
+            if(GUILayout.Button("Save hardware settings on this device",button))
+            { if(hardwareSettings.Save(hardwareRobot,hardwareConnection,robotPassword)) robotPassword=""; }
+            GUILayout.Label(hardwareSettings.Status,body);
+            if(numericError!=null) GUILayout.Label(numericError,body);
+            GUILayout.Label("Connect reads identity and state. It does not take control, restart, power on or move the robot.",body);
+            if(GUILayout.Button("Connect / Read state",button)) StartHardware();
+            GUI.enabled=true;
+        }
+        void DrawHardwareSession()
+        {
+            var owned=hardwareSession;
+            GUILayout.BeginArea(new Rect(36,24,Screen.width-72,Screen.height-48));
+            GUILayout.Label(navigation.Robot.Name+" operator hardware",subtitle);
+            GUILayout.Label(navigation.Application.Name+" · "+owned.Context.InstanceId+" · Hardware · No AI/voice",body);
+            GUI.backgroundColor=new Color(.8f,.2f,.18f);
+            if(GUILayout.Button(coordinator.Closing ? "STOP / Retry verified stop" : "STOP",button))
+            { owned.RetryStop(); EndSimulation(); }
+            GUI.backgroundColor=new Color(.20f,.33f,.43f);
+            if(hardwareSession==null) { GUILayout.EndArea(); return; }
+            scroll=GUILayout.BeginScrollView(scroll);
+            GUILayout.Label(owned.Feedback,body);
+            GUILayout.Label(owned.Summary,body);
+            if(sessionError!=null) GUILayout.Label(sessionError,body);
+            GUI.enabled=!coordinator.Closing && owned.CanAcquire;
+            if(SelectedHardwareProvider.RequiresControlAcquisition && GUILayout.Button("Acquire control (explicit handover)",button)) owned.Acquire();
+            GUI.enabled=!coordinator.Closing && owned.CanMove;
+            if(SelectedHardwareProvider.RequiresControlAcquisition && GUILayout.Button("Operator test: stand",button)) owned.Execute("stand");
+            if(GUILayout.Button("Operator test: reviewed preset",button)) owned.Execute();
+            GUI.enabled=true;
+            GUILayout.Label("H1 trial only. Trainer hardware actions remain disabled until physical qualification.",body);
+            GUILayout.Label("STOP ends this session. An unresolved stop or release retains these controls and blocks switching.",body);
+            if(GUILayout.Button("Disconnect / Complete cleanup",button)) { owned.RetryRelease(); EndSimulation(); }
+            if(GUILayout.Button("End and change robot",button) && EndSimulation()) { navigation.ChangeRobot(); hardwareRobot=null; }
+            GUILayout.EndScrollView(); GUILayout.EndArea();
+        }
+
+        IEnumerator HardwareSmoke()
+        {
+            var args=Environment.GetCommandLineArgs();
+            int pythonIndex=Array.IndexOf(args,"--bridge-python");
+            if(pythonIndex<0 || pythonIndex+1>=args.Length) throw new Exception("Explicit offline Python required.");
+            string script=Path.Combine(Path.GetDirectoryName(Application.dataPath),"TestServices/hardware_fixture.py");
+            foreach(var robot in new[]{"reachy","spot"}) foreach(var mode in new[]{"readonly","normal","delayed","stale","crash","release-failure","production-refusal"})
+            {
+                navigation.ChangeRobot(); navigation.SelectRobot(robot); navigation.SelectApplication(robot=="reachy" ? "personal-trainer" : "exercise-trainer");
+                navigation.SelectBackend(Backend.Hardware);
+                var config=new HardwareConnection { instance="offline-"+robot, host=mode=="production-refusal" ? "invalid endpoint / no robot" : mode, python=args[pythonIndex+1],
+                    profile= mode=="readonly" || mode=="production-refusal" ? new HardwareMotionProfile() : new HardwareMotionProfile {
+                        expected_version="fixture-v1", joint="fixture-joint", units="rad", preset="fixture-preset",
+                        minimum=-1,maximum=1,target=.1,rate=.1,timeout=3,freshness=2,tolerance=.01,
+                        reviewed=true,identity_reviewed=true,stop_reviewed=true,estop_verified=true } };
+                var context=new SessionContext(robot,navigation.Application.Id,config.instance,Backend.Hardware);
+                coordinator=new SessionCoordinator();
+                string selectedScript=mode=="production-refusal" ? Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",SelectedHardwareProvider.BridgeScript) : script;
+                coordinator.Start(()=>new HardwareSession(context,config,new HardwareProcessTransport(selectedScript),()=>Time.realtimeSinceStartupAsDouble));
+                hardwareSession.Start("","");
+                float deadline=Time.realtimeSinceStartup+8;
+                while(string.IsNullOrEmpty(hardwareSession.Summary) && Time.realtimeSinceStartup<deadline) { hardwareSession.Poll(); yield return null; }
+                var current=hardwareSession;
+                int captureIndex=Array.IndexOf(args,"--capture-dir");
+                string captureDirectory=captureIndex>=0 ? args[captureIndex+1] : null;
+                if(mode=="readonly" && captureDirectory!=null)
+                {
+                    yield return new WaitForEndOfFrame();
+                    ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-readonly.png")); yield return null;
+                }
+                if(mode!="readonly" && mode!="stale" && mode!="production-refusal")
+                {
+                    if(robot=="spot") current.Acquire();
+                    deadline=Time.realtimeSinceStartup+5;
+                    while(!current.CanMove && Time.realtimeSinceStartup<deadline) { current.Poll(); yield return null; }
+                    if(!current.CanMove || !current.Execute()) throw new Exception("Fixture preset unavailable: "+robot+"/"+mode+" "+current.Feedback);
+                    yield return new WaitForSecondsRealtime(.1f);
+                    if(mode=="normal" && captureDirectory!=null)
+                    {
+                        yield return new WaitForEndOfFrame();
+                        ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-executing.png")); yield return null;
+                    }
+                }
+                bool closed=EndSimulation();
+                if(!closed && (!coordinator.Closing || coordinator.Active!=current)) throw new Exception("Closing lost hardware ownership.");
+                if(mode=="crash" && captureDirectory!=null)
+                {
+                    yield return new WaitForEndOfFrame();
+                    ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-stop-unverified.png")); yield return null;
+                }
+                deadline=Time.realtimeSinceStartup+7;
+                while(!closed && Time.realtimeSinceStartup<deadline) { current.Poll(); closed=EndSimulation(); yield return null; }
+                if(mode=="crash" || mode=="release-failure" || mode=="stale")
+                {
+                    if(closed && mode!="stale") throw new Exception("Unverified control was released: "+mode);
+                    // Fixtures have no external hardware; retain the assertion but abandon the test-only coordinator.
+                    coordinator=new SessionCoordinator();
+                }
+                else if(!closed) throw new Exception("Hardware fixture cleanup incomplete: "+mode+" "+current.Feedback);
+                Debug.Log("HUB_HARDWARE_CASE_PASS: "+robot+"/"+mode);
+            }
+            HardwareSessionChecks.Run();
+            Debug.Log("HUB_HARDWARE_PASS: relocated managed transport, read-only, Closing, delayed stop, stale data, crash and release refusal; no robots.");
+        }
+    }
+}

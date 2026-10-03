@@ -1,0 +1,133 @@
+{
+  "date": "2026-09-28",
+  "artifact_sha256": "1628cdef34e17907c5786a8398cf6cca00e9d83bb38ac248ca108f4233820151",
+  "checks": {
+    "build": {
+      "command": [
+        "C:\\Program Files\\Unity\\Hub\\Editor\\2022.3.62f3\\Editor\\Unity.exe",
+        "-batchmode",
+        "-nographics",
+        "-quit",
+        "-projectPath",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\unity",
+        "-executeMethod",
+        "RobotHub.Editor.HubTasks.Build",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\build.log"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "time": "2026-09-28T23:08:21+0300",
+      "artifact_sha256": "1628cdef34e17907c5786a8398cf6cca00e9d83bb38ac248ca108f4233820151"
+    },
+    "simulation-reachy": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "reachy",
+        "--app",
+        "personal-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-reachy.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "reachy",
+      "app": "personal-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "1628cdef34e17907c5786a8398cf6cca00e9d83bb38ac248ca108f4233820151",
+      "time": "2026-09-28T23:08:31+0300",
+      "screenshots": {
+        "reachy-initial.png": "60737f8c4d3a43d60eec43e6b6ca0ff83d8fb51ef73b15f2ff2b43f39d1374e7",
+        "reachy-moving.png": "b5390d530b4a8a88e24a1560f30326eb7e52d17a5f488d008c5db69f069ef9c2",
+        "reachy-stopped.png": "16bb419be9a7d1d309d13713e844829e90434e12212afe0d0b40d985d88fa09d",
+        "reachy-completed.png": "0edb310b707093295cc5d9ffe1c47c749f9959e9e930970f385127c6f5302dad",
+        "reachy-dialogue.png": "a4a6a327e0f7bb9a29504e80dd8c81485f91cb1b29a8be5bd8434fc03af94e7b"
+      }
+    },
+    "simulation-spot": {
+      "command": [
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\windows\\RobotHub.exe",
+        "--simulation-smoke",
+        "--robot",
+        "spot",
+        "--app",
+        "exercise-trainer",
+        "--capture-dir",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results",
+        "-logFile",
+        "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\simulation-spot.log"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "robot": "spot",
+      "app": "exercise-trainer",
+      "backend": "simulated",
+      "dialogue": "fixture",
+      "audio": "text-test",
+      "artifact_sha256": "1628cdef34e17907c5786a8398cf6cca00e9d83bb38ac248ca108f4233820151",
+      "time": "2026-09-28T23:08:37+0300",
+      "screenshots": {
+        "spot-initial.png": "21baa1c691fa8c32972763e536d42221254ac2fe94ab454ded7006181d3f3c70",
+        "spot-moving.png": "28cebec10a65f2d8af16d1a0fd1e20cded800454c3d7f64e2545a54bf8e70fcf",
+        "spot-stopped.png": "2295da7144665da8496473b17a9cd7dd42802d97fd62db1225c0969a39c2d114",
+        "spot-completed.png": "eb782ad0ec53d1d8dba8d8469b262099060f753dd0cfaadcf56abf4aaec63999",
+        "spot-dialogue.png": "ccbaa466d544a197c4e7c59e69684ab67d9b36d1ed4c449366d65705f86a3f53",
+        "spot-body.png": "f852e17698d2bd57f865814b442a5865280a7ec447ae6eb3f1dd4d2da1795f87",
+        "spot-round-moving.png": "d8202763bebbdfc3e80e5b245a80299d7b3d66df9835f47cf36cd00c9ac4fa0b",
+        "spot-round-paused.png": "21ac95406dc8d4c56b06cebda15d39448e82d89cc6fbe0d9e1904b1000eb4e51",
+        "spot-round-completed.png": "f67a9aa53516026a68ea9143e318936ea33dbb66e4002abf257c6100c5d16d52"
+      }
+    },
+    "smoke": {
+      "passed": true,
+      "exit_code": 0,
+      "exe_sha256": "f5f73d8616a2500e0fb0223d83774e2d7f6a74c1bbdad772f4fefc9bf5812036",
+      "screenshot": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\test-results\\shell.png",
+      "artifact_sha256": "1628cdef34e17907c5786a8398cf6cca00e9d83bb38ac248ca108f4233820151",
+      "scope": "shell and imported component API; no simulator/hardware acceptance"
+    }
+  },
+  "promotion": {
+    "artifact_sha256": "1628cdef34e17907c5786a8398cf6cca00e9d83bb38ac248ca108f4233820151",
+    "file_count": 133,
+    "full_file_set_verified": true,
+    "previous_artifact": "4bf8c25078f54564ef87f63724b5a7c79d52a949a6f95723b64d4d5e780a7558",
+    "previous_directory": "builds/latest/windows-previous-20260928-230905",
+    "shortcut": "C:/Users/samin/Desktop/Robot Hub - Latest Build.lnk",
+    "target": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows\\RobotHub.exe",
+    "arguments": "",
+    "working_directory": "C:\\Users\\samin\\Desktop\\Gradu\\robot-hub\\builds\\latest\\windows",
+    "pid": 32368,
+    "responsive": true,
+    "window_title": "Robot Hub",
+    "time": "2026-09-28T23:09:10.2842570+03:00"
+  },
+  "axis_probe": [
+    "SHOULDER_AXIS Left local=(1.00, 0.00, 0.00) world=(-1.0000, 0.0000, 0.0000) elbow_delta=(0.0000, -0.1400, 0.0375)",
+    "SHOULDER_AXIS Left local=(0.00, 1.00, 0.00) world=(0.0000, -1.0000, 0.0000) elbow_delta=(0.1400, 0.0000, 0.0375)",
+    "SHOULDER_AXIS Left local=(0.00, 0.00, 1.00) world=(0.0000, 0.0000, 1.0000) elbow_delta=(0.0000, 0.0000, 0.0000)",
+    "SHOULDER_AXIS Right local=(1.00, 0.00, 0.00) world=(1.0000, 0.0000, 0.0000) elbow_delta=(0.0000, -0.1400, -0.0375)",
+    "SHOULDER_AXIS Right local=(0.00, 1.00, 0.00) world=(0.0000, -1.0000, 0.0000) elbow_delta=(-0.1400, 0.0000, -0.0375)",
+    "SHOULDER_AXIS Right local=(0.00, 0.00, 1.00) world=(0.0000, 0.0000, -1.0000) elbow_delta=(0.0000, 0.0000, 0.0000)"
+  ],
+  "geometry_check": "both elbows lower >0.12 m symmetrically; pause holds; completion restores initial positions",
+  "screenshots": {
+    "reachy-catalog-alternating_elbows.png": "aa09c7a16eb131b426536df089c7edbcd094e9e423d144fdde0df19c1a43cb45",
+    "reachy-catalog-celebrate.png": "85a609545f8604f715f9e84b13a21729f423c59dc7c2b9e064dc49829fae77f2",
+    "reachy-catalog-elbow-preset.png": "faa7c46da07c212dcd75d27e955baf6d09bde9a296ba86f32e42c6d93fa2131d",
+    "reachy-catalog-front_reach.png": "9a48a5e501daa28b3064fae03bd2867e2d5d6b611111a9613de91f2ab4277bd1",
+    "reachy-catalog-shoulder_mobility.png": "3e79da2afc5d2adb13f40e5e9786108cd92d1a4f3869f829b12a766aecc1fdb7",
+    "reachy-catalog-side_reach.png": "c2079874223937ac68d39673ba64f753e0df180cf620d82186121a68d27b197b"
+  },
+  "limits": [
+    "Visualization-only bounds; no physical qualification.",
+    "Cloud/audio/credentials unchanged, not re-run; prior artifact evidence retained separately.",
+    "Imported T-pose remains reference; shoulder_mobility peak roll changed 12 to 30 degrees per side."
+  ]
+}

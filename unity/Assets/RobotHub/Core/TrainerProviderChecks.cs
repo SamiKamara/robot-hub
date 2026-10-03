@@ -12,7 +12,7 @@ namespace RobotHub
         {
             public readonly TaskCompletionSource<TrainerReply> Completion=new TaskCompletionSource<TrainerReply>();
             public CancellationToken Token;
-            public Task<TrainerReply> Respond(SessionContext c,string text,CancellationToken token) { Token=token; return Completion.Task; }
+            public Task<TrainerReply> Respond(SessionContext c,string text,CancellationToken token,ConversationSnapshot history=null) { Token=token; return Completion.Task; }
         }
         static void Check(bool value,string code) { if(!value) throw new Exception("Trainer provider: "+code); }
         public static void Run()
@@ -21,6 +21,21 @@ namespace RobotHub
             {
                 var context=new SessionContext(robot,SimulationChecks.ApplicationFor(robot),"local",Backend.Simulated);
                 var provider=new LocalTrainerProvider();
+                int corpusCount=0;
+                foreach(var item in TrainerAcceptanceCorpus.For(robot))
+                {
+                    var reply=provider.Respond(context,item.Text,CancellationToken.None).Result;
+                    Check(reply.Kind==item.Kind && reply.Action==item.Action && reply.ExerciseId==item.ExerciseId,"corpus "+robot+"/"+item.Id);
+                    SimulatedAdapter sample=robot=="reachy"?(SimulatedAdapter)new Robots.Reachy.ReachySimulation(context):new Robots.Spot.SpotSimulation(context);
+                    var gate=new CommandGateway(sample); var queue=new ProposalInbox(gate);
+                    var flow=new FixtureDialogue(sample,gate,queue,provider);
+                    Check(flow.Submit(item.Text),"corpus submit");
+                    for(int step=0;step<4000 && flow.Busy;step++) { flow.Tick(.02); queue.DrainOne(); sample.Tick(.02); gate.Poll(); }
+                    Check(flow.Stage==(item.Kind==TrainerReplyKind.Action || item.Kind==TrainerReplyKind.Talk ? FixtureStage.Completed : FixtureStage.Refused),"corpus terminal state "+item.Id);
+                    if(item.Kind!=TrainerReplyKind.Action) Check(sample.MotionValue==0 && sample.Phase==ActionPhase.None,"non-action moved "+item.Id);
+                    gate.Stop(); sample.Dispose(); corpusCount++;
+                }
+                Debug.Log("HUB_CORPUS_PASS: "+robot+" cases="+corpusCount+"; simulated fixture through validator/adapter.");
                 Check(LocalTrainerProvider.Prompt(context).Contains(robot=="reachy" ? "Reachy" : "Spot"),"packaged persona");
                 foreach(string phrase in new[]{"demo","show me a demo"})
                 {

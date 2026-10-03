@@ -9,6 +9,12 @@ namespace RobotHub.Simulation
         public CommandGateway Gateway { get; private set; }
         public ProposalInbox Inbox { get; private set; }
         public FixtureDialogue Dialogue { get; private set; }
+        public SessionVoice Voice { get; private set; }
+        public void EnableVoice(IAudioProvider audio)
+        {
+            if(disposed || Voice!=null || Dialogue.Busy || !Adapter.Accepting) { audio.Dispose(); return; }
+            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform);
+        }
         public void CancelPending() { Gateway?.Stop(); Adapter?.Stop(); }
         public bool TryStop() => Adapter == null || Adapter.Stop();
         public bool TryCleanup() { Dispose(); return disposed; }
@@ -60,6 +66,7 @@ namespace RobotHub.Simulation
         public void Update(float seconds)
         {
             if (disposed) return;
+            Voice?.Tick();
             accumulator += seconds;
             // Deterministic model clock; suspend rather than fast-forward after a very long frame.
             accumulator = Math.Min(accumulator, .2);
@@ -75,6 +82,7 @@ namespace RobotHub.Simulation
             if (disposed) return;
             if (root != null) root.SetActive(false);
             Gateway?.Stop(); Adapter?.Stop(); Visual?.Dispose();
+            Voice?.Dispose(); Voice=null;
             ownedProvider?.Dispose(); ownedProvider=null;
             if (camera != null) camera.targetTexture = null;
             if (Texture != null) { Texture.Release(); UnityEngine.Object.Destroy(Texture); }

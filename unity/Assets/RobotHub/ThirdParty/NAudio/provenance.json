@@ -1,0 +1,24 @@
+[
+  {
+    "package": "NAudio.Core",
+    "version": "2.2.1",
+    "url": "https://api.nuget.org/v3-flatcontainer/naudio.core/2.2.1/naudio.core.2.2.1.nupkg",
+    "package_sha256": "794645dbfd30e4880663d52d9d9224d55c301fa54228ff623c95d572c7887347",
+    "dll_sha256": "fcf493fc47a2f478a65303886b975fbdbf714cbb1f2d79f7fce97e4bb16b01a8"
+  },
+  {
+    "package": "NAudio.Wasapi",
+    "version": "2.2.1",
+    "url": "https://api.nuget.org/v3-flatcontainer/naudio.wasapi/2.2.1/naudio.wasapi.2.2.1.nupkg",
+    "package_sha256": "c8396b8dbab86a2619edfd9158beaf18c21cb86677099b5594950fd8651b9d1a",
+    "dll_sha256": "be0477194218cd343c6cff3517822f644276b2cfb98c0b77518b35fbf0e3fdc9",
+    "modified": true,
+    "source_url": "https://codeload.github.com/naudio/NAudio/zip/refs/tags/v2.2.1",
+    "source_sha256": "21cb31a3e0f2810c1e04692717a3f465b3c1b83027b14ac129179bd2546fcf47",
+    "patch": "mono-format-pointer.patch",
+    "patch_sha256": "80e670e184005e61a6ceda4fc07a7d48ba2a3569611f44586e6f2da391f73197",
+    "reason": "Marshal IAudioClient.Initialize format explicitly as an unmanaged pointer for Unity Mono; original library returns AUDCLNT_E_UNSUPPORTED_FORMAT on this player.",
+    "assembly_version": "2.2.1.0",
+    "build_version": "2.2.1-robothub.1"
+  }
+]

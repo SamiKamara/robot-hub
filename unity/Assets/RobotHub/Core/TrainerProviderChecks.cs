@@ -25,7 +25,7 @@ namespace RobotHub
                 foreach(var item in TrainerAcceptanceCorpus.For(robot))
                 {
                     var reply=provider.Respond(context,item.Text,CancellationToken.None).Result;
-                    Check(reply.Kind==item.Kind && reply.Action==item.Action && reply.ExerciseId==item.ExerciseId,"corpus "+robot+"/"+item.Id);
+                    Check(reply.Kind==item.Kind && reply.Action==item.Action && reply.ExerciseId==item.ExerciseId && reply.RoutineId==item.RoutineId && reply.Count==item.Count,"corpus "+robot+"/"+item.Id);
                     SimulatedAdapter sample=robot=="reachy"?(SimulatedAdapter)new Robots.Reachy.ReachySimulation(context):new Robots.Spot.SpotSimulation(context);
                     var gate=new CommandGateway(sample); var queue=new ProposalInbox(gate);
                     var flow=new FixtureDialogue(sample,gate,queue,provider);

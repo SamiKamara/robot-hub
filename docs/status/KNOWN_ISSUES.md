@@ -11,7 +11,9 @@
 | DOC-001 | Recorded source discrepancy | Original plans/manuscript contain separate-build wording; owner decision in PROJECT_PLAN.md governs implementation. Align the manuscript in the next relevant writing task; do not copy outdated wording into new reports. |
 | BUILD-001 | Local simulations resolved | One Windows build passes both rendered simulation suites. Packaged fixture lifecycle/quit-veto/process checks also pass. Real SDK/audio services and full release clean-machine qualification remain later acceptance. |
 | MIG-002 | Resolved with documented visual omission | Unity 2022.3.62f3 visual guard found missing shoulder-cap mesh IDs 4300002/4300004 in the reused prefab. Removed only the two decorative renderer/filter pairs; transforms retained. Build/runtime still reject unresolved retained meshes. Source physics/hardware unaffected because unimported. |
-| SIM-001 | Fidelity limitation | Reachy visual offsets and Spot kinematic route/body preview are schematic. No balance/contact/collision/localization/physical stop claims; simulation limits must not become hardware defaults. |
+| SIM-001 | Fidelity limitation | Reachy visual offsets/micro-break and Spot kinematic routes/body repetitions are schematic. No balance/contact/collision/localization/physical stop claims; simulation limits must not become hardware defaults. |
+| P08-001 | Accepted for documented software/simulation | Bounded narrated routines, full-child completion, explicit pause/resume, skip and recovery pass the final checks. Mode/artifact-specific results are in P08_SESSIONS.md/CURRENT.md; no new human usability/acoustic acceptance follows. P09 full hardware trainer work and H1/H2 remain pending. |
+| P08-WORDING-001 | Minor wording limitation | Full review of 83 final synthetic replies found two Spot robot/user ambiguities in `walk-too-many` and `context-human-claim`. No unobserved-performance confirmation, coercion or unsupported execution followed; strict role clarity is not an unconditional pass. Refine wording and repeat affected language checks with future dialogue changes; retain the exact sample in P08_SESSIONS_EVIDENCE.json. |
 | SHELL-001 | Fixed and retested | Player smoke stalled while unfocused with default background execution disabled. HubShell now enables background execution; seven-view capture and exit pass. No hardware involved. |
 
 Repository layout and one-app/two-level navigation are settled decisions, not questions to reopen. New issues require version, mode, reproduction, blocked packages and next action. Missing hardware does not justify fabricated validation.
@@ -30,7 +32,8 @@ that implementation rather than implicitly supplying missing code.
   unqualified; process hang coverage can be broadened in P09.
 - P04: strict restricted JSON parser, preview allowlists, result queue, priority
   cancellation and fixture dialogue are verified. Supported JSON types are
-  objects/strings/int32; remaining trainer sequencing is P08; local P06 speech is accepted.
+  objects/strings/int32; P08 supplies bounded simulated trainer sequencing;
+  local P06 speech is accepted. Physical trainer sequencing remains P09/H2 work.
 - P05: bounded session-only context, expanded corpus and synthetic semantic review
   are implemented. History excludes operator-button actions; historical outcomes
   are not current telemetry. English voice preview exists; local P06 functional acceptance is recorded in P06_USER_ACCEPTANCE.md.
@@ -38,13 +41,15 @@ that implementation rather than implicitly supplying missing code.
   "Great job" acknowledgements omit an explicit no-sensing disclaimer, but no
   reviewed final reply claimed measured repetitions, posture or fitness. Refusals
   can offer broader-sounding activities than the preview catalog. No general
-  language reliability estimate is established; extend tests with P07/P08/P10.
+  language reliability estimate is established; retain the dated P05/P07/P08
+  synthetic evidence and qualify participant wording in P10.
 - P05-NARRATION-001 (corrected): a model body-demo announcement promised extra
   CENTER travel. Fixed application-authored announcements replace model action prose.
 - P05-REPEAT-001 (corrected for bare English follow-ups): a live model dispatched
   elbow-preset on "again" with history. Local clarification guard covers bare
   again/repeat/another/easier and punctuation/case variants, tested with misleading
-  provider replies. Other phrasings depend on model interpretation; P07 now supplies eligible completed-exercise repeat state; P08 must preserve it.
+  provider replies. Other phrasings depend on model interpretation; P08 preserves
+  eligible completed-exercise repeat state, including completed micro-break children.
 - P05-TIMEOUT-001 (service limitation): one candidate live run timed out at 25 seconds
   without dispatch. Fail-closed timeout behavior works; network/model availability
   is not guaranteed. Preserve all attempts in P05_CONTEXT.md and its evidence.
@@ -87,7 +92,8 @@ WORK_LOG.md and dated evidence, not as competing current next-step instructions.
 - P07-R-CATALOG (simulation complete): six authored animations and completed-exercise
   repeat pass core/rendered/live/synthetic tests. Angular/rate bounds, app-authored relaxed
   pose and descriptions are visualization-only; physical validation remains H2-R.
-  Micro-break sequencing remains P08-R; Spot routes/walking rounds passed P07-S.
+  P08 adds the three-motion micro-break and per-child narration; Spot routes/walking
+  rounds passed P07-S and now have per-leg narration in P08.
 - P07-REPLY-001 (corrected, final corpus 76/76): intermediate providers emitted empty
   text or unsupported refusals. Added strict 1–500 character schema text bounds,
   explicit explanation requirements and catalog availability/routing instructions.
@@ -106,10 +112,30 @@ WORK_LOG.md and dated evidence, not as competing current next-step instructions.
   navigation feedback must be inspected before choosing and qualifying the physical
   strategy. P09 implements actual-SDK routes/profiles; H2-S calibrates/qualifies them.
   No route is hardware validated. See P07_SPOT_ROUTES.md.
-- P08-S-VOICE-001 (planned session work): operator pace/pause/resume work during a
-  walking action; ordinary model/speech turns remain blocked while busy. Per-leg
-  spoken sequencing, in-motion conversational changes and skip are P08-S work.
-  Do not describe the current atomic walking action as the complete Spot session.
+- P08-S-VOICE-001 (retained half-duplex boundary): every simulated walking leg/body
+  repetition waits for its application-authored announcement. Exact local text
+  pace changes preserve the current route; pause/resume/skip and talk-only opt-outs
+  interrupt without cloud interpretation. Recording a turn during executing movement
+  pauses it, and continuation requires explicit Resume. Recording is unavailable
+  during processing, narration or playback; this remains half duplex rather than
+  continuous speech recognition or a general in-motion intent detector. Early pause
+  discards a pending request,
+  whereas active-motion pause preserves progress for explicit Resume.
+- P08-S-BODY-001 (physical feasibility pending): one to three authored three-second
+  lower/raise previews and a separate celebration run only at simulated CENTER
+  with neutral body. Counts describe complete robot demonstrations, never a human's
+  repetitions. The 0.15 m preview depth and bounded neutral recovery are no physical
+  targets. Actual SDK/firmware body/navigation support, choreography/licensing and
+  physical profiles remain P09/H2-S work; no vendor choreography was reused.
+- P08-RECOVERY-001 (explicit recovery requirement): Skip holds the current pose and
+  discards unfinished/future work. New Reachy actions blend to authored rest under
+  simulation rate bounds. Spot requires an explicit station request to neutralize
+  body or finish the saved directed route endpoint before configured onward travel.
+  No hidden return, invented reverse route, automatic restart or physical stop proof.
+- P08-HUMAN-001 (acceptance pending): deterministic/synthetic provider/audio checks
+  do not establish new human routine usability, real-room acoustics, sensing or
+  general language reliability. P06 owner acceptance remains limited to its dated
+  scope; hardware participant sessions require the relevant H2 pass.
 
 
 ## Resolved follow-ups and retained uncertainty

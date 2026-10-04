@@ -63,7 +63,7 @@ namespace RobotHub
                 foreach(string station in new[]{"LEFT","RIGHT","CENTER"})
                 {
                     Check(gate.Submit(gate.Proposal("go_to_station",station:station)).Phase==ActionPhase.Accepted,"station start");
-                    Step(model); Check(model.Station==station && model.Phase==ActionPhase.Completed,"station arrival");
+                    Step(model); gate.Poll(); Check(model.Station==station && model.Phase==ActionPhase.Completed,"station arrival");
                     if(station!="CENTER") Check(!model.Execute(model.Context,"walk-1"),"round started outside CENTER");
                 }
             }

@@ -103,7 +103,7 @@ def simulation(robot, app):
         raise RuntimeError("Build first: python tools/task.py build windows")
     RESULTS.mkdir(exist_ok=True)
     log = RESULTS / f"simulation-{robot}.log"
-    captures = [RESULTS / f"{robot}-{stage}.png" for stage in ("initial", "moving", "stopped", "completed", "dialogue")]
+    captures = [RESULTS / f"{robot}-{stage}.png" for stage in ("initial", "moving", "stopped", "completed", "dialogue", "routine-moving", "routine-completed")]
     if robot == "spot": captures.extend(RESULTS / name for name in ("spot-body.png", "spot-round-moving.png", "spot-round-paused.png", "spot-round-completed.png"))
     for path in [log, *captures]:
         path.unlink(missing_ok=True)

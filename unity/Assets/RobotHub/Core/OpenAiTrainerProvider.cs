@@ -77,7 +77,7 @@ namespace RobotHub
             cancellation.ThrowIfCancellationRequested();
             history?.RequireOwner(context);
             if(text==null || text.Length>512) throw new ArgumentException("Input length invalid.");
-            var allowed=PreviewActionProfiles.For(context).Where(a=>a!="set_pace" && a!="pause" && a!="resume" && a!="demonstrate_exercise" && a!="go_to_station" && a!="run_walk_round").ToArray();
+            var allowed=PreviewActionProfiles.For(context).Where(a=>a!="set_pace" && a!="pause" && a!="resume" && a!="demonstrate_exercise" && a!="go_to_station" && a!="run_walk_round" && a!="run_micro_break" && a!="demonstrate_pushups").ToArray();
             string choices=string.Join(",",new[]{""}.Concat(allowed).Select(Quote));
             string schema="{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"kind\",\"text\",\"action\"],\"properties\":{"+
                 "\"kind\":{\"type\":\"string\",\"enum\":[\"Action\",\"Talk\",\"Clarify\",\"Refuse\"]},"+
@@ -135,6 +135,10 @@ namespace RobotHub
                 (parsed==TrainerReplyKind.Action ? !allowed.Contains(id) : id!="")) throw new FormatException("Invalid action selection.");
             if(parsed==TrainerReplyKind.Action && id!="elbow-preset" && context!=null && PreviewActionProfiles.Exercise(context,id)?.RepeatEligible==true)
                 return new TrainerReply(parsed,message,"demonstrate_exercise",id);
+            if(parsed==TrainerReplyKind.Action && context?.RobotId=="reachy" && id=="micro-break")
+                return new TrainerReply(parsed,message,"run_micro_break",routineId:Applications.Reachy.ReachyMicroBreakCatalog.Id);
+            if(parsed==TrainerReplyKind.Action && context?.RobotId=="spot" && (id=="pushups-1" || id=="pushups-2" || id=="pushups-3"))
+                return new TrainerReply(parsed,message,"demonstrate_pushups",count:id[8]-'0');
             return new TrainerReply(parsed,message,id==""?null:id);
         }
 

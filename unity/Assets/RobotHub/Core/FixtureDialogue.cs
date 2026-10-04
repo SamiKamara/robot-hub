@@ -35,16 +35,21 @@ namespace RobotHub
         public double LastProviderSeconds { get; private set; }
         ITrainerSpeech speech;
         Task speaking;
+        CancellationTokenSource speechCancellation;
+        public long Revision { get; private set; }
+        public bool CanSubmit => !gateway.Token.IsCancellationRequested && !Speaking && !gateway.Narrating && Stage!=FixtureStage.Processing && Stage!=FixtureStage.Announcing && Stage!=FixtureStage.AwaitingResult;
         public bool Speaking => speaking!=null;
         public void AttachSpeech(ITrainerSpeech output)
         {
             if(Busy || gateway.Token.IsCancellationRequested) throw new InvalidOperationException("Speech requires an idle active dialogue.");
             speech=output;
+            gateway.AttachSpeech(output);
         }
         void Speak(string text)
         {
             if(speech==null) return;
-            try { speaking=speech.Speak(text,gateway.Token) ?? Task.FromException(new InvalidOperationException()); }
+            CancelSpeech(); speechCancellation=CancellationTokenSource.CreateLinkedTokenSource(gateway.Token);
+            try { speaking=speech.Speak(text,speechCancellation.Token) ?? Task.FromException(new InvalidOperationException()); }
             catch { speaking=Task.FromException(new InvalidOperationException("Speech could not start.")); }
             speaking.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
         }
@@ -53,6 +58,8 @@ namespace RobotHub
         internal TrainerReplyKind? LastReplyKind { get; private set; }
         internal string LastReplyAction { get; private set; }
         internal string LastReplyExerciseId { get; private set; }
+        internal string LastReplyRoutineId { get; private set; }
+        internal int? LastReplyCount { get; private set; }
         internal string LastFailureCode { get; private set; }
         internal bool ProviderPending => response!=null && !response.IsCompleted;
         public string Message { get; private set; } = "Local phrase fixture: try hello, demo, just talk, easier or stop. No AI or audio.";
@@ -60,12 +67,50 @@ namespace RobotHub
         public FixtureDialogue(SimulatedAdapter adapter,CommandGateway gateway,ProposalInbox inbox,ITrainerProvider provider=null)
         {
             this.adapter=adapter; this.gateway=gateway; this.inbox=inbox;
+            gateway.EnableSegmentNarration();
             Conversation=new TrainerConversation(adapter.Context);
             this.provider=provider ?? new LocalTrainerProvider();
             providerTimeout=this.provider is OpenAiTrainerProvider ? 25 : 5;
             if(this.provider is OpenAiTrainerProvider) Message="Live OpenAI: sends current text and recent session turns. Simulation only; STOP clears memory.";
             LocalTrainerProvider.Prompt(adapter.Context); // Fail explicitly if the packaged app profile is missing.
-            gateway.Token.Register(()=> { Conversation.Close(); pendingUser=null; pendingReply=null; announcement=null; CancelRequest(); pending=null; response=null; speaking=null; Stage=FixtureStage.Cancelled; Message="Cancelled. Session memory cleared. Start a new simulation to continue."; });
+            gateway.Token.Register(()=> { Revision++; Conversation.Close(); pendingUser=null; pendingReply=null; announcement=null; CancelRequest(); CancelSpeech(); pending=null; response=null; Stage=FixtureStage.Cancelled; Message="Cancelled. Session memory cleared. Start a new simulation to continue."; });
+        }
+        void CancelSpeech()
+        {
+            if(speechCancellation!=null)
+            {
+                try { speechCancellation.Cancel(); } catch(AggregateException) { }
+                speechCancellation.Dispose(); speechCancellation=null;
+            }
+            speaking=null;
+        }
+        public bool Control(string intent)
+        {
+            if(gateway.Token.IsCancellationRequested) return false;
+            Revision++;
+            if(intent=="pace-slow" || intent=="pace-normal")
+            {
+                var paceResult=gateway.Submit(gateway.Proposal("set_pace",pace:intent=="pace-slow" ? "slow" : "normal"));
+                Message=paceResult.Phase==ActionPhase.Completed ? "Walking pace changed. A paused action still needs explicit Resume." : "Pace change refused.";
+                return paceResult.Phase==ActionPhase.Completed;
+            }
+            if(intent=="pause" && (Stage==FixtureStage.Processing || Stage==FixtureStage.Announcing || Stage==FixtureStage.AwaitingResult))
+            {
+                Control("skip");
+                Message="Paused. The pending request was discarded; choose a new action explicitly to continue.";
+                return true;
+            }
+            if(intent=="pause" || intent=="resume")
+            {
+                var result=gateway.Submit(gateway.Proposal(intent));
+                Message=result.Phase==ActionPhase.Completed ? (intent=="pause" ? "Paused. Resume explicitly or skip; no automatic restart." : "Resume requested; readiness and narration precede further motion.") : "Control refused: "+result.Code;
+                return result.Phase==ActionPhase.Completed;
+            }
+            CancelRequest(); CancelSpeech(); pending=null; response=null; inbox.DiscardPending();
+            if(pendingUser!=null) Remember(ConversationOutcome.Interrupted);
+            gateway.Interrupt(); Stage=FixtureStage.Completed;
+            Message="Skipped. Partial activity discarded; no next movement queued. You can choose another action or just talk.";
+            return true;
         }
         void Remember(ConversationOutcome outcome)
         {
@@ -83,16 +128,34 @@ namespace RobotHub
         {
             // Stop recognition is an exact text fixture, not speech recognition or an LLM decision.
             if(string.Equals(text?.Trim(),"stop",StringComparison.OrdinalIgnoreCase)) { inbox.PriorityStop(); return true; }
-            if(gateway.Token.IsCancellationRequested || Busy || adapter.State!=ActivityState.Idle) return false;
             if(string.IsNullOrWhiteSpace(text) || text.Length>512) return false;
+            string intent=text.Trim().TrimEnd('.','!','?').Trim().ToLowerInvariant();
+            bool localOptOut=intent=="just talk" || intent=="let's just talk" || intent=="no thanks" || intent=="done" || intent=="finished" || intent=="i'm done";
+            if(intent=="stop") { inbox.PriorityStop(); return true; }
+            if(intent=="pause" || intent=="resume" || intent=="skip") return Control(intent);
+            if(gateway.Token.IsCancellationRequested) return false;
+            if(adapter is IPaceControl && (Stage==FixtureStage.Acting || gateway.RoutinePaused || adapter.State==ActivityState.Executing) &&
+                (intent=="slower" || intent=="slow pace" || intent=="normal pace"))
+                return Control(intent=="normal pace" ? "pace-normal" : "pace-slow");
+            if(Busy || adapter.State!=ActivityState.Idle || gateway.Narrating)
+            {
+                // An explicit replacement/refusal abandons both current work and future steps.
+                // Other requests while a provider/announcement is pending are not queued.
+                if(localOptOut || intent=="easier" || intent=="another") Control("skip");
+                else if(Stage==FixtureStage.Acting && !Speaking && !gateway.Narrating) Control("skip");
+                else return false;
+            }
+            Revision++;
             request=Guid.NewGuid(); elapsed=0;
-            LastReplyKind=null; LastReplyAction=null; LastReplyExerciseId=null; LastFailureCode=null;
+            LastReplyKind=null; LastReplyAction=null; LastReplyExerciseId=null; LastReplyRoutineId=null; LastReplyCount=null; LastFailureCode=null;
             pendingUser=text; pendingReply=null;
             providerStarted=System.Diagnostics.Stopwatch.GetTimestamp();
             CancelRequest(); requestCancellation=new CancellationTokenSource();
             try
             {
-                response=provider.Respond(adapter.Context,text,requestCancellation.Token,Conversation.Snapshot());
+                response=localOptOut
+                    ? Task.FromResult(new TrainerReply(TrainerReplyKind.Talk,"We can just talk or end here. I cannot observe your posture, repetitions or fitness. No movement is queued."))
+                    : provider.Respond(adapter.Context,text,requestCancellation.Token,Conversation.Snapshot());
                 response?.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
             }
             catch(Exception e) { LastFailureCode=OpenAiTrainerProvider.FailureCode(e); CancelRequest(); Remember(ConversationOutcome.ProviderFailed); Stage=FixtureStage.Refused; Message="Provider failed ("+LastFailureCode+"); no movement requested."; return false; }
@@ -117,7 +180,7 @@ namespace RobotHub
             {
                 if(!speaking.IsCompleted) return;
                 bool failed=speaking.IsFaulted || speaking.IsCanceled;
-                speaking=null;
+                CancelSpeech();
                 if(failed)
                 {
                     if(Stage==FixtureStage.Announcing)
@@ -145,18 +208,27 @@ namespace RobotHub
                 requestCancellation.Dispose(); requestCancellation=null;
                 if(reply==null || !Enum.IsDefined(typeof(TrainerReplyKind),reply.Kind) || string.IsNullOrWhiteSpace(reply.Text) || reply.Text.Length>600 ||
                     (reply.Kind==TrainerReplyKind.Action ? !gateway.Capabilities.Contains(reply.Action) || (reply.Action=="set_pace" || reply.Action=="go_to_station" || reply.Action=="run_walk_round") : reply.Action!=null) ||
-                    (reply.Action=="demonstrate_exercise" ? PreviewActionProfiles.Exercise(adapter.Context,reply.ExerciseId)?.RepeatEligible!=true : reply.ExerciseId!=null))
+                    (reply.Action=="demonstrate_exercise" ? PreviewActionProfiles.Exercise(adapter.Context,reply.ExerciseId)?.RepeatEligible!=true : reply.ExerciseId!=null) ||
+                    (reply.Action=="run_micro_break" ? adapter.Context.RobotId!="reachy" || Applications.Reachy.ReachyMicroBreakCatalog.Find(reply.RoutineId)==null : reply.RoutineId!=null) ||
+                    (reply.Action=="demonstrate_pushups" ? adapter.Context.RobotId!="spot" || !reply.Count.HasValue || reply.Count<1 || reply.Count>3 : reply.Count!=null))
                 { LastFailureCode="invalid-proposal"; Remember(ConversationOutcome.ProviderFailed); Stage=FixtureStage.Refused; Message="Invalid provider response; no movement requested."; return; }
                 var reachy=adapter as IExerciseSession;
                 if(reachy!=null && IsRepeatRequest(pendingUser))
                     reply=new TrainerReply(TrainerReplyKind.Action,"Repeat request.","repeat_last");
+                else if(reachy?.LastCompletedExerciseId!=null && (pendingUser.Trim().ToLowerInvariant()=="easier" || pendingUser.Trim().ToLowerInvariant()=="another"))
+                {
+                    string choice=pendingUser.Trim().ToLowerInvariant()=="easier" ? "elbow-preset" :
+                        reachy.LastCompletedExerciseId=="shoulder_mobility" ? "alternating_elbows" : "shoulder_mobility";
+                    reply=new TrainerReply(TrainerReplyKind.Action,"I will show an available gentle animation; this does not assess difficulty for you.","demonstrate_exercise",choice);
+                }
                 else if(IsUnqualifiedFollowup(pendingUser))
                     reply=new TrainerReply(TrainerReplyKind.Clarify,"Please name the exercise or preview you want; I will not choose a variation automatically.");
                 if(reply.Action=="repeat_last" && reachy?.LastCompletedExerciseId==null)
                     reply=new TrainerReply(TrainerReplyKind.Clarify,"There is no fully completed exercise to repeat in this session. Please choose an exercise first.");
                 if(reply.Kind==TrainerReplyKind.Action)
-                    reply=new TrainerReply(reply.Kind,PreviewActionProfiles.Announcement(adapter.Context,reply.Action,reply.ExerciseId),reply.Action,reply.ExerciseId);
+                    reply=new TrainerReply(reply.Kind,PreviewActionProfiles.Announcement(adapter.Context,reply.Action,reply.ExerciseId,reply.RoutineId,reply.Count),reply.Action,reply.ExerciseId,reply.RoutineId,reply.Count);
                 LastReplyKind=reply.Kind; LastReplyAction=reply.Action; LastReplyExerciseId=reply.ExerciseId;
+                LastReplyRoutineId=reply.RoutineId; LastReplyCount=reply.Count;
                 pendingReply=reply;
                 if(reply.Kind!=TrainerReplyKind.Action)
                 {
@@ -167,6 +239,8 @@ namespace RobotHub
                 pending=JsonUtility.ToJson(new Proposal { requestId=request.ToString("D"),generation=c.Generation.ToString("D"),
                     robot=c.RobotId,application=c.ApplicationId,instance=c.InstanceId,action=reply.Action });
                 if(reply.ExerciseId!=null) pending=pending.Replace("\"parameters\":{}","\"parameters\":{\"id\":"+OpenAiTrainerProvider.Quote(reply.ExerciseId)+"}");
+                if(reply.RoutineId!=null) pending=pending.Replace("\"parameters\":{}","\"parameters\":{\"id\":"+OpenAiTrainerProvider.Quote(reply.RoutineId)+"}");
+                if(reply.Count.HasValue) pending=pending.Replace("\"parameters\":{}","\"parameters\":{\"count\":"+reply.Count.Value+"}");
                 announcement=reply.Text;
                 Stage=FixtureStage.Announcing; elapsed=0;
                 Message=announcement;
@@ -185,7 +259,7 @@ namespace RobotHub
                 if(result==null) return;
                 if(result.Phase==ActionPhase.Completed) { Remember(ConversationOutcome.Completed); Stage=FixtureStage.Completed; Message="The simulated preview completed."; Speak(Message); }
                 else if(result.Phase==ActionPhase.Accepted || result.Phase==ActionPhase.Running)
-                { Stage=FixtureStage.Acting; Message="The simulated preview is active; completion is not yet confirmed."; }
+                { Stage=FixtureStage.Acting; Message=gateway.RoutineMessage.Length>0 ? gateway.RoutineMessage : "The simulated preview is active; completion is not yet confirmed. You can pause, skip, replace it or just talk."; }
                 else { Remember(result.Phase==ActionPhase.Rejected ? ConversationOutcome.Rejected : ConversationOutcome.Failed); Stage=FixtureStage.Refused; Message="The preview did not complete: "+result.Code; Speak(Message); }
             }
         }

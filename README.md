@@ -16,7 +16,7 @@ One Unity application, managed from the Gradu repository. Startup: **robot → a
 
 Start with [AGENTS.md](AGENTS.md), [PROJECT_PLAN.md](PROJECT_PLAN.md), [CURRENT.md](docs/status/CURRENT.md) and [ROADMAP.md](docs/status/ROADMAP.md). Module specifications are under `modules/robots/`. Additional robots and applications can be registered later; no extra implementation is included now.
 
-P00/P01 and P02 provide the catalog and both local kinematic simulations in one Windows build. Choose a robot and its application, keep Simulation selected, then Start local simulation. Reachy offers five named simulated exercises, an explicit celebration gesture and repeat of the last completed exercise; Spot offers station travel, pace and a CENTER-only body preview. STOP holds the current pose; New simulation starts fresh. Failure injection controls are available below the motion controls. The Hardware view provides operator connection/readback and reviewed H1 controls; trainer hardware actions remain disabled. Reachy micro-break sequencing, Spot full sessions and physical qualification remain pending; walking rounds are accepted and available in the latest tested build. English voice is available as an explicitly enabled half-duplex preview in live sessions.
+Choose a robot and its application, keep Simulation selected, then Start local simulation. Reachy offers five named exercises, a three-movement desk break, completed-exercise repeat and celebration. Spot offers configured station travel, one to three walking rounds, one to three robot push-up-like demonstrations, pace and celebration. P08 adds application-authored step narration, pause/resume, skip and explicit recovery in both simulated trainer sessions; see [session behavior and evidence](docs/testing/P08_SESSIONS.md). STOP holds the current pose and ends the session; New simulation starts fresh. Failure injection controls are below the motion controls. The Hardware view provides operator connection/readback and reviewed H1 controls; trainer hardware actions remain disabled. P09 implements the full hardware trainer path, while H1/H2 physical qualification remains pending. English voice is an explicitly enabled half-duplex preview in live sessions.
 
 On the development PC, open **Robot Hub - Latest Build** on the Desktop. It points
 to the latest tested complete build in `builds/latest/windows/`, starts normally
@@ -72,9 +72,11 @@ Choose your microphone, press **Record a turn**, then **Finish & send audio** be
 an AI-generated voice on the selected Windows output. Choose a device and use
 **Test selected output** to check it. The initial default is pinned for the session;
 there is no automatic fallback. The app does not save recordings.
-Use **STOP** to interrupt. Ordinary turn recording is disabled while processing,
-speaking or moving; optional local STOP listening is described below. A recorded
-bare "Stop" ends an idle session after transcription. Reachy has a positive owner
+Use **STOP** to interrupt. **Record a turn** is available during executing movement
+and pauses that movement; continuing requires explicit Resume. Recording is
+unavailable during provider processing, narration or playback. The preview remains
+half duplex; optional local STOP listening is described below. A recorded
+bare "Stop" ends the session after transcription. Reachy has a positive owner
 microphone report; owner functional acceptance now covers both branches; measured error rates were not supplied.
 
 Optional **Enable local STOP listening** adds a Windows keyword listener independent
@@ -89,10 +91,11 @@ the session; audible route/device checks have owner functional acceptance; robot
 Mono compatibility patch and rebuild procedure are recorded in
 [dependency notes](unity/Assets/RobotHub/ThirdParty/NAudio/README.md).
 
-P06 is accepted for the current local simulation preview; see
-[owner confirmation](docs/testing/P06_USER_ACCEPTANCE.md). P08-R/P08-S session work
-remains pending after adapter preparation or during hardware waits. This does not
-close physical robot or participant-study gates.
+P06 is accepted for the local simulation preview; see
+[owner confirmation](docs/testing/P06_USER_ACCEPTANCE.md). P08 adds simulated
+session sequencing; its software/synthetic tests are separate from human
+acceptance of the new routines and real-room acoustics. Physical robot and
+participant-study gates remain open.
 
 ## Reachy exercise catalog
 
@@ -100,14 +103,30 @@ The simulation catalog contains elbow bend, shoulder movement, side reach,
 alternating elbows, forward arm movement and a celebration gesture. Try “Show
 shoulder mobility”, then “Repeat that” after completion, or explicitly “Celebrate”.
 Repeat uses the last fully completed exercise in this session; celebration does not
-replace it. No prior exercise yields clarification. “Done” alone does not start motion.
-Voice requests wait for the complete spoken announcement before movement. Direct
-simulation buttons bypass speech and are labelled accordingly. All motion values
+replace it. “Start a desk break” requests elbow bend, shoulder mobility and
+alternating elbows, each announced separately before its movement. The whole break
+completes only after all three children complete. “Easier” selects the existing
+elbow animation and “another” another existing catalog exercise when a completed
+exercise is available; otherwise the app clarifies. No difficulty or person’s
+performance is measured. Voice requests wait for the complete spoken announcement before movement. Direct
+simulation buttons bypass model selection; routes/routines retain their segment
+announcements. All motion values
 are visualization offsets; hardware qualification remains open.
 See [P07-R catalog and evidence](docs/testing/P07_REACHY_CATALOG.md).
 
+Pause during an active movement holds its unfinished progress. Explicit Resume
+checks readiness and reannounces before continuation. Pause while a request is
+still being processed, initially announced or awaiting dispatch discards that
+pending request; choose a new action to continue. Skip discards the old request
+and its remaining steps while holding the current pose. A new Reachy action
+smoothly returns that held pose to authored rest before its own playback.
+Local “just talk”, “no thanks”, “done”, “finished” and “I'm done” cancel old work
+and give a talk-only response without asking the provider to select a movement.
+They do not count human exercise or end the session; use STOP to end it.
+These controls do not require cloud interpretation. See
+[routine contracts](docs/architecture/TRAINER_ROUTINES.md).
 
-## Spot walking rounds — simulation
+## Spot exercise session — simulation
 
 Available in the tested Desktop Latest Build. See docs/status/CURRENT.md and
 docs/testing/AUDIO_REQUEST_INVESTIGATION.md for final acceptance and retained limitations.
@@ -115,13 +134,33 @@ docs/testing/AUDIO_REQUEST_INVESTIGATION.md for final acceptance and retained li
 From CENTER, try “walk one round”, “walk two rounds” or “walk three rounds”. A round
 is CENTER → LEFT → CENTER → RIGHT → CENTER. “One more round” requests one new round
 when idle. “Slower” or “normal pace” selects a predefined simulation profile; during
-motion use the operator pace/pause/resume buttons. STOP ends the session. Use “go center”
+motion these exact local text controls, “slow pace” and operator pace buttons change
+speed while preserving the current route and round progress. A paused route remains
+paused until explicit Resume. Operator pause/resume/skip also remain available.
+STOP ends the session. Use “go center”
 first when starting at an endpoint; the app never inserts a hidden preparatory trip.
 
 The next destination and confirmed simulated rounds are shown. Spoken requests wait
-for the complete route announcement; direct simulation buttons bypass speech.
-See [route contract and evidence](docs/testing/P07_SPOT_ROUTES.md). Physical navigation
-and full spoken-session sequencing remain unqualified/pending respectively.
+for a fixed announcement before every leg. From CENTER with neutral body, request
+one, two or three push-up-like robot demonstrations. Each authored repetition
+lowers/raises the body over three seconds with at most 0.15 m downward preview
+offset; only full repetitions count. Celebration is a separate small upward body
+gesture. These are schematic authored animations with no vendor choreography reuse.
+Physical body-motion feasibility/licensing and navigation remain P09/H2-S work.
+
+Skip holds the unfinished body/route pose and discards future movement. A new
+explicit station request returns a held body smoothly to neutral before travel.
+From between stations it first continues the previously validated directed leg
+to its original endpoint, then follows configured routes to the requested station;
+it never invents a reverse edge or teleports. Body routines and rounds are refused
+until CENTER/neutral readiness is restored. Direct simulation buttons bypass model
+selection; routes/body routines retain their segment announcements.
+See [P07 route evidence](docs/testing/P07_SPOT_ROUTES.md) for the earlier atomic
+route milestone and [P08 session evidence](docs/testing/P08_SESSIONS.md) for the
+current per-step behavior. Recording a turn during movement pauses it; recording
+is unavailable during processing, narration or playback. Explicit Resume is
+required to continue held movement. This half-duplex interaction and local
+text/operator controls do not establish continuous speech recognition.
 
 For fixed, opt-in cloud speech timing diagnostics: `python tools/task.py audio-diagnostics`.
 This uses four synthetic inputs with the saved credential; no microphone, playback or robot session.

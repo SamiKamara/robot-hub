@@ -186,7 +186,7 @@ namespace RobotHub
                     Check(dialogue.Stage==FixtureStage.Announcing && adapter.Phase==ActionPhase.None && speech.Calls==1,"motion preceded speech completion");
                     if(fail) speech.Result.SetException(new InvalidOperationException()); else speech.Result.SetResult(true);
                     Tick(adapter,gate,inbox,dialogue,1200);
-                    Check(fail ? dialogue.Stage==FixtureStage.Refused && adapter.Phase==ActionPhase.None : dialogue.Stage==FixtureStage.Completed && speech.Calls==2,"speech result gate");
+                    Check(fail ? dialogue.Stage==FixtureStage.Refused && adapter.Phase==ActionPhase.None : dialogue.Stage==FixtureStage.Completed && speech.Calls>=2,"speech result gate");
                     gate.Stop();
                 }
             }

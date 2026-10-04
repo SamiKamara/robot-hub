@@ -55,13 +55,13 @@ namespace RobotHub
                 int choice=GUILayout.SelectionGrid(index,voice.Devices,1);
                 if(choice!=index) voice.SelectDevice(choice);
             }
-            GUI.enabled=session.Adapter.Accepting && session.Adapter.State==Simulation.ActivityState.Idle && !voice.InputBusy && !voice.OutputBusy && !session.Dialogue.Busy;
+            GUI.enabled=session.Adapter.Accepting && session.Dialogue.CanSubmit && !voice.InputBusy && !voice.OutputBusy;
             if(GUILayout.Button("Record a turn",button)) voice.StartRecording();
             GUI.enabled=voice.Recording;
             if(GUILayout.Button("Finish & send audio",button)) voice.FinishRecording();
             if(GUILayout.Button("Discard recording",button)) voice.DiscardRecording();
             GUI.enabled=true;
-            GUILayout.Label("Turn recording is off during replies and motion. Optional local STOP listening stays active while enabled. Keep the STOP button available; recognition can miss speech.",body);
+            GUILayout.Label("Recording a turn pauses active movement. Resume explicitly after speaking, or request a replacement/skip. Turn recording is off during spoken instructions. Local STOP listening stays active while enabled; recognition can miss speech.",body);
         }
     }
 }

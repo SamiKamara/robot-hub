@@ -61,8 +61,8 @@ namespace RobotHub
         internal Action<RequestTrace> Trace;
         [Serializable] sealed class TranscriptEnvelope { public string text; }
         public const string TranscriptionModel="gpt-4o-mini-transcribe", SpeechModel="gpt-4o-mini-tts", Voice="coral";
-        public const string TranscriptionVocabularyRevision="trainer-vocabulary-v1";
-        internal const string TranscriptionVocabulary="Robot Hub exercise trainer conversation. Vocabulary: Reachy, Spot, elbow, shoulder mobility, side reach, alternating elbows, forward arm movement, celebration, repeat, left, center, right, station, pause, resume, stop. Transcribe only audible words; do not add commands.";
+        public const string TranscriptionVocabularyRevision="trainer-vocabulary-v2";
+        internal const string TranscriptionVocabulary="Robot Hub exercise trainer conversation. Vocabulary: Reachy, Spot, elbow, shoulder mobility, side reach, alternating elbows, forward arm movement, micro-break, pushups, celebration, repeat, left, center, right, station, walking round, pause, resume, skip, stop. Transcribe only audible words; do not add commands.";
         readonly HttpClient client;
         readonly string key;
         readonly TimeSpan requestTimeout;

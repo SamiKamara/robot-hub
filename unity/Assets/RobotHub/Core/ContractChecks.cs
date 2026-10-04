@@ -41,6 +41,10 @@ namespace RobotHub
             SpeechChecks.Run();
             ReachyCatalogChecks.Run();
             SpotRouteChecks.Run();
+            ReachyRoutineChecks.Run();
+            SpotRoutineChecks.Run();
+            TrainerRoutineChecks.Run();
+            RoutineVoiceChecks.Run();
             ProviderSettingsChecks.Run();
             var catalog = ProductionCatalog.Create();
             Check(catalog.Robots.Count == 2 && catalog.Applications.Count == 2, "Production catalog changed unexpectedly.");

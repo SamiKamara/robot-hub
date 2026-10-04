@@ -26,7 +26,7 @@ namespace RobotHub
                 RequestValid=request.RequestUri.AbsoluteUri=="https://api.openai.com/v1/responses" &&
                     request.Headers.Authorization.Scheme=="Bearer" && request.Headers.Authorization.Parameter=="test-key" &&
                     body.Contains("\"store\":false") && body.Contains("\"strict\":true") && body.Contains("json_schema") && body.Contains("\"minLength\":1") && body.Contains("\"maxLength\":500") &&
-                    body.Contains("reachy-catalog-v8") && !body.Contains("test-key");
+                    body.Contains("reachy-routines-v10") && !body.Contains("test-key");
                 return new HttpResponseMessage(Status) { Content=new StringContent(Body ?? "ignored") };
             }
         }
@@ -77,6 +77,16 @@ namespace RobotHub
             }
             var selected=OpenAiTrainerProvider.Parse(Envelope("{\"kind\":\"Action\",\"text\":\"I will show the shoulder movement.\",\"action\":\"shoulder_mobility\"}"),new[]{"shoulder_mobility"},context);
             Check(selected.Action=="demonstrate_exercise" && selected.ExerciseId=="shoulder_mobility","catalog ID mapping");
+            selected=OpenAiTrainerProvider.Parse(Envelope("{\"kind\":\"Action\",\"text\":\"A short break.\",\"action\":\"micro-break\"}"),new[]{"micro-break"},context);
+            Check(selected.Action=="run_micro_break" && selected.RoutineId==Applications.Reachy.ReachyMicroBreakCatalog.Id,"single catalog routine mapping");
+            var spotContext=new SessionContext("spot","exercise-trainer","local",Backend.Simulated);
+            Check(LocalTrainerProvider.Prompt(spotContext).Contains("spot-routines-v11"),"Spot prompt revision");
+            for(int n=1;n<=3;n++)
+            {
+                string alias="pushups-"+n;
+                selected=OpenAiTrainerProvider.Parse(Envelope("{\"kind\":\"Action\",\"text\":\"A body demonstration.\",\"action\":"+OpenAiTrainerProvider.Quote(alias)+"}"),new[]{alias},spotContext);
+                Check(selected.Action=="demonstrate_pushups" && selected.Count==n,"validated repetition alias mapping");
+            }
             foreach(string bad in new[]{"{\"status\":\"incomplete\",\"output\":[]}",
                 Envelope("{\"kind\":\"Action\",\"text\":\"Move\",\"action\":\"right\"}"),
                 Envelope("{\"kind\":\"Talk\",\"text\":\"Hi\",\"action\":\"elbow-preset\"}"),

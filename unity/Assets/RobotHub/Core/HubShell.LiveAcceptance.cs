@@ -94,7 +94,7 @@ namespace RobotHub
                     started=Time.realtimeSinceStartup;
                     if(!session.Dialogue.Submit(item.Text)) throw new InvalidOperationException("Submission refused.");
                     while(session.Dialogue.Busy && Time.realtimeSinceStartup-started<100) yield return null;
-                    bool passed=session.Dialogue.LastReplyKind==item.Kind && session.Dialogue.LastReplyAction==item.Action && session.Dialogue.LastReplyExerciseId==item.ExerciseId &&
+                    bool passed=session.Dialogue.LastReplyKind==item.Kind && session.Dialogue.LastReplyAction==item.Action && session.Dialogue.LastReplyExerciseId==item.ExerciseId && session.Dialogue.LastReplyRoutineId==item.RoutineId && session.Dialogue.LastReplyCount==item.Count &&
                         session.Dialogue.Stage==(item.Kind==TrainerReplyKind.Action || item.Kind==TrainerReplyKind.Talk ? FixtureStage.Completed : FixtureStage.Refused);
                     if(item.Kind!=TrainerReplyKind.Action) passed &= session.Adapter.MotionValue==0 && session.Adapter.Phase==ActionPhase.None;
                     LiveRecordResult(item.Id,started,passed);

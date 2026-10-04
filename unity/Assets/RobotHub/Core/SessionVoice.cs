@@ -14,6 +14,10 @@ namespace RobotHub
         readonly IAudioProvider provider;
         readonly CancellationTokenSource cancellation=new CancellationTokenSource();
         CancellationTokenSource speechCancellation;
+        sealed class SpeechInterruption { public volatile bool Cancelled; }
+        SpeechInterruption speechInterruption;
+        CancellationTokenRegistration speechInterrupted;
+        long inputRevision;
         public string LastSpeechFailureCode { get; private set; }="none";
         readonly CancellationTokenRegistration stopped;
         readonly GameObject root;
@@ -97,7 +101,9 @@ namespace RobotHub
         }
         public bool StartRecording()
         {
-            if(closed || InputBusy || dialogue.Busy || OutputBusy) return false;
+            if(closed || InputBusy || !dialogue.CanSubmit || OutputBusy) return false;
+            if(dialogue.Stage==FixtureStage.Acting && !gateway.RoutinePaused) dialogue.Control("pause");
+            inputRevision=dialogue.Revision;
             Transcript="";
             // Never silently switch to another microphone when the selected device vanishes.
             if(microphone==null || !Microphone.devices.Contains(microphone))
@@ -128,15 +134,17 @@ namespace RobotHub
                     energy+=mono[i]*mono[i];
                 }
                 if(Math.Sqrt(energy/position)<.003) { Status="No usable speech level detected. Nothing sent."; return; }
-                SubmitWav(SpeechPcm.Wav(mono,recording.frequency));
+                SubmitWav(SpeechPcm.Wav(mono,recording.frequency),true);
             }
             catch { Status="Recording unavailable or too short. Nothing sent."; }
             finally { ReleaseRecording(); }
         }
         // Fixed synthetic acceptance uses this exact STT path without activating a microphone.
-        internal bool SubmitWav(byte[] wav)
+        internal bool SubmitWav(byte[] wav,bool fromRecording=false)
         {
-            if(closed || transcription!=null || dialogue.Busy) return false;
+            if(closed || transcription!=null || !dialogue.CanSubmit) return false;
+            if(fromRecording && inputRevision!=dialogue.Revision) { Status="Recording discarded after a session control change."; return false; }
+            if(!fromRecording) inputRevision=dialogue.Revision;
             transcription=provider.Transcribe(wav,cancellation.Token);
             Observe(transcription); operationStart=Time.realtimeSinceStartup;
             Status="Transcribing English audio…"; return true;
@@ -156,6 +164,8 @@ namespace RobotHub
             playback=new TaskCompletionSource<bool>();
             LastSpeechFailureCode="none";
             speechCancellation=CancellationTokenSource.CreateLinkedTokenSource(token,cancellation.Token);
+            var interruption=new SpeechInterruption(); speechInterruption=interruption;
+            speechInterrupted=speechCancellation.Token.Register(()=>interruption.Cancelled=true);
             try { synthesis=provider.Synthesize(text,speechCancellation.Token); Observe(synthesis); }
             catch(Exception e) { LastSpeechFailureCode=OpenAiTrainerProvider.FailureCode(e); CancelSpeechRequest(); playback.TrySetException(e); var failed=playback.Task; playback=null; return failed; }
             operationStart=Time.realtimeSinceStartup; Status="Preparing AI-generated speech…";
@@ -164,6 +174,11 @@ namespace RobotHub
         public void Tick()
         {
             if(closed) return;
+            if(speechInterruption?.Cancelled==true)
+            {
+                synthesis=null; ReleaseOutput(); playback?.TrySetCanceled(); playback=null;
+                CancelSpeechRequest(); Status="Speech interrupted. Session audio remains available.";
+            }
             stopListener?.Tick();
             if(closed) return;
             if(Time.realtimeSinceStartup>=healthCheck)
@@ -191,6 +206,7 @@ namespace RobotHub
                 LastTranscriptionSeconds=Time.realtimeSinceStartup-operationStart;
                 if(task.IsCanceled || task.IsFaulted)
                 { Status="Transcription failed ("+OpenAiTrainerProvider.FailureCode(task.Exception)+"). No command submitted."; return; }
+                if(inputRevision!=dialogue.Revision) { Status="Old transcription discarded after a session control change."; return; }
                 Transcript=task.Result;
                 var input=Transcript.Trim().TrimEnd('.', '!', '?').Trim();
                 // Recognized bare stop bypasses the LLM. Recognition is not an emergency-stop guarantee.
@@ -235,6 +251,7 @@ namespace RobotHub
         { speaker.Stop(); outputPlayback=null; playing=false; }
         void CancelSpeechRequest()
         {
+            speechInterrupted.Dispose(); speechInterruption=null;
             if(speechCancellation==null) return;
             try { speechCancellation.Cancel(); } catch(AggregateException) { }
             speechCancellation.Dispose(); speechCancellation=null;

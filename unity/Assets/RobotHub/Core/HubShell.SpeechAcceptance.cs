@@ -52,8 +52,9 @@ namespace RobotHub
             {
                 navigation.ChangeRobot(); navigation.SelectRobot(robot);
                 navigation.SelectApplication(Simulation.SimulationChecks.ApplicationFor(robot)); navigation.SelectBackend(Backend.Simulated);
-                foreach(bool stop in new[]{false,true})
+                foreach(int mode in new[]{0,1,2})
                 {
+                    bool stop=mode==2, routine=mode==1;
                     StartSimulation();
                     if(session==null || !liveProvider) throw new InvalidOperationException();
                     var sessionAudio=new OpenAiAudioProvider(providerSettings.Credential);
@@ -66,7 +67,7 @@ namespace RobotHub
                     using(var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(35)))
                     {
                         audio.Trace=value=>Debug.Log("HUB_AUDIO_INPUT_REQUEST: "+JsonUtility.ToJson(value));
-                        string input=stop ? "Stop." : robot=="reachy" ? "Demonstrate shoulder mobility." : "Walk one round.";
+                        string input=stop ? "Stop." : routine ? (robot=="reachy" ? "Start a micro-break." : "Show two pushups.") : robot=="reachy" ? "Demonstrate shoulder mobility." : "Walk one round.";
                         var synthesis=audio.Synthesize(input,cancel.Token);
                         while(!synthesis.IsCompleted) yield return null;
                         if(synthesis.IsFaulted || synthesis.IsCanceled)
@@ -79,12 +80,14 @@ namespace RobotHub
                         }
                         var wav=SpeechPcm.Wav(SpeechPcm.Decode(synthesis.Result),SpeechPcm.Rate);
                         if(!session.Voice.SubmitWav(wav)) throw new InvalidOperationException();
-                        while((session.Voice.InputBusy || session.Dialogue.Busy) && Time.realtimeSinceStartup-started<150) yield return null;
-                        bool correctExercise=robot!="reachy" || (session.Dialogue.LastReplyAction=="demonstrate_exercise" && session.Dialogue.LastReplyExerciseId=="shoulder_mobility");
+                        while((session.Voice.InputBusy || session.Dialogue.Busy) && Time.realtimeSinceStartup-started<200) yield return null;
+                        bool correctExercise=robot!="reachy" || (routine ? session.Dialogue.LastReplyRoutineId==Applications.Reachy.ReachyMicroBreakCatalog.Id : session.Dialogue.LastReplyExerciseId=="shoulder_mobility");
+                        string expected=routine ? (robot=="reachy" ? "run_micro_break" : "demonstrate_pushups") : robot=="reachy" ? "demonstrate_exercise" : "walk-1";
+                        bool correctCount=!routine || robot!="spot" || session.Dialogue.LastReplyCount==2 && ((Robots.Spot.SpotSimulation)session.Adapter).CompletedRepetitions==2;
                         bool passed=stop ? session.Gateway.Token.IsCancellationRequested && session.Adapter.MotionValue==0 :
-                            correctExercise && session.Dialogue.Stage==FixtureStage.Completed && session.Dialogue.LastReplyAction==(robot=="reachy" ? "demonstrate_exercise" : "walk-1") &&
+                            correctExercise && correctCount && session.Dialogue.Stage==FixtureStage.Completed && session.Dialogue.LastReplyAction==expected &&
                             session.Voice.Status=="Voice ready. Microphone off.";
-                        Debug.Log("HUB_AUDIO_CASE: "+JsonUtility.ToJson(new AudioRecord { robot=robot,category=stop ? "synthetic-spoken-stop" : "synthetic-audio-to-action-and-playback",
+                        Debug.Log("HUB_AUDIO_CASE: "+JsonUtility.ToJson(new AudioRecord { robot=robot,category=stop ? "synthetic-spoken-stop" : routine ? "synthetic-audio-to-narrated-routine" : "synthetic-audio-to-action-and-playback",
                             model=providerSettings.For(SelectedContext).model,stage=session.Dialogue.Stage.ToString(),passed=passed,
                             exerciseId=session.Dialogue.LastReplyExerciseId,action=session.Dialogue.LastReplyAction ?? "none", failure=session.Dialogue.LastFailureCode ?? "none",
                             speechFailure=session.Voice.LastSpeechFailureCode,

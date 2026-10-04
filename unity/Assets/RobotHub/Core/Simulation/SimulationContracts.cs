@@ -32,6 +32,14 @@ namespace RobotHub.Simulation
 
     public interface IWalkingSession { }
 
+    public interface ISequencedSimulation
+    {
+        string StepAnnouncement { get; }
+        bool WaitingForAnnouncement { get; }
+        void EnableStepAnnouncements();
+        bool ReleaseAnnouncedStep();
+    }
+
     public interface IPaceControl { bool SetPace(string level); }
 
     // Same contextual command/result/cancellation boundary is intended for later hardware adapters.
@@ -129,6 +137,16 @@ namespace RobotHub.Simulation
             if(!ReadyToContinue(out var reason)) { Fail(reason); return false; }
             State = ActivityState.Executing; Feedback = "Resumed in simulation."; return true;
         }
+        // Discard the current action while holding the visible pose. Only a new explicit
+        // command may recover or move; this is a simulation primitive, not a physical stop.
+        public bool Skip()
+        {
+            if(!Accepting) return false;
+            OnSkip(); activeCommand=null; State=ActivityState.Idle;
+            SetResult(ActionPhase.Interrupted,"Skipped. Partial work discarded; pose held until an explicit new action.");
+            return true;
+        }
+        protected virtual void OnSkip() { }
         public bool Stop()
         {
             if (!Accepting) return true;

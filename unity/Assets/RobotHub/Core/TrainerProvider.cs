@@ -10,8 +10,10 @@ namespace RobotHub
     public sealed class TrainerReply
     {
         public readonly TrainerReplyKind Kind;
-        public readonly string Text, Action, ExerciseId;
-        public TrainerReply(TrainerReplyKind kind,string text,string action=null,string exerciseId=null) { Kind=kind; Text=text; Action=action; ExerciseId=exerciseId; }
+        public readonly string Text, Action, ExerciseId, RoutineId;
+        public readonly int? Count;
+        public TrainerReply(TrainerReplyKind kind,string text,string action=null,string exerciseId=null,string routineId=null,int? count=null)
+        { Kind=kind; Text=text; Action=action; ExerciseId=exerciseId; RoutineId=routineId; Count=count; }
     }
     public interface ITrainerProvider
     {
@@ -20,7 +22,7 @@ namespace RobotHub
     // Exact phrase fixture, deliberately not NLU. It only reads the session-owned request snapshot.
     public sealed class LocalTrainerProvider : ITrainerProvider
     {
-        public const string Revision="fixture-v5";
+        public const string Revision="fixture-v6-routines";
         public static string Prompt(SessionContext context)
         {
             PreviewActionProfiles.For(context);
@@ -80,11 +82,20 @@ namespace RobotHub
             }
             if(context.RobotId=="reachy")
             {
-                if(FixtureDialogue.IsRepeatRequest(input)) result=new TrainerReply(TrainerReplyKind.Clarify,"The application will check the last completed exercise for this repeat request.");
+                if(input=="micro-break" || input=="start a break" || input=="run micro break" || input=="start micro-break")
+                    result=new TrainerReply(TrainerReplyKind.Action,"I will start the short break.","run_micro_break",routineId:Applications.Reachy.ReachyMicroBreakCatalog.Id);
+                else if(FixtureDialogue.IsRepeatRequest(input)) result=new TrainerReply(TrainerReplyKind.Clarify,"The application will check the last completed exercise for this repeat request.");
                 else if(input=="celebrate" || input=="show a celebration") result=new TrainerReply(TrainerReplyKind.Action,"I will show a celebration gesture.","celebrate");
                 else foreach(var exercise in Applications.Reachy.ReachyExerciseCatalog.All)
                     if(exercise.RepeatEligible && (input=="show "+exercise.Id || input=="show "+exercise.Label.ToLowerInvariant() || input=="demonstrate "+exercise.Id))
                         result=new TrainerReply(TrainerReplyKind.Action,"I will demonstrate the selected simulated exercise.","demonstrate_exercise",exercise.Id);
+            }
+            else if(context.RobotId=="spot")
+            {
+                if(input=="celebrate") result=new TrainerReply(TrainerReplyKind.Action,"I will show a celebration.","celebrate");
+                for(int n=1;n<=3;n++)
+                    if(input=="pushups "+n || input=="show "+n+" pushups" || input=="pushups-"+n)
+                        result=new TrainerReply(TrainerReplyKind.Action,"I will show the requested body routine.","demonstrate_pushups",count:n);
             }
             return Task.FromResult(result);
         }

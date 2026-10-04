@@ -551,6 +551,21 @@ namespace RobotHub
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder,"spot-round-completed.png")); yield return null;
                 EndSimulation();
             }
+            StartSimulation();
+            session.Dialogue.Submit(robot=="reachy" ? "micro-break" : "pushups 3");
+            for(int step=0;step<155;step++) session.Step(.02);
+            Simulation.SimulationChecks.Require(session.Dialogue.Stage==FixtureStage.Acting && Math.Abs(session.Adapter.MotionValue)>.01,"visible complete-routine motion");
+            scroll=Vector2.zero; session.Render(); yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(folder,robot+"-routine-moving.png")); yield return null;
+            session.Dialogue.Control("pause"); float routineHeld=session.Adapter.MotionValue;
+            for(int step=0;step<100;step++) session.Step(.02);
+            Simulation.SimulationChecks.Require(session.Adapter.MotionValue==routineHeld && session.Gateway.RoutinePaused,"visible routine pause");
+            session.Dialogue.Control("resume");
+            for(int step=0;step<2000;step++) session.Step(.02);
+            Simulation.SimulationChecks.Require(session.Dialogue.Stage==FixtureStage.Completed && Math.Abs(session.Adapter.MotionValue)<.001,"visible routine completion after explicit resume");
+            session.Render(); yield return new WaitForEndOfFrame();
+            ScreenCapture.CaptureScreenshot(Path.Combine(folder,robot+"-routine-completed.png")); yield return null;
+            EndSimulation();
             Debug.Log("HUB_SIMULATION_PASS: " + robot + "/" + app + " simulated/fixture/text-test; visual motion, dialogue JSON pipeline, stop, fresh session and completion");
         }
         void OnGUI()
@@ -692,6 +707,14 @@ namespace RobotHub
             }
             GUI.backgroundColor = new Color(.20f,.33f,.43f);
             if(session==null) { GUILayout.EndArea(); return; }
+            GUI.enabled=!coordinator.Closing && adapter.Accepting;
+            GUILayout.BeginHorizontal();
+            if(GUILayout.Button("Pause",button)) session.Dialogue.Control("pause");
+            if(GUILayout.Button("Resume",button)) session.Dialogue.Control("resume");
+            if(GUILayout.Button("Skip",button)) session.Dialogue.Control("skip");
+            GUILayout.EndHorizontal();
+            if(GUILayout.Button("Just talk",button)) session.Dialogue.Submit("just talk");
+            GUI.enabled=true;
             if (sessionError != null) GUILayout.Label(sessionError, body);
             scroll = GUILayout.BeginScrollView(scroll);
             GUILayout.Space(10);
@@ -701,28 +724,27 @@ namespace RobotHub
             GUILayout.Label("Session memory: "+session.Dialogue.Conversation.Count+" / "+TrainerConversation.MaxTurns+" turns"+
                 (session.Dialogue.Conversation.Truncated ? " (older turns discarded)" : ""),body);
             GUILayout.Label(session.Dialogue.Message,body);
+            if(session.Gateway.RoutineMessage.Length>0 && session.Gateway.RoutineMessage!=session.Dialogue.Message) GUILayout.Label(session.Gateway.RoutineMessage,body);
             fixtureInput=GUILayout.TextField(fixtureInput,128);
-            GUI.enabled=session.Voice?.InputBusy!=true && !session.Dialogue.Busy && adapter.Accepting;
+            GUI.enabled=session.Voice?.InputBusy!=true && session.Dialogue.CanSubmit && adapter.Accepting;
             if(GUILayout.Button("Send test text",button)) { session.Dialogue.Submit(fixtureInput); fixtureInput=""; }
             GUI.enabled=true;
             DrawVoice();
             GUILayout.Space(10);
             GUI.enabled = !coordinator.Closing && session.Voice?.InputBusy!=true && !session.Dialogue.Busy && adapter.Accepting && adapter.State == Simulation.ActivityState.Idle;
-            GUILayout.Label("Direct simulation controls (no spoken announcement)",body);
+            GUILayout.Label("Direct simulation controls · routes and routines announce each segment",body);
             foreach(var command in adapter.Commands)
                 if(GUILayout.Button(command.Label, button)) session.Gateway.Submit(session.Gateway.Proposal(command.Id));
+            if(adapter is Simulation.IExerciseSession && GUILayout.Button("Start three-movement break",button))
+                session.Dialogue.Submit("micro-break");
             GUI.enabled = !coordinator.Closing && adapter.Accepting;
             if(adapter is Simulation.IPaceControl pace)
             {
                 GUILayout.BeginHorizontal();
-                if(GUILayout.Button("Slow",button) && session.Gateway.Submit(session.Gateway.Proposal("set_pace",pace:"slow")).Phase==Simulation.ActionPhase.Completed) settings.SetPace(session.Context,"slow");
-                if(GUILayout.Button("Normal",button) && session.Gateway.Submit(session.Gateway.Proposal("set_pace",pace:"normal")).Phase==Simulation.ActionPhase.Completed) settings.SetPace(session.Context,"normal");
+                if(GUILayout.Button("Slow",button) && session.Dialogue.Control("pace-slow")) settings.SetPace(session.Context,"slow");
+                if(GUILayout.Button("Normal",button) && session.Dialogue.Control("pace-normal")) settings.SetPace(session.Context,"normal");
                 GUILayout.EndHorizontal();
             }
-            GUILayout.BeginHorizontal();
-            if(GUILayout.Button("Pause",button)) session.Gateway.Submit(session.Gateway.Proposal("pause"));
-            if(GUILayout.Button("Resume",button)) session.Gateway.Submit(session.Gateway.Proposal("resume"));
-            GUILayout.EndHorizontal();
             GUI.enabled = true;
             GUILayout.Label(adapter.Feedback, body);
             GUILayout.Space(10);

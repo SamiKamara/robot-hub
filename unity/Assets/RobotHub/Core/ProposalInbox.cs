@@ -31,6 +31,7 @@ namespace RobotHub
             if(!ProposalJson.TryParse(json,out var proposal)) { LastCode="invalid-json"; return null; }
             var result=gateway.Submit(proposal); LastCode=result.Code; return result;
         }
+        public void DiscardPending() { lock(sync) queue.Clear(); }
         // Called on owner thread by the future recognized-stop path; never waits behind queue.
         public void PriorityStop() { gateway.Stop(); LastCode="stopped"; }
     }

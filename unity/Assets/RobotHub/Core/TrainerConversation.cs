@@ -5,7 +5,7 @@ using System.Text;
 
 namespace RobotHub
 {
-    public enum ConversationOutcome { Talk, Clarified, Refused, Completed, Rejected, Failed, ProviderFailed }
+    public enum ConversationOutcome { Talk, Clarified, Refused, Completed, Rejected, Failed, ProviderFailed, Interrupted }
 
     public sealed class ConversationTurn
     {
@@ -13,9 +13,11 @@ namespace RobotHub
         public string Assistant { get; }
         public string Action { get; }
         public string ExerciseId { get; }
+        public string RoutineId { get; }
+        public int? Count { get; }
         public ConversationOutcome Outcome { get; }
-        internal ConversationTurn(string user,string assistant,string action,ConversationOutcome outcome,string exerciseId=null)
-        { User=user; Assistant=assistant; Action=action; Outcome=outcome; ExerciseId=exerciseId; }
+        internal ConversationTurn(string user,string assistant,string action,ConversationOutcome outcome,string exerciseId=null,string routineId=null,int? count=null)
+        { User=user; Assistant=assistant; Action=action; Outcome=outcome; ExerciseId=exerciseId; RoutineId=routineId; Count=count; }
     }
 
     // Immutable per-request view. Providers never own or mutate the session's memory.
@@ -36,7 +38,8 @@ namespace RobotHub
             var text=new StringBuilder("Retained session exchanges: "+Turns.Count+". Older exchanges discarded: "+Truncated+".\n");
             for(int i=0;i<Turns.Count;i++)
                 text.Append("Exchange ").Append(i+1).Append(": proposed action=").Append(Turns[i].Action ?? "none")
-                    .Append("; exercise id=").Append(Turns[i].ExerciseId ?? "none").Append("; verified dialogue outcome=").Append(Turns[i].Outcome).Append(".\n");
+                    .Append("; exercise id=").Append(Turns[i].ExerciseId ?? "none").Append("; routine id=").Append(Turns[i].RoutineId ?? "none")
+                    .Append("; robot repetition count=").Append(Turns[i].Count?.ToString() ?? "none").Append("; verified dialogue outcome=").Append(Turns[i].Outcome).Append(".\n");
             return text.ToString();
         }
     }
@@ -44,7 +47,7 @@ namespace RobotHub
     // RAM only. No serialization, files, transcript logs or provider-side conversation IDs.
     public sealed class TrainerConversation
     {
-        public const string Revision="session-memory-v1";
+        public const string Revision="session-memory-v2-routines";
         public const int MaxTurns=6, MaxCharacters=4096;
         readonly SessionContext owner;
         readonly List<ConversationTurn> turns=new List<ConversationTurn>();
@@ -68,7 +71,11 @@ namespace RobotHub
                 throw new ArgumentException("Unknown conversation action.");
             if(reply.ExerciseId!=null && (reply.Action!="demonstrate_exercise" || PreviewActionProfiles.Exercise(owner,reply.ExerciseId)?.RepeatEligible!=true))
                 throw new ArgumentException("Unknown conversation exercise.");
-            turns.Add(new ConversationTurn(user,reply.Text,reply.Action,outcome,reply.ExerciseId));
+            if(reply.RoutineId!=null && (reply.Action!="run_micro_break" || owner.RobotId!="reachy" || Applications.Reachy.ReachyMicroBreakCatalog.Find(reply.RoutineId)==null))
+                throw new ArgumentException("Unknown conversation routine.");
+            if(reply.Count.HasValue && (reply.Action!="demonstrate_pushups" || owner.RobotId!="spot" || reply.Count<1 || reply.Count>3))
+                throw new ArgumentException("Invalid conversation repetitions.");
+            turns.Add(new ConversationTurn(user,reply.Text,reply.Action,outcome,reply.ExerciseId,reply.RoutineId,reply.Count));
             Characters+=user.Length+reply.Text.Length;
             while(turns.Count>MaxTurns || Characters>MaxCharacters)
             {

@@ -2,7 +2,7 @@
 
 Updated 2026-10-04. A module of the single Unity application, not an independent project/build. Read [hub plan](../../../../../PROJECT_PLAN.md) and [roadmap](../../../../../docs/status/ROADMAP.md). Stable catalog key: `reachy/personal-trainer`.
 
-The robot provider is shared by all future applications for this robot; trainer persona/session behavior belongs to this application module. Module-specific P02/P07/P08 and H1/H2 gates are tracked only in the unified roadmap. P01 registration and P02 local kinematic preview are implemented and tested. Complete trainer behavior and hardware integration remain pending. See the shared simulation architecture/evidence for fidelity limits and source reuse.
+The robot provider is shared by all future applications for this robot; trainer persona/session behavior belongs to this application module. Module-specific P02/P07/P08 and H1/H2 gates are tracked only in the unified roadmap. P01 registration and P02 local kinematic preview are implemented and tested. P08 session implementation is now under software/simulation acceptance; full hardware integration remains pending. See the shared simulation architecture/evidence for fidelity limits and source reuse.
 
 The [visit reported 2026-10-03](../../../../../docs/testing/LAB_VISIT_REPORTED_2026-10-03.md)
 confirms the same physical Reachy and old-app testing after a local default-IP
@@ -24,7 +24,25 @@ The shared hardware operator session and narrow SDK bridge are now implemented
 with offline/SDK-double acceptance. Do not recreate that software; use
 the current shared handoff for the next task. Actual robot compatibility/profile
 and H1 remain pending. Use CURRENT and P02_ADAPTER_SOFTWARE for exact scope.
-Without device access continue P08-R then P08-S. Trainer hardware still needs P09/H2.
+Without device access, continue P09 hardware trainer integration. Trainer hardware still needs P09/H2.
+
+## P08 simulated session accepted (2026-10-04)
+
+The immutable `desk_break` plan contains elbow-preset, shoulder_mobility and
+alternating_elbows with fixed per-motion instructions. Parent completion requires
+all children to complete. Repeat uses the last eligible completed exercise child,
+not the entire break; easier/another select existing catalog choices only when a
+completed eligible exercise exists, otherwise clarify. Skip discards the entire
+request and holds pose; a newly requested exercise returns smoothly to authored
+rest before playback. Executing pause/resume preserves unfinished work; early
+provider/initial-announcement pause discards pending dispatch and requires a new
+request. STOP requires a new session.
+
+Accepted for documented software/simulation only. Use
+[P08_SESSIONS.md](../../../../../docs/testing/P08_SESSIONS.md) for final results and
+[TRAINER_ROUTINES.md](../../../../../docs/architecture/TRAINER_ROUTINES.md) for the
+software contract. H1-R, full P09 physical trainer implementation and H2-R remain
+pending. The simulation catalog/rest offsets are not physical calibration.
 
 ## Scenario and capabilities
 

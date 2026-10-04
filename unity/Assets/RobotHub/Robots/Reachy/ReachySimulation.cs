@@ -16,9 +16,14 @@ namespace RobotHub.Robots.Reachy
         public ReachyPose Pose { get; private set; }
         public string LastCompletedExerciseId { get; private set; }
         ReachyExercise current;
+        ReachyPose recoveryFrom,recoveryTo;
+        double recoveryDuration;
+        public const double MinimumRecoverySeconds=.8;
+        public bool ReturningToRest => current!=null && recoveryDuration>0 && elapsed<recoveryDuration &&
+            (State==ActivityState.Executing || State==ActivityState.Paused);
         public float ElbowDegrees => Pose.LeftElbow;
         public override float MotionValue => Pose.Magnitude;
-        public override string Telemetry => $"Simulated exercise: {current?.Label ?? "none"}\nOffset from relaxed pose: {MotionValue:F1}° · arms down at rest\nLast repeatable exercise: {LastCompletedExerciseId ?? "none"}\nVisualization only; physical motions unqualified";
+        public override string Telemetry => $"Simulated exercise: {current?.Label ?? "none"}{(ReturningToRest ? " · returning from held pose before playback" : "")}\nOffset from relaxed pose: {MotionValue:F1}° · arms down at rest\nLast repeatable exercise: {LastCompletedExerciseId ?? "none"}\nVisualization only; physical motions unqualified";
         public ReachySimulation(SessionContext context) : base(context, "reachy") { }
         protected override bool CanStart(string command, out string reason)
         {
@@ -27,11 +32,29 @@ namespace RobotHub.Robots.Reachy
             return ReachyExerciseCatalog.Find(id)!=null;
         }
         protected override void Begin(string command)
-        { current=ReachyExerciseCatalog.Find(command=="repeat_last" ? LastCompletedExerciseId : command); }
+        {
+            current=ReachyExerciseCatalog.Find(command=="repeat_last" ? LastCompletedExerciseId : command);
+            recoveryFrom=Pose; recoveryTo=current.At(0);
+            float largestOffset=recoveryFrom.Values.Zip(recoveryTo.Values,(a,b)=>Math.Abs(a-b)).Max();
+            // Skip holds the pose. Only this subsequent explicit action starts a
+            // smooth return. A larger held offset extends the minimum 0.8s blend
+            // to keep smoothstep's peak rate inside the catalog visualization bound.
+            recoveryDuration=largestOffset>.0001f ? Math.Max(MinimumRecoverySeconds,
+                1.5*largestOffset/ReachyExerciseCatalog.MaxDegreesPerSecond) : 0;
+        }
+        protected override void OnSkip()
+        { current=null; recoveryDuration=0; }
         protected override bool Advance(double seconds)
         {
-            Pose=current.At(elapsed);
-            bool completed=elapsed>=current.Duration;
+            if(elapsed<recoveryDuration)
+            {
+                float t=(float)(elapsed/recoveryDuration); t=t*t*(3-2*t);
+                Pose=ReachyPose.Lerp(recoveryFrom,recoveryTo,t);
+                return false;
+            }
+            double playback=elapsed-recoveryDuration;
+            Pose=current.At(playback);
+            bool completed=playback>=current.Duration;
             if(completed && current.RepeatEligible) LastCompletedExerciseId=current.Id;
             return completed;
         }

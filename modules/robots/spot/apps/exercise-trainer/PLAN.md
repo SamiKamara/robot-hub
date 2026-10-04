@@ -2,7 +2,7 @@
 
 Updated 2026-10-04. A module of the single Unity application, not an independent project/build. Read [hub plan](../../../../../PROJECT_PLAN.md) and [roadmap](../../../../../docs/status/ROADMAP.md). Stable catalog key: `spot/exercise-trainer`.
 
-The robot provider is shared by all future applications for this robot; trainer persona/session behavior belongs to this application module. Module-specific P02/P07/P08 and H1/H2 gates are tracked only in the unified roadmap. P01 registration and P02 local kinematic preview are implemented and tested. Complete trainer behavior and hardware integration remain pending. See the shared simulation architecture/evidence for fidelity limits and source reuse.
+The robot provider is shared by all future applications for this robot; trainer persona/session behavior belongs to this application module. Module-specific P02/P07/P08 and H1/H2 gates are tracked only in the unified roadmap. P01 registration and P02 local kinematic preview are implemented and tested. P08 session implementation is now under software/simulation acceptance; full hardware integration remains pending. See the shared simulation architecture/evidence for fidelity limits and source reuse.
 
 The [visit reported 2026-10-03](../../../../../docs/testing/LAB_VISIT_REPORTED_2026-10-03.md)
 records connection to Spot's own Wi-Fi at management IP 192.168.80.3 and tablet
@@ -26,7 +26,27 @@ The shared hardware operator session and narrow SDK bridge are now implemented
 with offline/SDK-double acceptance. Do not recreate that software; use
 the current shared handoff for the next task. Actual robot compatibility/profile
 and H1 remain pending. Use CURRENT and P02_ADAPTER_SOFTWARE for exact scope.
-Without device access continue P08-R then P08-S. Trainer hardware still needs P09/H2.
+Without device access, continue P09 hardware trainer integration. Trainer hardware still needs P09/H2.
+
+## P08 simulated session accepted (2026-10-04)
+
+The authored body preview supports one to three robot push-up-like repetitions
+and a brief celebration at CENTER/neutral readiness. Each walking leg and body
+repetition has a separate instruction before execution. Counts describe robot
+demonstrations, not a person's repetitions. Pause preserves the remaining partial
+work and explicit resume rechecks/reannounces it. Skip discards the entire request,
+unfinished partial work and future legs/repetitions while holding pose. Only an
+explicit station request initiates held-route/body-neutral recovery. Early
+provider/initial-announcement pause discards pending dispatch and needs a new
+request; STOP requires a new session.
+
+Accepted for documented software/simulation only. Use
+[P08_SESSIONS.md](../../../../../docs/testing/P08_SESSIONS.md) for final results and
+[TRAINER_ROUTINES.md](../../../../../docs/architecture/TRAINER_ROUTINES.md) for the
+software contract. No vendor choreography is reused; actual SDK/body feasibility
+and any required choreography license remain unconfirmed. H1-S, full P09 physical
+trainer implementation and H2-S remain pending. Schematic body offsets are not
+physical motion limits or balance/contact proof.
 
 ## Scenario and capabilities
 

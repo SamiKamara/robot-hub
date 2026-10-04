@@ -342,3 +342,48 @@ independent E-stop and reviewed safe-power-off STOP. Actual compatibility is pen
 One build packages source/locks/setup; runtimes stay separate and only the selected
 bridge starts. Passwords use local DPAPI separately from the provider key. No robot
 was contacted, and no physical default or H1/H2 pass was introduced.
+
+## 2026-10-04 — Bounded narrated simulation sessions and explicit recovery
+
+P08 extends the existing single Unity app and shared gateway with application-authored
+bounded routines. Reachy's `desk_break` has exactly three existing simulated
+exercises: elbow bend, shoulder mobility and alternating elbows. The parent completes
+only after all children complete; repeat eligibility records a completed exercise
+child, never an unfinished child or the whole break. Easier/another select existing
+catalog actions after an eligible completion, otherwise clarify. No personalization
+or measured human performance is added.
+
+Spot body previews contain one to three lower/raise robot repetitions, three seconds
+each with a 0.15 m downward visualization bound, plus a separate small upward
+celebration. All require simulated CENTER, neutral body and valid room/localization.
+Only full robot repetitions/rounds count. Each walking leg/repetition and each Reachy
+routine child waits for its fixed narration before motion. No vendor choreography
+was reused, and this does not prove physical SDK/body feasibility or licensing.
+P09 must inspect/implement that physical path; H2-S qualifies it in the actual room.
+
+Active pause preserves unfinished progress. Explicit Resume checks readiness and
+reannounces; failed narration cannot restart the held action. Early pause during
+provider processing/initial announcement/pending dispatch discards the pending
+request and needs a new explicit request. Skip/refusal/replacement discards the
+whole old request and future steps while holding pose. Exact local talk-only opt-outs
+(just talk/no thanks/done/finished/I'm done) cancel old work before replying, without
+a model-selected motion. Exact local in-motion pace changes preserve Spot's route
+and progress; changing a paused pace does not resume it. Recording a turn during
+executing movement pauses it, with explicit Resume required to continue. Recording
+is unavailable during processing, narration or playback. This remains half-duplex
+turn-taking rather than continuous speech recognition; U024's initial restriction
+on recording during movement is historical.
+
+No hidden recovery follows Skip. A new Reachy action blends the held pose to authored
+rest within simulation rate bounds before playback. An explicit Spot station request
+neutralizes a held body smoothly, or continues a held directed leg to its saved
+original endpoint and then uses configured routes. Missing edges refuse travel;
+body routines/rounds refuse an off-center or nonneutral start. STOP ends the session;
+a fresh session resets state. No simulator offset/rate is a physical default.
+
+P08's software/synthetic evidence and new human routine acceptance remain distinct.
+Historical P07 atomic-route and P06 owner acceptance records retain their dated scope.
+The next implementation package is P09, alongside independently pending actual
+profiles and H1-R/H1-S; H2-R/H2-S and participant/study gates remain open.
+See [routine contracts](TRAINER_ROUTINES.md) and
+[P08 evidence](../testing/P08_SESSIONS.md) for current result records.

@@ -383,7 +383,62 @@ a fresh session resets state. No simulator offset/rate is a physical default.
 
 P08's software/synthetic evidence and new human routine acceptance remain distinct.
 Historical P07 atomic-route and P06 owner acceptance records retain their dated scope.
-The next implementation package is P09, alongside independently pending actual
+At this P08 handoff the next implementation package was P09, alongside independently pending actual
 profiles and H1-R/H1-S; H2-R/H2-S and participant/study gates remain open.
 See [routine contracts](TRAINER_ROUTINES.md) and
 [P08 evidence](../testing/P08_SESSIONS.md) for current result records.
+
+## 2026-10-04 — Automatic hands-free voice in ready simulations (P08-Z)
+
+The owner explicitly requested automatic startup with Windows default input/output,
+hands-free listening and automatic ended-turn submission. This supersedes earlier
+per-session voice opt-in/mandatory turn buttons for eligible ready live simulations.
+It does not supply credentials, alter the trainer scenarios or authorize physical
+connection/motion. A fresh simulation provider scope defaults live with a usable
+saved key; saved Local fixture (`live=false`) stays offline, and hardware provider
+scopes default offline. Shared Voice defaults On and persists explicit Off in
+nonsecret `voice-v1.json`; provider secrets retain their protected separate store.
+
+Use session-owned actual Windows default capture/render endpoints and retain
+manual overrides. Locally bounded turns use 0.02 s RMS windows, 0.010 onset,
+0.003 continuation, 0.25 s minimum voiced audio, 0.8 s quiet end and 0.2 s preroll.
+A 15 s cap discards audio without STT submission and suspends listening until
+explicit retry. Capture suspends during STT/provider/TTS/narration/playback and
+rearms only when ready after the 0.35 s output-settle guard. No acoustic echo
+cancellation or recognition-reliability claim follows from these preview settings.
+
+Speech onset during motion pauses and preserves partial progress. Ending a turn
+or rearming cannot Resume; explicit Resume/readiness/narration or replacement is
+required. Off cancels captured/pending voice work and late results. Native input
+release has a bounded owner wait and retains unresolved capture without reopening.
+Ordinary regression uses controlled inputs, not a real microphone.
+
+This behavior is implemented in source; final build/tests/promotion and an actual
+human acoustic trial remain pending. Keep accepted P08 artifact/evidence separate.
+P08-Z software acceptance precedes P09; physical automatic voice is future P09 work
+after explicit actual connection reaches trainer readiness. All H1/H2 and study
+gates remain open. See [specification](AUTOMATIC_VOICE.md) and
+[pending acceptance](../testing/P08_AUTOMATIC_VOICE.md).
+
+## 2026-10-13 — Bounded Spot startup and preserved failure diagnostics
+
+The owner requested completion of the offline pre-lab preparation after leaving
+the robot. HW-S-READBACK-001 uses generation-matched fixed startup stage/error
+codes and retains the first failure through cleanup and in the shell. Progress
+does not establish valid telemetry/control or renew the deadline. Explicit SDK
+directory discovery and each RPC share a 20 s bridge startup budget, with at most
+3 s per RPC; the Spot app watchdog is 25 s including process startup. Reachy's
+15 s deadline is unchanged. Matching STOP received before generation binding
+interrupts startup. SDK time-sync background errors remain within SDK handling.
+
+Any fresh-sequence current-generation report of ownership during Closing prevents
+read-only cleanup from discarding control responsibility, even when its telemetry
+cannot otherwise qualify for motion. Failed cleanup retains responsibility;
+process exit alone does not prove release. Existing physical validity rules remain.
+
+Software/build acceptance is complete, with 44 pinned Spot tests, 34 Reachy
+regressions, 17 packaged hardware doubles and the affected common/native endpoint
+checks. Full artifact `99c4773faed1c9b661c03dbc60717dc44feae5785cbf14247e91172064dc1050`
+is promoted and its Desktop shortcut launch verified. Live failure cause/readback,
+actual profile/E-stop, H1/H2 and full P08-Z live/human acceptance remain open.
+See [preparation evidence](../testing/SPOT_READBACK_PREPARATION_2026-10-13.md).

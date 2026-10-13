@@ -21,7 +21,12 @@ from dataclasses import dataclass
 PROTOCOL = 1
 SDK_VERSION = "5.2.0"
 RPC_TIMEOUT = 3.0
+STARTUP_TIMEOUT = 20.0  # Unity's Spot first-state watchdog is 25 s, including process launch.
 MAX_LINE = 32768
+STARTUP_STAGES = frozenset(("validation", "runtime", "authentication", "directory", "time_sync",
+                            "identity", "state", "estop_config", "estop_status", "measurement_validation"))
+STARTUP_CODES = frozenset(("starting", "sdk_failure", "rpc_timeout", "startup_timeout",
+                           "invalid_configuration", "invalid_measurement", "interrupted"))
 
 
 class BridgeError(Exception):
@@ -30,6 +35,15 @@ class BridgeError(Exception):
 
 class PollInterrupted(Exception):
     """A queued priority stop preempts additional read RPCs."""
+
+
+class StartupError(BridgeError):
+    """Only allowlisted stage/code diagnostics cross the process boundary."""
+
+    def __init__(self, stage, code):
+        self.stage = stage if stage in STARTUP_STAGES else "runtime"
+        self.code = code if code in STARTUP_CODES else "sdk_failure"
+        super().__init__("Spot read-only startup failed; inspect the startup stage and code.")
 
 
 def number(value):
@@ -95,33 +109,121 @@ class Profile:
 class SpotSDK:
     """Actual Boston Dynamics 5.2.0 calls, isolated for offline SDK doubles."""
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic):
         self.robot = None
         self.lease = None
         self.keepalive = None
         self.lease_failed = threading.Event()
         self.stop_requested = threading.Event()
         self.acquire_state = "not_attempted"
+        self.clock = clock
+        self.startup_deadline = None
+        self.startup_stage = "runtime"
+        self.startup_progress = None
+
+    def stage(self, stage):
+        if self.startup_deadline is None:
+            return
+        self.startup_stage = stage
+        self.check_stop_pending()
+        self.request_timeout()
+        if self.startup_progress is not None:
+            self.startup_progress(stage)
+
+    def request_timeout(self):
+        if self.startup_deadline is None:
+            return RPC_TIMEOUT
+        remaining = self.startup_deadline - self.clock()
+        if remaining <= 0:
+            raise StartupError(self.startup_stage, "startup_timeout")
+        return min(RPC_TIMEOUT, remaining)
+
+    @staticmethod
+    def failure_code(error):
+        from bosdyn.client.exceptions import TimedOutError
+        from bosdyn.client.time_sync import TimedOutError as SyncTimedOutError
+        return "rpc_timeout" if isinstance(error, (TimedOutError, SyncTimedOutError, TimeoutError)) else "sdk_failure"
+
+    def read_rpc(self, stage, function):
+        self.stage(stage)
+        self.check_stop_pending()
+        try:
+            result = function(timeout=self.request_timeout())
+        except (PollInterrupted, StartupError):
+            raise
+        except Exception as error:
+            if self.startup_deadline is None:
+                raise
+            self.request_timeout()
+            raise StartupError(stage, self.failure_code(error)) from None
+        self.check_stop_pending()
+        self.request_timeout()  # A late RPC result cannot revive an expired startup.
+        return result
 
     def connect(self, host, username, password):
+        self.stage("runtime")
         for package in ("bosdyn-client", "bosdyn-api", "bosdyn-core"):
             if importlib.metadata.version(package) != SDK_VERSION:
-                raise BridgeError("Install this bridge's pinned Spot SDK runtime.")
+                raise StartupError("runtime", "sdk_failure")
         import bosdyn.client
+        from bosdyn.client.directory import DirectoryClient
         from bosdyn.client.estop import EstopClient
         from bosdyn.client.lease import LeaseClient
         from bosdyn.client.robot_command import RobotCommandClient
         from bosdyn.client.robot_id import RobotIdClient
         from bosdyn.client.robot_state import RobotStateClient
+        from bosdyn.client.time_sync import TimeSyncClient
         sdk = bosdyn.client.create_standard_sdk("RobotHub-Spot-H1")
         self.robot = sdk.create_robot(host)
-        self.robot.authenticate(username, password, timeout=RPC_TIMEOUT)
+        self.read_rpc("authentication", lambda timeout: self.robot.authenticate(username, password, timeout=timeout))
+        # ensure_client otherwise calls sync_with_directory with the SDK's 30 s
+        # default timeout. Populate the directory explicitly with a bounded RPC.
+        self.stage("directory")
+        directory = self.robot.ensure_client(DirectoryClient.default_service_name)
+        services = self.read_rpc("directory", directory.list)
+        required = (RobotIdClient, RobotStateClient, EstopClient, LeaseClient, RobotCommandClient, TimeSyncClient)
+        names = {service.name for service in services}
+        if any(client.default_service_name not in names for client in required):
+            raise StartupError("directory", "sdk_failure")
+        self.robot.sync_with_services_list(services)
         self.id_client = self.robot.ensure_client(RobotIdClient.default_service_name)
         self.state_client = self.robot.ensure_client(RobotStateClient.default_service_name)
         self.estop_client = self.robot.ensure_client(EstopClient.default_service_name)
         self.lease_client = self.robot.ensure_client(LeaseClient.default_service_name)
+        self.stage("time_sync")
+        time_client = self.robot.ensure_client(TimeSyncClient.default_service_name)
+        time_update = time_client.get_time_sync_update
+        def bounded_time_update(*args, **kwargs):
+            # TimeSyncEndpoint's background calls omit timeout in SDK 5.2.0;
+            # bound those calls too, including cleanup's thread join.
+            from bosdyn.client.exceptions import Error, TimedOutError
+            try:
+                kwargs["timeout"] = self.request_timeout()
+                return time_update(*args, **kwargs)
+            except StartupError:
+                # SDK TimeSyncThread catches only its own Error subclasses.
+                # Never let our deadline exception produce a stderr traceback.
+                raise TimedOutError(None, "Spot startup deadline expired.") from None
+            except Error:
+                raise
+            except Exception:
+                raise Error("Spot time sync update failed.") from None
+        time_client.get_time_sync_update = bounded_time_update
+        time_sync = self.robot.time_sync
+        sync_deadline = self.clock() + self.request_timeout()
+        while not time_sync.has_established_time_sync:
+            self.check_stop_pending()
+            self.request_timeout()
+            if time_sync.stopped:
+                raise StartupError("time_sync", self.failure_code(time_sync.thread_exception))
+            if self.clock() >= sync_deadline:
+                raise StartupError("time_sync", "rpc_timeout")
+            self.stop_requested.wait(max(0.0, min(0.1, sync_deadline - self.clock())))
+        # RobotCommandClient.update_from accesses robot.time_sync and can start
+        # its thread. Install the bounded time-sync call before creating it.
+        self.check_stop_pending()
+        self.request_timeout()
         self.command_client = self.robot.ensure_client(RobotCommandClient.default_service_name)
-        self.robot.time_sync.wait_for_sync(timeout_sec=RPC_TIMEOUT)
         # No Lease.take/acquire, E-stop registration/config, power, motion or fault clearing.
 
     def sample(self):
@@ -129,14 +231,15 @@ class SpotSDK:
         from bosdyn.api import estop_pb2, robot_state_pb2
         from bosdyn.client.frame_helpers import get_a_tform_b, ODOM_FRAME_NAME, BODY_FRAME_NAME
         self.check_stop_pending()
-        ident = self.id_client.get_id(timeout=RPC_TIMEOUT)  # fresh identity, not cached
+        ident = self.read_rpc("identity", self.id_client.get_id)  # fresh identity, not cached
         self.check_stop_pending()
-        state = self.state_client.get_robot_state(timeout=RPC_TIMEOUT)
+        state = self.read_rpc("state", self.state_client.get_robot_state)
         self.check_stop_pending()
-        config = self.estop_client.get_config(timeout=RPC_TIMEOUT)
+        config = self.read_rpc("estop_config", self.estop_client.get_config)
         self.check_stop_pending()
-        estop = self.estop_client.get_status(timeout=RPC_TIMEOUT)
+        estop = self.read_rpc("estop_status", self.estop_client.get_status)
         self.check_stop_pending()
+        self.stage("measurement_validation")
         if (not state.HasField("kinematic_state") or
                 not state.kinematic_state.HasField("acquisition_timestamp") or
                 not state.kinematic_state.HasField("velocity_of_body_in_odom")):
@@ -292,6 +395,10 @@ class SpotBridge:
         self.incoming_stop = threading.Event()
         self.acquire_refused = False
         self.was_motion_ready = False
+        self.startup_stage = "validation"
+        self.startup_progress = None
+        self.pending_stop_generations = set()
+        self.stop_lock = threading.Lock()
 
     def event(self, kind, **fields):
         return dict(protocol=PROTOCOL, generation=self.generation, kind=kind, **fields)
@@ -299,8 +406,40 @@ class SpotBridge:
     def result(self, request, result, message):
         return self.event("result", request=request, result=result, message=message)
 
+    def startup_event(self, stage, code, result="Failed"):
+        # Do not reflect input, SDK exception strings, or arbitrary callback data.
+        stage = stage if stage in STARTUP_STAGES else "runtime"
+        code = code if code in STARTUP_CODES else "sdk_failure"
+        return self.event("startup", stage=stage, code=code, result=result,
+                          message="Spot read-only startup is in progress." if result == "Running" else
+                                  "Spot read-only startup failed; inspect the startup stage and code.")
+
+    def report_startup(self, stage):
+        self.startup_stage = stage if stage in STARTUP_STAGES else "runtime"
+        if self.startup_progress is not None:
+            self.startup_progress(self.startup_event(self.startup_stage, "starting", "Running"))
+
+    def notice_stop(self, msg):
+        generation = msg.get("generation")
+        if not isinstance(generation, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", generation):
+            return
+        with self.stop_lock:
+            # The reader can run before connect binds its generation. Remember
+            # queued STOPs without admitting a stale generation to this session.
+            if len(self.pending_stop_generations) < 8:
+                self.pending_stop_generations.add(generation)
+            if generation == self.generation:
+                self.incoming_stop.set()
+
+    def bind_generation(self, generation):
+        with self.stop_lock:
+            self.generation = generation
+            if generation in self.pending_stop_generations:
+                self.incoming_stop.set()
+
     def handle(self, msg):
         request = ""
+        op = None
         try:
             if not isinstance(msg, dict) or type(msg.get("protocol")) is not int or msg["protocol"] != PROTOCOL:
                 raise BridgeError("Invalid bridge protocol.")
@@ -318,7 +457,7 @@ class SpotBridge:
                 if (isinstance(generation, str) and re.fullmatch(r"[a-fA-F0-9]{32}", generation)
                         and msg.get("robot") == "spot" and msg.get("application") == "exercise-trainer"):
                     # Even failed read-only startup has a matching, cleanable generation.
-                    self.generation = generation
+                    self.bind_generation(generation)
                     self.instance = msg.get("instance", "")
             allowed = {"connect": {"protocol", "op", "generation", "robot", "application", "instance", "host", "username", "password", "profile"},
                        "poll": {"protocol", "op", "generation"},
@@ -340,23 +479,36 @@ class SpotBridge:
             if op == "move":
                 return self.move(request, msg.get("preset"))
             if op == "stop":
-                self.incoming_stop.clear()
+                with self.stop_lock:
+                    self.incoming_stop.clear()
+                    self.pending_stop_generations.discard(self.generation)
                 return self.stop(request)
             if op in ("release", "disconnect"):
                 return self.release(request)
             raise BridgeError("Unsupported bridge operation.")
+        except StartupError as error:
+            return [self.startup_event(error.stage, error.code)]
         except BridgeError as error:
+            if op == "connect" and self.generation:
+                code = "invalid_measurement" if self.startup_stage == "measurement_validation" else "invalid_configuration"
+                return [self.startup_event(self.startup_stage, code)]
             return [self.result(request, "Rejected", str(error))]
         except PollInterrupted:
+            if op == "connect" and self.generation:
+                return [self.startup_event(self.startup_stage, "interrupted")]
             return []  # Reader already queued matching STOP; no extra read RPC starts.
         except Exception:
             # SDK exceptions can contain credentials or arbitrary response details.
             self.faulted = True
             self.active = None
+            if op == "connect" and self.generation:
+                return [self.startup_event(self.startup_stage, "sdk_failure")]
             return [self.event("error", request=request, result="Failed",
                                message="Spot SDK request failed; control and stop state remain unverified.")]
 
     def connect(self, msg):
+        self.report_startup("validation")
+        deadline = self.clock() + STARTUP_TIMEOUT
         if self.sdk is not None:
             raise BridgeError("Release the previous session before connecting.")
         generation, instance, host = (msg.get(k) for k in ("generation", "instance", "host"))
@@ -370,26 +522,53 @@ class SpotBridge:
             raise BridgeError("Use the configured Spot SDK host without a URL or command arguments.")
         if not all(isinstance(msg.get(k), str) and msg[k] and len(msg[k]) <= 2048 for k in ("username", "password")):
             raise BridgeError("Robot credentials must be supplied through the protected app connection flow.")
-        self.generation, self.instance = generation, instance
+        self.bind_generation(generation)
+        self.instance = instance
         try:
             self.profile = Profile.parse(msg.get("profile"))
         except (BridgeError, TypeError, AttributeError) as error:
             self.profile = None
             self.profile_reason = str(error) if isinstance(error, BridgeError) else "Physical test profile is invalid; read-only connection."
+        self.report_startup("runtime")
+        if self.incoming_stop.is_set():
+            raise PollInterrupted()
         sdk = self.sdk_factory()
         sdk.stop_requested = self.incoming_stop
+        sdk.clock = self.clock
+        sdk.startup_deadline = deadline
+        sdk.startup_progress = self.report_startup
         self.sdk = sdk  # A priority stop can close an interrupted read-only startup.
         try:
             sdk.connect(host, msg["username"], msg["password"])
+            if self.incoming_stop.is_set():
+                raise PollInterrupted()
+            if self.clock() >= deadline:
+                raise StartupError(self.startup_stage, "startup_timeout")
             sample = self.read_sample()
-            self.sdk = sdk
+            self.report_startup("measurement_validation")
+            if self.incoming_stop.is_set():
+                raise PollInterrupted()
+            if self.clock() >= deadline:
+                raise StartupError("measurement_validation", "startup_timeout")
+            # Invalid/stale first measurements cannot be presented as a successful
+            # connection. This does not relax any reviewed motion readiness gate.
+            if (not self.fresh(sample) or not sample["time_sync"] or
+                    not isinstance(sample["instance"], str) or not sample["instance"] or
+                    not isinstance(sample["version"], str) or not sample["version"]):
+                raise StartupError("measurement_validation", "invalid_measurement")
             self.sample = sample
-            return [self.state_event(sample)]
+            event = self.state_event(sample)
+            sdk.startup_deadline = None
+            sdk.startup_progress = None
+            return [event]
         except Exception:
             # Partial authentication/time-sync failures have never acquired control.
-            with contextlib.suppress(Exception):
+            try:
                 sdk.close()
-            self.sdk = None
+            except Exception:
+                pass  # Retain the SDK so release retries cleanup instead of inventing acknowledgement.
+            else:
+                self.sdk = None
             raise
         finally:
             msg.pop("password", None)
@@ -631,6 +810,14 @@ def run(input_stream=None, output_stream=None, bridge=None):
     normal, priority = queue.Queue(maxsize=64), queue.Queue(maxsize=8)
     parent_eof = threading.Event()
 
+    def write_event(event):
+        output_stream.write(json.dumps(event, allow_nan=False, separators=(",", ":")) + "\n")
+        output_stream.flush()
+
+    # A stage is emitted before its potentially blocking RPC. Progress never
+    # grants readiness and does not reset the application's overall watchdog.
+    bridge.startup_progress = write_event
+
     def read_requests():
         try:
             while True:
@@ -647,9 +834,7 @@ def run(input_stream=None, output_stream=None, bridge=None):
                     except (ValueError, TypeError):
                         msg = None
                 if isinstance(msg, dict) and msg.get("op") == "stop":
-                    # Only the current generation can interrupt an SDK read.
-                    if msg.get("generation") == bridge.generation:
-                        bridge.incoming_stop.set()
+                    bridge.notice_stop(msg)
                     priority.put(msg)
                 else:
                     normal.put(msg)
@@ -684,11 +869,11 @@ def run(input_stream=None, output_stream=None, bridge=None):
                     msg.pop("username", None)
                     msg.pop("password", None)
             for event in events:
-                output_stream.write(json.dumps(event, allow_nan=False, separators=(",", ":")) + "\n")
-            output_stream.flush()
+                write_event(event)
             if any(event.get("kind") == "released" for event in events):
                 break  # C# cleanup requires both the acknowledgement and process exit.
     finally:
+        bridge.startup_progress = None
         bridge.parent_closed()
 
 

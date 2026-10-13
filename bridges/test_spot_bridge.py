@@ -1,5 +1,6 @@
 """Offline control-boundary and actual-protobuf SDK doubles. Never contact a robot."""
 import copy
+import contextlib
 import io
 import json
 import math
@@ -7,6 +8,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -191,6 +193,67 @@ class BridgeChecks(unittest.TestCase):
         self.assertNotIn("synthetic-password", output.getvalue() + errors.getvalue())
         self.assertIn("close", self.sdk.calls)
         self.assertFalse(self.bridge.owned)
+
+    def test_startup_validation_has_generation_and_does_not_need_command_guid(self):
+        event = self.send("connect", robot="spot", application="exercise-trainer", instance="spot-lab",
+                          host="https://invalid.invalid", username="synthetic-user", password="synthetic-password")[0]
+        self.assertEqual((event["kind"], event["result"], event["stage"], event["code"]),
+                         ("startup", "Failed", "validation", "invalid_configuration"))
+        self.assertEqual(event["generation"], "a" * 32)
+        self.assertNotIn("request", event)
+        self.assertNotIn("connect", self.sdk.calls)
+
+    def test_delayed_startup_within_budget_succeeds_but_late_sample_never_does(self):
+        original_connect, original_sample = self.sdk.connect, self.sdk.sample
+        def delayed_connect(*args):
+            self.now += 16.0
+            original_connect(*args)
+        def delayed_sample():
+            self.now += 3.0
+            return original_sample()
+        self.sdk.connect, self.sdk.sample = delayed_connect, delayed_sample
+        self.assertEqual(self.connect()[0]["kind"], "state")
+        self.assertFalse(self.bridge.owned)
+        self.setUp()
+        original_connect, original_sample = self.sdk.connect, self.sdk.sample
+        self.sdk.connect, self.sdk.sample = delayed_connect, delayed_sample
+        # The same delay is now made longer than the complete startup budget.
+        def too_late_sample():
+            self.now += 5.0
+            return original_sample()
+        self.sdk.sample = too_late_sample
+        event = self.connect()[0]
+        self.assertEqual((event["kind"], event["stage"], event["code"]),
+                         ("startup", "measurement_validation", "startup_timeout"))
+        self.assertIn("close", self.sdk.calls)
+        self.assertIsNone(self.bridge.sdk)
+        self.assertEqual(self.send("stop", request="s")[0]["result"], "ReadOnlyClosed")
+        self.assertEqual(self.send("release", request="r")[0]["kind"], "released")
+
+    def test_invalid_first_measurement_fails_without_state_or_ownership(self):
+        for key, value in (("position", math.nan), ("velocity", math.inf), ("age_seconds", 5.0),
+                           ("stamp", math.nan), ("time_sync", False)):
+            with self.subTest(key=key):
+                self.setUp()
+                self.sdk.data[key] = value
+                event = self.connect()[0]
+                self.assertEqual((event["kind"], event["stage"], event["code"]),
+                                 ("startup", "measurement_validation", "invalid_measurement"))
+                self.assertFalse(self.bridge.owned)
+                self.assertIsNone(self.bridge.sdk)
+
+    def test_failed_startup_cleanup_must_acknowledge_sdk_close(self):
+        self.sdk.fail_auth = True
+        original_close = self.sdk.close
+        self.sdk.close = lambda: (_ for _ in ()).throw(RuntimeError("synthetic-password cleanup failed"))
+        with patch("sys.stdout", io.StringIO()):
+            self.assertEqual(self.connect()[0]["kind"], "startup")
+        self.assertIs(self.bridge.sdk, self.sdk)
+        self.send("stop", request="s")
+        self.assertEqual(self.send("release", request="r")[0]["kind"], "error")
+        self.assertIs(self.bridge.sdk, self.sdk)
+        self.sdk.close = original_close
+        self.assertEqual(self.send("release", request="r")[0]["kind"], "released")
 
     def test_independent_estop_and_firmware_gate_acquire(self):
         for key, value in (("instance", "changed-serial"), ("version", "4.1.1"),
@@ -416,6 +479,10 @@ class BridgeChecks(unittest.TestCase):
                 bridge.run(io.StringIO("\n".join(json.dumps(m) for m in lines) + "\n"), output, self.bridge)
                 events = [json.loads(l) for l in output.getvalue().splitlines()]
                 self.assertEqual(events[0]["generation"], "a" * 32)
+                failure_event = next(e for e in events if e["kind"] == "startup" and e["result"] == "Failed")
+                self.assertIn(failure_event["stage"], bridge.STARTUP_STAGES)
+                self.assertIn(failure_event["code"], bridge.STARTUP_CODES)
+                self.assertNotIn("synthetic-password", output.getvalue())
                 self.assertIn("ReadOnlyClosed", [e.get("result") for e in events])
                 self.assertEqual(events[-1]["kind"], "released")
                 self.assertIsNone(self.bridge.sdk)
@@ -433,6 +500,9 @@ class BridgeChecks(unittest.TestCase):
                 process.stdin.flush()
                 event = json.loads(process.stdout.readline())
                 self.assertEqual(event["generation"], "a" * 32)
+                while event["kind"] == "startup" and event["result"] == "Running":
+                    event = json.loads(process.stdout.readline())
+                    self.assertEqual(event["generation"], "a" * 32)
             self.assertEqual(event["kind"], "released")
             self.assertEqual(process.wait(timeout=3), 0)
             self.assertNotIn("synthetic-password", process.stderr.read())
@@ -474,6 +544,92 @@ class BridgeChecks(unittest.TestCase):
         self.assertEqual(events[0]["result"], "Accepted")
         self.assertEqual(events[-1]["result"], "Rejected")
 
+    def test_priority_stop_interrupts_startup_before_first_sample_then_cleans(self):
+        class QueueInput:
+            def __init__(self): self.lines = queue.Queue()
+            def readline(self, *_): return self.lines.get(timeout=3)
+        input_stream, output = QueueInput(), io.StringIO()
+        entered = threading.Event()
+        def pending_connect(*_):
+            self.sdk.calls.append("connect")
+            entered.set()
+            if not self.sdk.stop_requested.wait(timeout=2):
+                raise RuntimeError("STOP was not delivered")
+        self.sdk.connect = pending_connect
+        worker = threading.Thread(target=bridge.run, args=(input_stream, output, self.bridge), daemon=True)
+        worker.start()
+        connect = dict(protocol=1, op="connect", generation="a" * 32, robot="spot", application="exercise-trainer",
+                       instance="spot-lab", host="synthetic.invalid", username="synthetic-user", password="synthetic-password")
+        input_stream.lines.put(json.dumps(connect) + "\n")
+        self.assertTrue(entered.wait(timeout=2))
+        # Progress has already reached the parent while the first SDK call is pending.
+        progress = [json.loads(l) for l in output.getvalue().splitlines()]
+        self.assertTrue(any(e["kind"] == "startup" and e["result"] == "Running" for e in progress))
+        input_stream.lines.put(json.dumps(dict(protocol=1, op="stop", generation="a" * 32, request="s")) + "\n")
+        input_stream.lines.put(json.dumps(dict(protocol=1, op="release", generation="a" * 32, request="r")) + "\n")
+        worker.join(timeout=3)
+        input_stream.lines.put("")  # Unblock the daemon reader after the release acknowledgement.
+        self.assertFalse(worker.is_alive())
+        events = [json.loads(l) for l in output.getvalue().splitlines()]
+        failure = next(e for e in events if e["kind"] == "startup" and e["result"] == "Failed")
+        self.assertEqual(failure["code"], "interrupted")
+        self.assertTrue(any(e.get("result") == "ReadOnlyClosed" for e in events))
+        self.assertEqual(events[-1]["kind"], "released")
+        self.assertNotIn("sample", self.sdk.calls)
+        self.assertNotIn("acquire", self.sdk.calls)
+        self.assertNotIn("safe_stop", self.sdk.calls)
+        self.assertIn("close", self.sdk.calls)
+        self.assertIsNone(self.bridge.sdk)
+        self.assertNotIn("synthetic-password", output.getvalue())
+
+    def test_stop_queued_before_generation_binding_interrupts_only_matching_startup(self):
+        class QueueInput:
+            def __init__(self): self.lines = queue.Queue()
+            def readline(self, *_): return self.lines.get(timeout=3)
+        for stop_generation, interrupted in (("a" * 32, True), ("b" * 32, False)):
+            with self.subTest(matching=interrupted):
+                self.setUp()
+                entered, continue_connect, noticed = threading.Event(), threading.Event(), threading.Event()
+                original_handle, original_notice = self.bridge.handle, self.bridge.notice_stop
+                def paused_handle(msg):
+                    if msg.get("op") == "connect":
+                        entered.set()
+                        if not continue_connect.wait(timeout=2): raise RuntimeError("connect pause exceeded")
+                    return original_handle(msg)
+                def notice(msg):
+                    original_notice(msg)
+                    noticed.set()
+                self.bridge.handle, self.bridge.notice_stop = paused_handle, notice
+                input_stream, output = QueueInput(), io.StringIO()
+                worker = threading.Thread(target=bridge.run, args=(input_stream, output, self.bridge), daemon=True)
+                worker.start()
+                connect = dict(protocol=1, op="connect", generation="a" * 32, robot="spot", application="exercise-trainer",
+                               instance="spot-lab", host="synthetic.invalid", username="u", password="synthetic-password")
+                input_stream.lines.put(json.dumps(connect) + "\n")
+                self.assertTrue(entered.wait(timeout=2))
+                input_stream.lines.put(json.dumps(dict(protocol=1, op="stop", generation=stop_generation, request="s")) + "\n")
+                self.assertTrue(noticed.wait(timeout=2))
+                input_stream.lines.put(json.dumps(dict(protocol=1, op="release", generation="a" * 32, request="r")) + "\n")
+                continue_connect.set()
+                worker.join(timeout=3)
+                input_stream.lines.put("")
+                self.assertFalse(worker.is_alive())
+                events = [json.loads(l) for l in output.getvalue().splitlines()]
+                self.assertEqual(events[-1]["kind"], "released")
+                if interrupted:
+                    failure = next(e for e in events if e["kind"] == "startup" and e["result"] == "Failed")
+                    self.assertEqual(failure["code"], "interrupted")
+                    self.assertNotIn("connect", self.sdk.calls)
+                    self.assertNotIn("sample", self.sdk.calls)
+                    self.assertTrue(any(e.get("result") == "ReadOnlyClosed" for e in events))
+                else:
+                    self.assertTrue(any(e["kind"] == "state" for e in events))
+                    self.assertIn("sample", self.sdk.calls)
+                    self.assertFalse(any(e.get("code") == "interrupted" for e in events))
+                self.assertNotIn("acquire", self.sdk.calls)
+                self.assertNotIn("safe_stop", self.sdk.calls)
+                self.assertIsNone(self.bridge.sdk)
+
 
 try:
     from bosdyn.api import basic_command_pb2, robot_command_pb2, trajectory_pb2
@@ -486,6 +642,27 @@ except ImportError:
 
 @unittest.skipUnless(HAS_SDK, "Install pinned requirements for the real-protobuf SDK-double checks.")
 class ActualSDKDoubleChecks(unittest.TestCase):
+    def connection_double(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, MagicMock
+        from bosdyn.client.directory import DirectoryClient
+        from bosdyn.client.estop import EstopClient
+        from bosdyn.client.lease import LeaseClient
+        from bosdyn.client.robot_command import RobotCommandClient
+        from bosdyn.client.robot_id import RobotIdClient
+        from bosdyn.client.robot_state import RobotStateClient
+        from bosdyn.client.time_sync import TimeSyncClient
+        classes = (DirectoryClient, RobotIdClient, RobotStateClient, EstopClient,
+                   LeaseClient, RobotCommandClient, TimeSyncClient)
+        clients = {cls.default_service_name: Mock() for cls in classes}
+        services = [SimpleNamespace(name=cls.default_service_name, authority="synthetic.invalid") for cls in classes]
+        clients[DirectoryClient.default_service_name].list.return_value = services
+        robot = MagicMock()
+        robot.ensure_client.side_effect = lambda name: clients[name]
+        robot.time_sync = SimpleNamespace(has_established_time_sync=True, stopped=False)
+        sdk = Mock(create_robot=Mock(return_value=robot))
+        return robot, sdk, clients
+
     def test_actual_sample_maps_fresh_identity_state_and_independent_estop(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
@@ -567,23 +744,184 @@ class ActualSDKDoubleChecks(unittest.TestCase):
         adapter.state_client.get_robot_state.assert_not_called()
 
     def test_authentication_only_connect_and_cleanup_call_surface(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock, MagicMock
         import bosdyn.client
-        robot = MagicMock()
-        robot.time_sync = SimpleNamespace(wait_for_sync=Mock())
-        sdk = Mock()
-        sdk.create_robot.return_value = robot
+        robot, sdk, clients = self.connection_double()
         adapter = bridge.SpotSDK()
         with patch.object(bosdyn.client, "create_standard_sdk", return_value=sdk):
             adapter.connect("synthetic.invalid", "test-user", "test-password")
         self.assertEqual(robot.authenticate.call_count, 1)
-        self.assertEqual(robot.ensure_client.call_count, 5)
+        robot.authenticate.assert_called_once_with("test-user", "test-password", timeout=bridge.RPC_TIMEOUT)
+        self.assertEqual(robot.ensure_client.call_count, 7)
+        clients["directory"].list.assert_called_once_with(timeout=bridge.RPC_TIMEOUT)
+        robot.sync_with_services_list.assert_called_once()
+        robot.sync_with_directory.assert_not_called()
         robot.power_on.assert_not_called()
         robot.power_off.assert_not_called()
         adapter.close()
         robot.__exit__.assert_called_once_with(None, None, None)
         robot.shutdown.assert_called_once()
+
+    def test_directory_and_authentication_fail_with_fixed_stage_code(self):
+        import bosdyn.client
+        from bosdyn.client.exceptions import TimedOutError
+        for stage, code in (("authentication", "sdk_failure"), ("directory", "rpc_timeout")):
+            with self.subTest(stage=stage):
+                robot, sdk, clients = self.connection_double()
+                adapter = bridge.SpotSDK()
+                adapter.startup_deadline = time.monotonic() + bridge.STARTUP_TIMEOUT
+                if stage == "authentication":
+                    robot.authenticate.side_effect = RuntimeError("synthetic-password synthetic-token server message")
+                else:
+                    clients["directory"].list.side_effect = TimedOutError(None, "synthetic-password sensitive endpoint")
+                with patch.object(bosdyn.client, "create_standard_sdk", return_value=sdk):
+                    with self.assertRaises(bridge.StartupError) as raised:
+                        adapter.connect("synthetic.invalid", "synthetic-user", "synthetic-password")
+                self.assertEqual((raised.exception.stage, raised.exception.code), (stage, code))
+                self.assertNotIn("synthetic-password", str(raised.exception))
+                robot.sync_with_directory.assert_not_called()
+                clients["robot-state"].get_robot_state.assert_not_called()
+                adapter.close()
+
+    def test_directory_missing_service_refuses_without_implicit_sdk_retry(self):
+        import bosdyn.client
+        robot, sdk, clients = self.connection_double()
+        clients["directory"].list.return_value = []
+        adapter = bridge.SpotSDK()
+        adapter.startup_deadline = time.monotonic() + bridge.STARTUP_TIMEOUT
+        with patch.object(bosdyn.client, "create_standard_sdk", return_value=sdk):
+            with self.assertRaises(bridge.StartupError) as raised:
+                adapter.connect("synthetic.invalid", "synthetic-user", "synthetic-password")
+        self.assertEqual(raised.exception.stage, "directory")
+        self.assertEqual(robot.ensure_client.call_args_list[0].args, ("directory",))
+        self.assertEqual(robot.ensure_client.call_count, 1)
+        robot.sync_with_directory.assert_not_called()
+        adapter.close()
+
+    def test_overall_budget_shrinks_rpc_timeout_and_rejects_late_response(self):
+        from unittest.mock import Mock
+        now = [1.0]
+        adapter = bridge.SpotSDK(clock=lambda: now[0])
+        adapter.startup_deadline = 2.0
+        call = Mock()
+        def late_response(**kwargs):
+            now[0] = 2.01
+            return object()
+        call.side_effect = late_response
+        with self.assertRaises(bridge.StartupError) as raised:
+            adapter.read_rpc("state", call)
+        call.assert_called_once_with(timeout=1.0)
+        self.assertEqual((raised.exception.stage, raised.exception.code), ("state", "startup_timeout"))
+
+    def test_first_sample_rpc_timeout_stops_before_further_reads(self):
+        from unittest.mock import Mock
+        from bosdyn.client.exceptions import TimedOutError
+        adapter = bridge.SpotSDK()
+        adapter.startup_deadline = time.monotonic() + bridge.STARTUP_TIMEOUT
+        adapter.id_client = Mock()
+        adapter.state_client = Mock()
+        adapter.estop_client = Mock()
+        adapter.state_client.get_robot_state.side_effect = TimedOutError(None, "synthetic-password response details")
+        with self.assertRaises(bridge.StartupError) as raised:
+            adapter.sample()
+        self.assertEqual((raised.exception.stage, raised.exception.code), ("state", "rpc_timeout"))
+        adapter.estop_client.get_config.assert_not_called()
+        adapter.estop_client.get_status.assert_not_called()
+        self.assertNotIn("synthetic-password", str(raised.exception))
+
+    def test_time_sync_background_update_has_explicit_bounded_rpc(self):
+        import bosdyn.client
+        robot, sdk, clients = self.connection_double()
+        original_update = clients["time-sync"].get_time_sync_update
+        def ensure_client(name):
+            if name == "robot-command":
+                # Real RobotCommandClient.update_from touches robot.time_sync.
+                # It must not start an unbounded update before our wrapper exists.
+                clients["time-sync"].get_time_sync_update(previous_round_trip=None, clock_identifier=None)
+                self.assertIn("timeout", original_update.call_args.kwargs)
+            return clients[name]
+        robot.ensure_client.side_effect = ensure_client
+        adapter = bridge.SpotSDK()
+        adapter.startup_deadline = time.monotonic() + bridge.STARTUP_TIMEOUT
+        with patch.object(bosdyn.client, "create_standard_sdk", return_value=sdk):
+            adapter.connect("synthetic.invalid", "synthetic-user", "synthetic-password")
+        clients["time-sync"].get_time_sync_update(previous_round_trip=None, clock_identifier=None)
+        self.assertGreater(original_update.call_args.kwargs["timeout"], 0)
+        self.assertLessEqual(original_update.call_args.kwargs["timeout"], bridge.RPC_TIMEOUT)
+        adapter.startup_deadline = None
+        clients["time-sync"].get_time_sync_update(previous_round_trip=None, clock_identifier=None)
+        self.assertEqual(original_update.call_args.kwargs["timeout"], bridge.RPC_TIMEOUT)
+        adapter.close()
+
+    def test_time_sync_wait_and_background_timeout_use_fixed_timeout_code(self):
+        import bosdyn.client
+        from bosdyn.client.exceptions import TimedOutError
+        robot, sdk, clients = self.connection_double()
+        adapter = bridge.SpotSDK()
+        adapter.startup_deadline = time.monotonic() + bridge.STARTUP_TIMEOUT
+        robot.time_sync.has_established_time_sync = False
+        robot.time_sync.stopped = True
+        robot.time_sync.thread_exception = TimedOutError(None, "synthetic-password sensitive background message")
+        with patch.object(bosdyn.client, "create_standard_sdk", return_value=sdk):
+            with self.assertRaises(bridge.StartupError) as raised:
+                adapter.connect("synthetic.invalid", "synthetic-user", "synthetic-password")
+        self.assertEqual((raised.exception.stage, raised.exception.code), ("time_sync", "rpc_timeout"))
+        self.assertNotIn("synthetic-password", str(raised.exception))
+        self.assertNotIn("robot-command", [call.args[0] for call in robot.ensure_client.call_args_list])
+        adapter.close()
+
+    def test_real_time_sync_thread_handles_deadline_and_unexpected_error_without_stderr(self):
+        import bosdyn.client
+        from bosdyn.client.time_sync import TimeSyncThread
+        from unittest.mock import Mock
+        for failure, code in (("deadline", "rpc_timeout"), ("unexpected", "sdk_failure")):
+            with self.subTest(failure=failure):
+                robot, sdk, clients = self.connection_double()
+                sync_thread = TimeSyncThread(clients["time-sync"])
+                class LazySync:
+                    started = False
+                    @property
+                    def has_established_time_sync(self):
+                        if not self.started:
+                            self.started = True
+                            sync_thread.start()
+                        return sync_thread.has_established_time_sync
+                    @property
+                    def stopped(self): return sync_thread.stopped
+                    @property
+                    def thread_exception(self): return sync_thread.thread_exception
+                robot.time_sync = LazySync()
+                main_thread = threading.current_thread()
+                adapter = bridge.SpotSDK(clock=lambda: 100.0 if failure == "deadline" and
+                                         threading.current_thread() is not main_thread else 1.0)
+                adapter.startup_deadline = 21.0
+                original_update = clients["time-sync"].get_time_sync_update
+                original_update.side_effect = RuntimeError("synthetic-password synthetic-token raw SDK error")
+                errors, escaped = io.StringIO(), Mock()
+                try:
+                    with patch.object(bosdyn.client, "create_standard_sdk", return_value=sdk), \
+                            patch.object(threading, "excepthook", escaped), contextlib.redirect_stderr(errors):
+                        with self.assertRaises(bridge.StartupError) as raised:
+                            adapter.connect("synthetic.invalid", "synthetic-user", "synthetic-password")
+                    self.assertEqual((raised.exception.stage, raised.exception.code), ("time_sync", code))
+                    escaped.assert_not_called()
+                    self.assertEqual(errors.getvalue(), "")
+                    self.assertNotIn("synthetic-password", str(sync_thread.thread_exception))
+                    if failure == "deadline": original_update.assert_not_called()
+                finally:
+                    sync_thread.stop()
+                    adapter.close()
+        # No usable estimate arrives, even though the background thread is alive.
+        robot, sdk, clients = self.connection_double()
+        robot.time_sync.has_established_time_sync = False
+        adapter = bridge.SpotSDK()
+        adapter.startup_deadline = time.monotonic() + bridge.STARTUP_TIMEOUT
+        started = time.monotonic()
+        with patch.object(bosdyn.client, "create_standard_sdk", return_value=sdk), patch.object(bridge, "RPC_TIMEOUT", 0.05):
+            with self.assertRaises(bridge.StartupError) as raised:
+                adapter.connect("synthetic.invalid", "synthetic-user", "synthetic-password")
+        self.assertEqual((raised.exception.stage, raised.exception.code), ("time_sync", "rpc_timeout"))
+        self.assertLess(time.monotonic() - started, 1.0)
+        adapter.close()
 
     def test_actual_body_trajectory_preserves_measured_translation_and_bounds_rate(self):
         from unittest.mock import Mock

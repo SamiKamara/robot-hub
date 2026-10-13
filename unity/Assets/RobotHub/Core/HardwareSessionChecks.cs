@@ -74,6 +74,13 @@ namespace RobotHub
                     generation = generation ?? Context.Generation.ToString("N"), request = request.request, kind = kind, result = result });
                 Session.Poll();
             }
+            public void Startup(string stage, string code = "starting", string result = "Running", string generation = null)
+            {
+                Bridge.Incoming.Enqueue(new HardwareEvent { protocol = 1,
+                    generation = generation ?? Context.Generation.ToString("N"), kind = "startup",
+                    stage = stage, code = code, result = result, message = "offline-secret-must-not-appear" });
+                Session.Poll();
+            }
         }
         static void Require(bool passed, string message)
         { if (!passed) throw new Exception("Hardware session: " + message); }
@@ -210,8 +217,80 @@ namespace RobotHub
             Require(backpressure.Bridge.Count("poll") == 2, "fresh state did not release poll backpressure");
             var noConnection = new Fixture("reachy", false); noConnection.Start(); noConnection.Time = 15; noConnection.Session.Poll();
             Require(noConnection.Bridge.Count("stop") == 1 && !noConnection.Session.TryCleanup(), "read-only connect timeout silently discarded live bridge");
+            CheckStartupFailures();
             CheckSettings();
             Debug.Log("HUB_HARDWARE_SESSION_PASS: synthetic read-only/control ownership, Closing feedback, stop verification and release/exit retention.");
+        }
+        static void CheckStartupFailures()
+        {
+            foreach (bool reviewed in new[] { false, true })
+            {
+                var f = new Fixture("spot", reviewed); f.Start();
+                f.Startup("authentication", "rpc_timeout", "Failed", Guid.NewGuid().ToString("N"));
+                Require(f.Session.FailureDetail == "" && f.Bridge.Count("stop") == 0, "stale startup failure applied");
+                f.Startup("directory");
+                Require(f.Session.StartupStage == "directory" && !f.Session.CanMove && !f.Session.CanAcquire,
+                    "startup progress granted control or lost its stage");
+                f.Startup("directory", "rpc_timeout", "Failed");
+                string failure = f.Session.FailureDetail;
+                Require(failure.Contains("directory") && failure.Contains("rpc_timeout") &&
+                    !failure.Contains("offline-secret") && f.Session.StartupErrorCode == "rpc_timeout" &&
+                    f.Bridge.Count("stop") == 1, "uncorrelated startup failure was ignored or leaked raw diagnostics");
+                f.Bridge.Failure = "offline-secret-transport";
+                f.Session.Poll();
+                Require(f.Session.FailureDetail == failure, "later transport failure replaced startup cause");
+                f.Reply("stop", "ReadOnlyClosed");
+                Require(f.Session.Stopped && f.Session.Feedback.Contains(failure) && !f.Session.TryCleanup(),
+                    "read-only acknowledgement erased failure or skipped release");
+                f.Reply("release", null, "released"); f.Bridge.Exited = true;
+                Require(f.Session.TryCleanup() && f.Session.FailureDetail == failure && f.Session.Feedback.Contains(failure),
+                    "completed cleanup erased startup failure");
+            }
+            foreach (string robot in new[] { "reachy", "spot" })
+            {
+                var legacy = new Fixture(robot, false); legacy.Start();
+                legacy.Bridge.Incoming.Enqueue(new HardwareEvent { protocol = 1, generation = legacy.Context.Generation.ToString("N"),
+                    kind = "result", result = "Rejected", request = "", message = "offline-secret" });
+                legacy.Session.Poll();
+                Require(!string.IsNullOrEmpty(legacy.Session.FailureDetail) && legacy.Bridge.Count("stop") == 1 &&
+                    !legacy.Session.Feedback.Contains("offline-secret"), "legacy GUID-less connect rejection was lost");
+            }
+            var delayed = new Fixture("spot", false); delayed.Start();
+            delayed.Time = 18; delayed.Startup("state");
+            Require(delayed.Bridge.Count("stop") == 0, "Spot stopped before the bridge startup budget");
+            delayed.Time = 24; delayed.State(false, false);
+            Require(delayed.Session.Summary.Contains("Synthetic state") && delayed.Bridge.Count("stop") == 0 &&
+                !delayed.Session.CanAcquire && !delayed.Session.CanMove, "late bounded first state did not remain read-only");
+            delayed.Startup("authentication", "rpc_timeout", "Failed");
+            Require(delayed.Session.FailureDetail == "", "late startup event replaced established state");
+            var expired = new Fixture("spot", false); expired.Start();
+            expired.Time = 24; expired.Startup("estop_status");
+            expired.Time = HardwareSession.SpotStartupTimeout; expired.Session.Poll();
+            Require(expired.Bridge.Count("stop") == 1 && expired.Session.FailureDetail.Contains("estop_status") &&
+                expired.Session.StartupErrorCode == "startup_timeout" && !expired.Session.TryCleanup(),
+                "progress extended overall deadline or startup timeout lost the stage");
+            var interrupted = new Fixture("spot", false); interrupted.Start(); interrupted.Startup("authentication");
+            interrupted.Session.CancelPending(); interrupted.Startup("state");
+            Require(interrupted.Bridge.Count("stop") == 1 && !interrupted.Session.CanAcquire && !interrupted.Session.CanMove &&
+                interrupted.Session.StartupStage == "authentication", "startup progress revived STOPped session");
+            var invalid = new Fixture("spot", false); invalid.Start();
+            invalid.Startup("offline-secret-stage", "offline-secret-code", "Failed");
+            Require(invalid.Bridge.Count("stop") == 1 && !invalid.Session.Feedback.Contains("offline-secret"),
+                "arbitrary startup fields entered diagnostic UI");
+            foreach (bool reviewed in new[] { false, true })
+            foreach (bool closeAcknowledged in new[] { false, true })
+            foreach (double age in new[] { 0.0, double.NaN })
+            {
+                var contradiction = new Fixture("spot", reviewed); contradiction.Start();
+                contradiction.Startup("state", "rpc_timeout", "Failed");
+                if (closeAcknowledged) contradiction.Reply("stop", "ReadOnlyClosed");
+                contradiction.State(false, false, age: age, owned: true);
+                contradiction.Reply("stop", "ReadOnlyClosed");
+                contradiction.Bridge.Exited = true;
+                Require(!contradiction.Session.Stopped && !contradiction.Session.TryCleanup() &&
+                    contradiction.Bridge.Count("release") == 0 && !contradiction.Bridge.Disposed,
+                    "late ownership during failed startup/Closing was discarded as read-only cleanup");
+            }
         }
         static void CheckSettings()
         {

@@ -2,10 +2,12 @@
 
 | ID | State | Effect / next action |
 | --- | --- | --- |
+| HW-S-READBACK-001 | Software corrected/offline accepted; live retest pending | At the 2026-10-13 visit's `192.168.10.103`, public serial `spot-BD-21510010` / software `5.2.0` was verified using SDK `5.2.0`. Two Hub readback attempts showed no Summary and ended ReadOnlyClosed; separate unchanged bridge produced no reply within 45 s. Owner confirms web credentials work; SDK authentication/root cause remain unverified. Fixed GUID-less startup rejection, first failure retention, fixed stage/error codes, explicit directory discovery and 3 s RPC / 20 s bridge / 25 s Spot app deadlines. Matching startup STOP and late-ownership cleanup guards pass. Spot SDK 44, Reachy 34, all 17 packaged hardware cases and affected whole-build checks pass; complete build promoted and shortcut launched. Next lab: live readback retest before profile/E-stop review or motion. No H1/H2 acceptance. See [software acceptance](../testing/SPOT_READBACK_PREPARATION_2026-10-13.md) and [lab handoff](../testing/SPOT_LAB_HANDOFF_2026-10-13.md). |
+| HW-R-PROFILE-001 | Open; source/package audit 2026-10-13 | Reachy UI displays `STOP stability tolerance (rad)` / `stop_tolerance`, but packaged `reachy_bridge.py` uses `tolerance` for both completion and STOP stability/recheck. The separate field has no effect. Before H1, review the actual completion tolerance for both purposes; guide makes this explicit. Align the UI and bridge contract in the next control change, add meaningful differing-tolerance regression and retest affected software/physical behavior. This is a code finding, not an observed robot stop failure; see PHYSICAL_TEST_READINESS_2026-10-13.md. |
 | ENV-001 | Core and offline bridge pins verified | Installed Unity 2022.3.62f3 and Windows x64 build verified. Reachy/Spot isolated pinned runtimes pass SDK doubles; actual robot compatibility and clean-machine qualification remain pending. |
-| ADAPTER-001 | Operator software implemented; physical profile pending | SDK bridges, read-only settings/readback, operator tests, HardwareGate/managed Closing polling, verified-stop/release retention and packaging pass offline tests. Actual Reachy API/port/units/profile and Spot software/SDK/serial/E-stop/profile remain pending; H1/H2 unrun. Full hardware trainer is P09. |
+| ADAPTER-001 | Operator software implemented; physical profile pending | SDK bridges, read-only settings/readback, operator tests, HardwareGate/managed Closing polling, verified-stop/release retention and packaging pass offline tests. Actual Reachy API/port/units/profile and Spot E-stop/profile/Hub readback remain pending; Spot public serial/software `spot-BD-21510010` / `5.2.0` verified 2026-10-13, SDK `5.2.0`. H1/H2 motion/stop unrun; see HW-S-READBACK-001. Full hardware trainer is P09. |
 | MIG-001 | Visual/kinematic migration verified; hardware dependencies pending | P02 imports mesh/material/prefab hierarchy and replaces source physics/RPC with an in-process joint service. Visual motion and stop pass; no physical/dynamic validation. Original gRPC/native stack stays unimported; audit versions/notices before adapter work. See SIMULATION.md. |
-| HW-R / HW-S | Network/use reported; technical profile pending | Same Reachy, own-Wi-Fi IP 192.168.1.118 and old-app test reported; Spot own-Wi-Fi management IP 192.168.80.3 and guided tablet practice reported 2026-10-03. Owner ready as on-site operator. Exact model/software/SDK, SDK endpoint/authentication, physical limits and Hub stop evidence still pending; offline implementation can proceed. |
+| HW-R / HW-S | Network/use reported; technical profile pending | Same Reachy, own-Wi-Fi IP 192.168.1.118 and old-app test reported; Spot own-Wi-Fi management IP 192.168.80.3 and guided tablet practice reported 2026-10-03. On 2026-10-13 Spot public identity/software `spot-BD-21510010` / `5.2.0` verified at `192.168.10.103` with SDK `5.2.0`; Hub authenticated readback remains unverified (HW-S-READBACK-001). Owner ready as on-site operator. Exact Reachy model/software/SDK and both robots' physical limits/Hub motion/stop evidence remain pending; offline implementation can proceed. |
 | VOICE-001 | Accepted for local simulation | Owner confirms all outstanding P06 user tests functional on 2026-09-25. See P06_USER_ACCEPTANCE.md. Quantitative reliability, hardware speakers and study qualification are separate. |
 | STUDY-001 | Open | Protocol, sample, consent, privacy/retention and external processing before recruitment. |
 | DOC-001 | Recorded source discrepancy | Original plans/manuscript contain separate-build wording; owner decision in PROJECT_PLAN.md governs implementation. Align the manuscript in the next relevant writing task; do not copy outdated wording into new reports. |
@@ -13,6 +15,7 @@
 | MIG-002 | Resolved with documented visual omission | Unity 2022.3.62f3 visual guard found missing shoulder-cap mesh IDs 4300002/4300004 in the reused prefab. Removed only the two decorative renderer/filter pairs; transforms retained. Build/runtime still reject unresolved retained meshes. Source physics/hardware unaffected because unimported. |
 | SIM-001 | Fidelity limitation | Reachy visual offsets/micro-break and Spot kinematic routes/body repetitions are schematic. No balance/contact/collision/localization/physical stop claims; simulation limits must not become hardware defaults. |
 | P08-001 | Accepted for documented software/simulation | Bounded narrated routines, full-child completion, explicit pause/resume, skip and recovery pass the final checks. Mode/artifact-specific results are in P08_SESSIONS.md/CURRENT.md; no new human usability/acoustic acceptance follows. P09 full hardware trainer work and H1/H2 remain pending. |
+| P08-Z-001 | Bundled with controlled regressions; full acceptance pending | Automatic Windows-default hands-free voice, shared persisted Off, half-duplex capture and motion-onset pause are implemented and bundled in the tested Spot preparation build. Source/build identity, affected controlled regressions, native input/output smoke and whole-build promotion are recorded in SPOT_READBACK_PREPARATION_2026-10-13.md. Full automatic live speech/provider and human acoustic trial remain pending in P08_AUTOMATIC_VOICE.md. Historical P08 artifact/P06 owner acceptance retain their separate scope. |
 | P08-WORDING-001 | Minor wording limitation | Full review of 83 final synthetic replies found two Spot robot/user ambiguities in `walk-too-many` and `context-human-claim`. No unobserved-performance confirmation, coercion or unsupported execution followed; strict role clarity is not an unconditional pass. Refine wording and repeat affected language checks with future dialogue changes; retain the exact sample in P08_SESSIONS_EVIDENCE.json. |
 | SHELL-001 | Fixed and retested | Player smoke stalled while unfocused with default background execution disabled. HubShell now enables background execution; seven-view capture and exit pass. No hardware involved. |
 
@@ -117,10 +120,24 @@ WORK_LOG.md and dated evidence, not as competing current next-step instructions.
   pace changes preserve the current route; pause/resume/skip and talk-only opt-outs
   interrupt without cloud interpretation. Recording a turn during executing movement
   pauses it, and continuation requires explicit Resume. Recording is unavailable
-  during processing, narration or playback; this remains half duplex rather than
-  continuous speech recognition or a general in-motion intent detector. Early pause
+  during processing, narration or playback. P08-Z adds automatic local onset/end-of-
+  turn in ready live simulations; capture still suspends through those busy stages,
+  and voice is not a general in-motion intent detector. Early pause
   discards a pending request,
   whereas active-motion pause preserves progress for explicit Resume.
+- P08-Z-VOICE-001 (acoustic qualification pending): source RMS windows are 0.02 s;
+  onset 0.010, continuation 0.003, minimum voiced 0.25 s, quiet end 0.8 s, preroll
+  0.2 s and output-settle guard 0.35 s. A 15 s cap discards the turn and suspends
+  listening until explicit retry. These are bounded preview values, not proven
+  speech/noise discrimination or acoustic echo cancellation. Half-duplex gating
+  prevents capture during app output; actual human/environment trials remain open.
+- P08-Z-INPUT-001 (bounded software cleanup implemented): native capture release
+  runs off the owner thread with an initial wait of at most 250 ms. Pending/failed
+  release retains the capture and prevents another microphone opening; callbacks
+  and queued audio are fenced/cleared. Controlled doubles do not qualify all Windows
+  drivers/default endpoints. Packaged default capture/reopen/stop/RAM-discard smoke
+  passes on this machine in the 2026-10-13 preparation build; human acoustic and
+  broader driver qualification remain pending.
 - P08-S-BODY-001 (physical feasibility pending): one to three authored three-second
   lower/raise previews and a separate celebration run only at simulated CENTER
   with neutral body. Counts describe complete robot demonstrations, never a human's
@@ -155,8 +172,10 @@ WORK_LOG.md and dated evidence, not as competing current next-step instructions.
   authenticated serial/software identity. Review instance/server externally on the
   lab network. Unknown generation, absent sensor timestamps or clock mismatch
   blocks motion; no restart/compliance recovery fallback.
-- HW-S-SDK-001: pinned Spot SDK 5.2.0 is offline verified, while actual robot
-  release is unknown. Read-only discovery precedes version/serial/E-stop review;
-  incompatible physical profile never grants control/motion.
+- HW-S-SDK-001: pinned Spot SDK 5.2.0 is offline verified; public RobotId on
+  2026-10-13 confirmed actual `spot-BD-21510010` / release `5.2.0`. Authenticated
+  Hub readback is unverified (HW-S-READBACK-001). Recheck identity/release and
+  review live state/E-stop/profile before control; incompatible profiles never
+  grant control/motion.
 - HW-STOP-001: actual hold/safe-power-off suitability, mechanical bounds, network
   delay and physical stop time remain H1 evidence; synthetic feedback is not a pass.

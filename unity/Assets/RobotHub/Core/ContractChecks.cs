@@ -39,6 +39,9 @@ namespace RobotHub
             TrainerConversationChecks.Run();
             OpenAiProviderChecks.Run();
             SpeechChecks.Run();
+            AutomaticVoicePolicyChecks.Run();
+            WindowsAudioInputChecks.Run();
+            AutomaticVoiceSessionChecks.Run();
             ReachyCatalogChecks.Run();
             SpotRouteChecks.Run();
             ReachyRoutineChecks.Run();

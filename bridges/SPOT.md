@@ -1,7 +1,12 @@
 # Spot H1 bridge and operator procedure
 
-Prepared 2026-10-03. This is offline software preparation. No robot was contacted,
-and neither H1-S nor H2-S has passed. The single Robot Hub build contains this
+Originally prepared offline 2026-10-03. Public SDK discovery on 2026-10-13
+verified Spot `spot-BD-21510010` / software `5.2.0`; authenticated Hub readback
+was attempted but not verified. No lease/power/motion; neither H1-S nor H2-S
+has passed. Owner has left the lab. Use the
+[repository lab handoff](../docs/testing/SPOT_LAB_HANDOFF_2026-10-13.md) (available
+in the checkout) for pending startup
+repairs and next-visit preparation. The single Robot Hub build contains this
 session-owned Python bridge. It implements readback, explicit non-force body-lease
 acquisition, operator stand, one reviewed body-pitch change and a reviewed safe
 power-off stop. Routes, walking, push-ups and trainer hardware actions belong to
@@ -12,7 +17,9 @@ P09/H2 and remain unavailable.
 The tested runtime is **Windows x64 CPython 3.12.14**, with the complete pinned
 dependency set in `requirements-spot.txt`: `bosdyn-api`, `bosdyn-client` and
 `bosdyn-core` **5.2.0**, plus their exact resolved dependencies. SDK imports and
-`pip check` passed locally. The installed lab robot release is still unknown.
+`pip check` passed locally. The robot reported release `5.2.0` in the visit's
+public RobotId readback; live authenticated Hub state/command compatibility
+remains unverified and release must be rechecked on return.
 Motion requires an exact `5.2.0` robot release and a reviewed matching serial;
 other releases allow read-only inspection when their readback APIs work. If the
 robot uses another release, repin and test the matching SDK as a software change
@@ -102,6 +109,27 @@ reserved for a conclusive lease refusal or priority admission refusal before the
 Acquire RPC; ambiguous delivery and acquired-lease/keepalive failures retain
 possible ownership. Known tablet ownership is never forcibly replaced.
 
+### Startup diagnostics (HW-S-READBACK-001)
+
+Before the first state, `kind: startup` events report a fixed `stage`, `code` and
+`Running` or `Failed` result for the current generation. Progress grants no
+readiness or ownership; only a valid first `state` is readback evidence. Stages
+cover configuration/runtime, authentication, explicit directory discovery,
+time sync, identity, state, E-stop configuration/status and measurement validation.
+The app never displays raw SDK exception messages. It preserves the first failure
+through read-only close/release/exit and shows the previous failure in Hardware
+settings after cleanup, so record the displayed stage/code when diagnosis fails.
+
+SDK RPCs have an explicit maximum of three seconds and startup calls additionally
+use the remaining overall twenty-second bridge budget. Directory discovery is
+explicit before service-client setup; it must not fall back to the SDK's default
+thirty-second lookup. The app's Spot first-state watchdog is twenty-five seconds,
+including a five-second process-start/import/output allowance. Progress does not
+restart either deadline. These are connection bounds, never motion limits or
+measured physical STOP latency. A failure retains the session until the normal
+read-only STOP/release/process-exit cleanup finishes; it does not claim live
+authentication succeeded. Reachy's startup watchdog remains fifteen seconds.
+
 Priority stdin processing lets matching Stop bypass pending reads/moves. Read
 RPCs check for pending Stop between calls; one already running SDK call can still
 last up to its 3-second RPC timeout. This software boundary is **not a measured
@@ -113,8 +141,9 @@ and independent emergency arrangement remain necessary.
 
 1. Use the owner's permitted operator role under actual lab rules. Record the
    Robot Hub artifact hash, runtime/SDK version, robot model/serial/software,
-   operator, date and cleared test area. The observed management IP
-   `192.168.80.3` is an editable starting value; verify the current SDK endpoint.
+   operator, date and cleared test area. The 2026-10-13 reachable LAN address
+   `192.168.10.103` and earlier own-Wi-Fi management address `192.168.80.3` are
+   dated starting observations; verify the current SDK endpoint.
 2. Keep the established independent emergency control accessible. Review its
    behavior and heartbeat when the SDK will own the body lease; tablet practice
    alone does not verify that arrangement. Do not register or replace an E-stop
@@ -123,7 +152,8 @@ and independent emergency arrangement remain necessary.
    advanced profile unreviewed. Enter/save hardware credentials locally and
    choose the tested runtime, endpoint and logical instance. Click Connect.
    Confirm actual serial/release, measured body pitch, sample age, time sync,
-   motor state and E-stop IDs in readback. Connection must not acquire control,
+   motor state and E-stop IDs in readback, with ready time sync and valid fresh
+   telemetry. Connection must not acquire control,
    power on, stand or move. Record sanitized readback without credentials.
 4. Disconnect this read-only session. With the operator and lab instructions,
    fill the actual serial, exact compatible release and every physical profile
@@ -135,18 +165,22 @@ and independent emergency arrangement remain necessary.
    ownership using the lab's handover procedure, while keeping independent
    emergency control running. Click Acquire control explicitly. If the lease is
    claimed, stop and clean up; do not force takeover. Observe fresh ownership
-   readback. Enable motors through the established external method if needed;
+   readback. Check the cleared area and approved starting pose before motor
+   power-on. Enable motors through the established external method if needed;
    wait for fresh ready state. Acquisition itself must not power or move.
 6. Announce the trial and clear the area. Click Operator test: stand. Observe
    posture and fresh SDK/state completion. Then click the one reviewed preset;
    observe the physical small pitch change and measured target. Record both RPC
    acceptance and physical/telemetry completion separately. Do not run trainer
    sessions, routes or push-ups in this H1 test.
-7. In a separate controlled repeat after appropriate preparation, invoke STOP
-   during the small movement. Confirm the established safing behavior physically,
+7. Prepare a separate controlled repeat: use the reviewed stand-to-neutral
+   action and require fresh completion/neutral pitch before reissuing the small
+   pitch preset. Otherwise the preset can begin at its target with no movement.
+   Invoke STOP during the actual repeated movement. Confirm the established safing behavior physically,
    SDK powered-off feedback, fresh motor-off/body-state samples and no restarted
    commands. Measure accepted-stop-to-SDK and observed physical cessation with
-   the actual clocks/method; do not substitute software test timings.
+   the actual clocks/method; do not substitute software test timings. STOP ends
+   the session; later trials need verified cleanup and fresh connection/handover.
 8. Confirm verified stop, then Disconnect / Complete cleanup. Observe verified
    lease return and bridge exit before another session. Any unknown stop, lost
    network, E-stop/lease change or failed return keeps the stop view and prohibits

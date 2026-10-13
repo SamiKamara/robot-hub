@@ -10,10 +10,17 @@ namespace RobotHub.Simulation
         public ProposalInbox Inbox { get; private set; }
         public FixtureDialogue Dialogue { get; private set; }
         public SessionVoice Voice { get; private set; }
-        public void EnableVoice(IAudioProvider audio)
+        public void EnableVoice(IAudioProvider audio,bool automatic=false,ISpeechOutput outputDevice=null,IAudioInput inputDevice=null)
         {
             if(disposed || Voice!=null || Dialogue.Busy || !Adapter.Accepting) { audio.Dispose(); return; }
-            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform);
+            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform,outputDevice,inputDevice);
+            Voice.SetAutomaticListening(automatic);
+        }
+        public void DisableVoice()
+        {
+            if(Voice==null) return;
+            if(!Voice.Closed) { Dialogue.Control("skip"); Dialogue.AttachSpeech(null); }
+            Voice.Dispose(); Voice=null;
         }
         public void CancelPending() { Gateway?.Stop(); Adapter?.Stop(); }
         public bool TryStop() => Adapter == null || Adapter.Stop();

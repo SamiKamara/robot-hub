@@ -7,6 +7,13 @@ identity/state blanks. Motion requires every actual reviewed profile/procedure
 field below. See [Reachy procedure](H1_REACHY_OPERATOR.md) and Spot operator notes.
 The tested build does not provide a qualified physical trainer.
 
+2026-10-13 update: public Spot identity/software is now known; authenticated
+Hub readback and all motion/stop criteria remain unverified. Owner has returned
+home. See [Spot lab results and next-visit preparation](SPOT_LAB_HANDOFF_2026-10-13.md)
+and [completed HW-S-READBACK-001 software preparation](SPOT_READBACK_PREPARATION_2026-10-13.md).
+The latest build is prepared; successful live authenticated readback must still
+be verified before profile/emergency review and any physical motion trial.
+
 Updated 2026-10-03 with the [owner-reported visit](LAB_VISIT_REPORTED_2026-10-03.md).
 Old Reachy application testing and guided Spot tablet control have occurred.
 The owner reports readiness and may be the on-site test operator under the lab's
@@ -44,8 +51,8 @@ and uncertainty, in EVIDENCE_TEMPLATE.md. Do not reuse simulation bounds.
 | Required item | Value / evidence |
 | --- | --- |
 | Operator and date | Owner practiced tablet control with experienced-user guidance; H1 date pending |
-| Serial / software / compatible SDK version | pending |
-| Dependency/license audit and authenticated endpoint | Own-Wi-Fi management address 192.168.80.3 reported; SDK authentication/version/license pending |
+| Serial / software / compatible SDK version | Public RobotId verified `spot-BD-21510010` / `5.2.0` on 2026-10-13 using pinned SDK `5.2.0`; live Hub compatibility/readback pending |
+| Dependency/license audit and authenticated endpoint | Visit's reachable LAN host `192.168.10.103`; recheck on return. Local Python 3.12.14 / pinned SDK 5.2.0 prepared. Owner reports web login works; SDK authentication remains unverified. See SETUP.md for dependency/license provenance; final profile/deployment review pending |
 | Time-sync acceptance and state freshness | pending |
 | Lease/keepalive lifecycle and loss procedure | pending |
 | Independent E-stop arrangement and operator check | Pending for SDK control; tablet STOP must not be assumed independent while SDK owns lease |

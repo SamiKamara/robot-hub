@@ -82,6 +82,12 @@ namespace RobotHub
             coordinator.PollServices();
             if(coordinator.Error != null) sessionError=coordinator.Error;
             if (!scriptedSmoke && !coordinator.Closing) session?.Update(Time.unscaledDeltaTime);
+            if(session?.Voice?.Closed==true && !providerSettings.VoiceEnabled)
+            {
+                try { session.DisableVoice(); sessionError=null; }
+                catch { sessionError="Audio cleanup unresolved. Use STOP / retry shutdown before another session."; }
+            }
+            AutomaticVoiceStartup.Start(session,providerSettings,liveProvider,!coordinator.Closing && !regressionMode && !isolatedSettings && !liveAcceptance);
         }
         void OnDestroy() { connectionCancellation?.Cancel(); connectionProvider?.Dispose(); EndSimulation(); }
         bool WantsToQuit()
@@ -94,6 +100,7 @@ namespace RobotHub
         void OnDisable() { Application.wantsToQuit -= WantsToQuit; }
         bool EndSimulation()
         {
+            RetainHardwareFailure(hardwareSession);
             bool ended = coordinator.End(); sessionError = coordinator.Error; return ended;
         }
         void StartSimulation()
@@ -118,6 +125,8 @@ namespace RobotHub
                 sessionError = coordinator.Error;
                 if (!coordinator.Closing && session?.Adapter is Simulation.IPaceControl pace)
                     pace.SetPace(settings.Pace(session.Context));
+                if(!coordinator.Closing)
+                    AutomaticVoiceStartup.Start(session,providerSettings,liveProvider,!regressionMode && !isolatedSettings && !liveAcceptance);
             }
             catch(Exception e) { sessionError = e.Message; Debug.LogException(e); }
         }
@@ -155,6 +164,19 @@ namespace RobotHub
         }
         IEnumerator Start()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--input-smoke")>=0)
+            {
+                var routine=InputSmoke();
+                while(true)
+                {
+                    bool next;
+                    try { next=routine.MoveNext(); }
+                    catch(Exception e) { Debug.LogError("HUB_INPUT_FAIL: "+e.GetType().Name+" HRESULT="+e.HResult.ToString("X8")+" "+e.StackTrace); Application.Quit(1); yield break; }
+                    if(!next) break;
+                    yield return routine.Current;
+                }
+                Application.Quit(0); yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"--hardware-smoke")>=0)
             {
                 var routine=HardwareSmoke();
@@ -311,14 +333,15 @@ namespace RobotHub
             if(stage=="save")
             {
                 if(providerSettings.HasKey || !providerSettings.SaveKey("robot-hub-offline-dummy-credential") ||
-                    !providerSettings.SavePreference(context,true,"test-model")) throw new Exception("Packaged save failed.");
+                    !providerSettings.SavePreference(context,true,"test-model") || !providerSettings.SaveVoiceEnabled(false)) throw new Exception("Packaged save failed.");
             }
             else if(stage=="reload")
             {
                 if(providerSettings.Credential!="robot-hub-offline-dummy-credential" || !providerSettings.For(context).live ||
                     providerSettings.For(context).model!="test-model") throw new Exception("Packaged restart reload failed.");
                 navigation.ChangeRobot(); navigation.SelectRobot("spot"); navigation.SelectApplication("exercise-trainer");
-                if(providerSettings.For(SelectedContext).live || !providerSettings.HasKey) throw new Exception("Shared key/scoped preference failed.");
+                if(!providerSettings.For(SelectedContext).live || !providerSettings.HasKey || providerSettings.VoiceEnabled) throw new Exception("Shared key/default provider/voice Off reload failed.");
+                if(!providerSettings.SavePreference(SelectedContext,false,"test-model")) throw new Exception("Explicit offline choice failed.");
                 StartSimulation();
                 if(session==null || providerSettings.RemoveKey() || providerSettings.SaveKey("blocked-dummy-key") ||
                     providerSettings.SavePreference(SelectedContext,true,"test-model")) throw new Exception("Active simulation mutation guard failed.");
@@ -326,11 +349,11 @@ namespace RobotHub
             }
             else if(stage=="remove")
             {
-                if(providerSettings.Credential!="robot-hub-offline-replacement" || !providerSettings.RemoveKey()) throw new Exception("Packaged replacement/removal failed.");
+                if(providerSettings.Credential!="robot-hub-offline-replacement" || !providerSettings.RemoveKey() || !providerSettings.SaveVoiceEnabled(true)) throw new Exception("Packaged replacement/removal failed.");
             }
             else if(stage=="absent")
             {
-                if(providerSettings.HasKey) throw new Exception("Removed credential reloaded.");
+                if(providerSettings.HasKey || !providerSettings.VoiceEnabled) throw new Exception("Removed credential/voice On reload failed.");
                 ProviderSettingsChecks.Run();
             }
             else throw new Exception("Unknown credential stage.");
@@ -623,7 +646,8 @@ namespace RobotHub
                     else
                     {
                         var preference=providerSettings.For(SelectedContext);
-                        GUILayout.Label(preference.live ? "Dialogue: OpenAI / "+preference.model+" (sends submitted text) | Audio: text only" : "Dialogue: local fixture | Audio: text only", body);
+                        GUILayout.Label(preference.live ? "Dialogue: OpenAI / "+preference.model : "Dialogue: local fixture (offline)", body);
+                        GUILayout.Label(providerSettings.VoiceEnabled ? "Voice starts automatically with Windows default input and output in ready OpenAI simulations. English turns are sent after a quiet gap; replies use an AI-generated voice. Recordings are not saved." : "Voice is off. You can turn it on in Settings or during a session.",body);
                         GUILayout.Label("Robot instance: local preview   |   Session: inactive", body);
                         GUI.enabled = string.IsNullOrEmpty(navigation.Readiness);
                         if (GUILayout.Button("Start local simulation", button)) StartSimulation();
@@ -653,6 +677,9 @@ namespace RobotHub
             GUILayout.Label("Settings / AI provider",subtitle);
             if(isolatedSettings) GUILayout.Label("ISOLATED TEST STORAGE · Network disabled",body);
             GUILayout.Label("One OpenAI key is shared by Reachy and Spot on this Windows account.",body);
+            bool voiceOn=GUILayout.Toggle(providerSettings.VoiceEnabled,"Automatic voice on (both trainers)");
+            if(voiceOn!=providerSettings.VoiceEnabled) providerSettings.SaveVoiceEnabled(voiceOn);
+            GUILayout.Label(providerSettings.VoiceStatus,body);
             GUILayout.Label(providerSettings.Status,body);
             GUI.enabled=!Testing;
             GUILayout.Label("API key (hidden; leave blank to keep the saved key)",body);

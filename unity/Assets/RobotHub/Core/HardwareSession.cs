@@ -19,10 +19,19 @@ namespace RobotHub.Hardware
         bool capability, controlReady, identityMatches, controlOwned, wasReady;
         bool pollOutstanding, receivedState;
         bool acquisitionAttempted, ownershipObserved, motionAttempted;
-        string selectedPreset;
+        string selectedPreset, statusFeedback = "Read-only hardware connection has not started.";
+        public const double SpotStartupTimeout = 25;
+        public const double OtherStartupTimeout = 15;
         public SessionContext Context { get; }
         public HardwareGate Gate { get; }
-        public string Feedback { get; private set; } = "Read-only hardware connection has not started.";
+        // A cleanup acknowledgement must not erase the failure that prompted cleanup.
+        public string FailureDetail { get; private set; } = "";
+        public string StartupStage { get; private set; } = "process";
+        public string StartupErrorCode { get; private set; } = "";
+        public string Feedback {
+            get => string.IsNullOrEmpty(FailureDetail) ? statusFeedback : FailureDetail + " | " + statusFeedback;
+            private set => statusFeedback = value;
+        }
         public string Summary { get; private set; } = "";
         public bool Stopped => readonlyStopped || Gate?.State == GateState.Stopped || Gate?.State == GateState.Released ||
             (started && !controlAttempted && SafeExited());
@@ -72,8 +81,37 @@ namespace RobotHub.Hardware
         }
         void Fail(string message)
         {
-            fault = true; Feedback = message;
+            fault = true;
+            if (string.IsNullOrEmpty(FailureDetail)) FailureDetail = message;
+            Feedback = "Stop and cleanup are required.";
             if (started && !disposed) RequestStop();
+        }
+        static bool StartupStageKnown(string stage)
+        {
+            switch (stage)
+            {
+                case "validation": case "runtime": case "authentication": case "directory":
+                case "time_sync": case "identity": case "state": case "estop_config":
+                case "estop_status": case "measurement_validation": return true;
+                default: return false;
+            }
+        }
+        static bool StartupCodeKnown(string code)
+        {
+            switch (code)
+            {
+                case "sdk_failure": case "rpc_timeout": case "startup_timeout":
+                case "invalid_configuration": case "invalid_measurement": case "interrupted": return true;
+                default: return false;
+            }
+        }
+        void StartupFailed(string stage, string code)
+        {
+            // Only fixed protocol labels enter UI/evidence. Arbitrary SDK messages never do.
+            if (stage != "process" && !StartupStageKnown(stage)) stage = "validation";
+            if (!StartupCodeKnown(code)) code = "sdk_failure";
+            if (string.IsNullOrEmpty(FailureDetail)) { StartupStage = stage; StartupErrorCode = code; }
+            Fail("Spot startup failed at " + stage + " [" + code + "].");
         }
         public void Poll()
         {
@@ -90,8 +128,12 @@ namespace RobotHub.Hardware
                 if (acquiring && time - acquireStarted >= connection.profile.timeout)
                     Fail("Control acquisition timed out; stop is unverified.");
                 // Connection liveness is an application deadline, independent of physical motion bounds.
-                if (!stopping && !receivedState && time - startedAt >= 15)
-                    Fail("Hardware read-only connection timed out; cleanup is required.");
+                if (!stopping && !receivedState && time - startedAt >=
+                    (Context.RobotId == "spot" ? SpotStartupTimeout : OtherStartupTimeout))
+                {
+                    if (Context.RobotId == "spot") StartupFailed(StartupStage, "startup_timeout");
+                    else Fail("Hardware read-only connection timed out; cleanup is required.");
+                }
                 if (!stopping && receivedState && time - lastSample > (Gate == null ? 15 : connection.profile.freshness))
                     Fail("Hardware telemetry expired; stop and cleanup are required.");
                 string failure = transport.Failure;
@@ -105,10 +147,35 @@ namespace RobotHub.Hardware
         {
             if (data.protocol != 1) { Fail("Hardware protocol version mismatch."); return; }
             if (data.generation != generation) return;
+            if (data.kind == "startup")
+            {
+                // Generation correlates connection progress before the first state; it grants no control.
+                if (Context.RobotId != "spot" || receivedState || controlAttempted || stopping) return;
+                if (!StartupStageKnown(data.stage)) { StartupFailed("validation", "invalid_configuration"); return; }
+                if (data.result == "Running" && data.code == "starting")
+                {
+                    StartupStage = data.stage;
+                    Feedback = "Connecting read-only: " + StartupStage + ". No control has been requested.";
+                }
+                else if (data.result == "Failed" || data.result == "Rejected") StartupFailed(data.stage, data.code);
+                else StartupFailed(data.stage, "invalid_configuration");
+                return;
+            }
             if (data.kind == "state")
             {
                 if (data.sequence <= sequence) return;
                 sequence = data.sequence; pollOutstanding = false;
+                if (Context.RobotId == "spot" && (data.control_owned || data.control_ready))
+                {
+                    ownershipObserved = true;
+                    if (!controlAttempted)
+                    {
+                        // Contradictory late ownership also invalidates read-only cleanup while Closing.
+                        // Even invalid telemetry cannot make reported physical ownership safe to discard.
+                        controlAttempted = true; readonlyStopped = false; released = false;
+                        Fail("Unexpected Spot control ownership without explicit acquisition; stop is required."); return;
+                    }
+                }
                 if (!HardwareProfile.Finite(data.age_seconds) || data.age_seconds < 0 || !HardwareProfile.Finite(data.position))
                 { Fail("Hardware telemetry age or position is invalid."); return; }
                 lastSample = time - data.age_seconds;
@@ -119,13 +186,6 @@ namespace RobotHub.Hardware
                 Summary = (data.summary ?? "Hardware telemetry received.") + " | Version: " + (data.version ?? "unknown") +
                     " | Sample age: " + data.age_seconds.ToString("0.000", CultureInfo.InvariantCulture) + " s";
                 if (!identityMatches) { Fail("Hardware identity differs from the reviewed profile."); return; }
-                if (Context.RobotId == "spot" && (data.control_owned || controlReady)) ownershipObserved = true;
-                if (!stopping && Context.RobotId == "spot" && (data.control_owned || controlReady) && !controlAttempted)
-                {
-                    // The bridge has reported ownership; its exit can no longer prove read-only cleanup.
-                    controlAttempted = true;
-                    Fail("Unexpected Spot control ownership without explicit acquisition; stop is required."); return;
-                }
                 if (!stopping && Context.RobotId == "spot" && controlAttempted)
                 {
                     if (controlReady && !data.control_owned)
@@ -156,6 +216,14 @@ namespace RobotHub.Hardware
             if (data.kind == "error") { Fail("Hardware bridge reported a failure; retained session requires cleanup."); return; }
             if (data.kind != "result" && data.kind != "released")
             { Fail("Hardware bridge returned an unknown event."); return; }
+            // Older bridges reject connect before assigning a command GUID. Do not lose that failure.
+            if (data.kind == "result" && string.IsNullOrEmpty(data.request) && !receivedState && !controlAttempted &&
+                (data.result == "Rejected" || data.result == "Failed"))
+            {
+                if (Context.RobotId == "spot") StartupFailed("validation", "invalid_configuration");
+                else Fail("Hardware read-only startup was rejected; cleanup is required.");
+                return;
+            }
             if (!Guid.TryParseExact(data.request, "N", out var request) || request == Guid.Empty) return;
             if (stopping && request == stopRequest) pollOutstanding = false;
             if (data.kind == "released")

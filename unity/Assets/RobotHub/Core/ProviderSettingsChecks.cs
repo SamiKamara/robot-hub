@@ -19,10 +19,12 @@ namespace RobotHub
             try
             {
                 var store=new ProviderSettings(root,()=>idle);
-                Check(!store.HasKey && !Directory.Exists(root),"missing store has no writes");
+                Check(!store.HasKey && store.VoiceEnabled && !Directory.Exists(root),"missing store defaults voice on without writes");
                 Check(store.RemoveKey() && !store.HasKey && !Directory.Exists(root),"removal is idempotent on a fresh installation");
                 Check(!store.For(reachy).live && !store.For(spot).live,"fixture defaults");
                 Check(store.SaveKey(first),"DPAPI save");
+                Check(store.For(reachy).live && store.For(spot).live,"saved key enables unsaved simulation scopes");
+                Check(store.SavePreference(spot,false,"test-model"),"explicit local selection save");
                 Check(new ProviderSettings(root,()=>idle).Credential==first,"DPAPI round trip");
                 Check(store.SavePreference(reachy,true,"test-model"),"scoped preference save");
                 var loaded=new ProviderSettings(root,()=>idle);
@@ -30,6 +32,11 @@ namespace RobotHub
                 Check(!loaded.For(new SessionContext("reachy","personal-trainer","test",Backend.Hardware)).live,"backend scope");
                 Check(loaded.Credential==first,"same hub credential for both scopes");
                 idle=false;
+                Check(store.SaveVoiceEnabled(false) && !new ProviderSettings(root,()=>false).VoiceEnabled,"voice off persists and is available during requests");
+                Check(store.SaveVoiceEnabled(true) && new ProviderSettings(root,()=>false).VoiceEnabled,"voice on persists");
+                File.WriteAllText(Path.Combine(root,"voice-v1.json"),"invalid json");
+                Check(!new ProviderSettings(root,()=>true).VoiceEnabled,"unreadable voice preference fails closed");
+                Check(store.SaveVoiceEnabled(false),"explicit off repairs corrupt preference");
                 Check(!store.SaveKey(second) && !store.RemoveKey() && !store.SavePreference(spot,true,"test-model"),"active session/request blocks mutations");
                 Check(store.Credential==first,"blocked mutation preserved memory");
                 idle=true;

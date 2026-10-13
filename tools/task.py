@@ -36,7 +36,7 @@ def doctor():
     print(json.dumps({"unity": str(editor), "core": checks, "optional": {
         "reachy_grpc": "isolated operator bridge; explicit runtime setup in bridges/SETUP.md",
         "spot_sdk": "isolated operator bridge; explicit runtime setup in bridges/SETUP.md",
-        "robot_identity": "unconfirmed for both robots", "cloud_audio": "English push-to-record preview; explicit in-app opt-in; microphone/acoustic acceptance pending"}}, indent=2))
+        "robot_identity": "Spot public serial spot-BD-21510010 / release 5.2.0 observed 2026-10-13; authenticated Hub readback unverified; Reachy version unconfirmed", "cloud_audio": "English automatic half-duplex turns in ready live simulations; persisted Off; acoustic acceptance pending"}}, indent=2))
     return 0 if all(checks.values()) else 1
 
 
@@ -223,8 +223,16 @@ def hardware():
         content = log.read_text(errors="replace") if log.exists() else ""
         cases = [line.split("HUB_HARDWARE_CASE_PASS: ", 1)[1] for line in content.splitlines()
                  if line.startswith("HUB_HARDWARE_CASE_PASS: ")]
+        expected_cases = [f"{robot}/{mode}" for robot in ("reachy", "spot")
+                          for mode in ("readonly", "normal", "delayed", "stale", "crash", "release-failure", "production-refusal")]
+        expected_cases.extend(f"spot/{mode}" for mode in
+                              ("startup-failure", "startup-legacy-rejection", "startup-delayed"))
         record = {"command": command, "exit_code": exit_code, "cases": cases,
-                  "passed": exit_code == 0 and "HUB_HARDWARE_PASS:" in content and len(cases) == 14,
+                  "expected_cases": expected_cases,
+                  "missing_cases": sorted(set(expected_cases) - set(cases)),
+                  "unexpected_cases": sorted(set(cases) - set(expected_cases)),
+                  "passed": exit_code == 0 and "HUB_HARDWARE_PASS:" in content
+                            and len(cases) == len(expected_cases) and set(cases) == set(expected_cases),
                   "artifact_sha256": artifact,
                   "scope": "relocated hardware transport doubles; no robot, SDK or network; not H1/H2"}
         (RESULTS / "hardware.json").write_text(json.dumps(record, indent=2))
@@ -322,6 +330,26 @@ def output_smoke():
     return 0 if record["passed"] else 1
 
 
+def input_smoke():
+    """Explicit actual Windows default microphone capture; RAM-only discard, no cloud."""
+    source = ROOT / "builds/windows"
+    RESULTS.mkdir(exist_ok=True)
+    log = RESULTS / "input-smoke.log"
+    log.unlink(missing_ok=True)
+    command = [str(source / "RobotHub.exe"), "--input-smoke", "-logFile", str(log)]
+    result = subprocess.run(command, cwd=source, timeout=30)
+    content = log.read_text(errors="replace") if log.exists() else ""
+    passed = result.returncode == 0 and "HUB_INPUT_PASS:" in content
+    record = {"command": command, "exit_code": result.returncode, "passed": passed,
+              "artifact_sha256": json.loads((source / "artifact.json").read_text())["sha256"],
+              "scope": "actual Windows Multimedia default input capture/reopen/stop; no sample/WAV retention, cloud, robot or acoustic recognition acceptance"}
+    (RESULTS / "input-smoke.json").write_text(json.dumps(record, indent=2))
+    print(json.dumps(record, indent=2))
+    if not passed:
+        print("\n".join(line for line in content.splitlines() if "HUB_INPUT" in line or "Exception" in line))
+    return 0 if passed else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -337,6 +365,7 @@ def main():
     sub.add_parser("smoke")
     sub.add_parser("launch")
     sub.add_parser("output-smoke", help="Windows output endpoint playback/cancellation; silent PCM, no cloud")
+    sub.add_parser("input-smoke", help="Explicit real default microphone capture/reopen/stop; RAM-only discard, no cloud")
     sub.add_parser("speech-acceptance", help="Explicit synthetic cloud audio/playback test; no microphone capture")
     sub.add_parser("audio-diagnostics", help="Explicit fixed cloud TTS phase timings; no playback or microphone")
     live = sub.add_parser("live-acceptance", help="Explicit OpenAI requests using the saved in-app key; simulation only")
@@ -344,6 +373,7 @@ def main():
     args = parser.parse_args()
     if args.command == "doctor": return doctor()
     if args.command == "output-smoke": return output_smoke()
+    if args.command == "input-smoke": return input_smoke()
     if args.command == "speech-acceptance": return speech_acceptance()
     if args.command == "audio-diagnostics": return audio_diagnostics()
     if args.command == "live-acceptance": return live_acceptance(args.review)

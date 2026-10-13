@@ -36,6 +36,7 @@ namespace RobotHub
         bool resumeAfterSpeech;
         public string RoutineMessage => routine?.Message ?? (stepSpeech!=null ? "Announcing the next simulated segment." : "");
         public bool RoutinePaused => routine?.Paused==true || adapter.State==ActivityState.Paused;
+        public bool Executing => adapter.State==ActivityState.Executing;
         public bool Narrating => stepSpeech!=null || (routine!=null && adapter.State==ActivityState.Idle && !routine.Paused);
         public void AttachSpeech(ITrainerSpeech output) { speech=output; }
         public CancellationToken Token => cancellation.Token;

@@ -14,9 +14,15 @@ namespace RobotHub
         HardwareSession hardwareSession => coordinator.Active as HardwareSession;
         HardwareConnection hardwareConnection;
         string hardwareRobot, robotPassword = "", numericError;
+        string lastHardwareFailure = "", lastHardwareFailureRobot;
         bool advancedHardware;
         readonly Dictionary<string,string> hardwareNumbers = new Dictionary<string,string>();
         IHardwareProvider SelectedHardwareProvider => navigation.Robot?.Factory() as IHardwareProvider;
+        void RetainHardwareFailure(HardwareSession session)
+        {
+            if(session == null || string.IsNullOrEmpty(session.FailureDetail)) return;
+            lastHardwareFailure=session.FailureDetail; lastHardwareFailureRobot=session.Context.RobotId;
+        }
         void LoadHardwareSettings()
         {
             if(hardwareRobot==navigation.Robot.Id && hardwareConnection!=null) return;
@@ -124,6 +130,8 @@ namespace RobotHub
             GUILayout.Label(hardwareSettings.Status,body);
             if(numericError!=null) GUILayout.Label(numericError,body);
             GUILayout.Label("Connect reads identity and state. It does not take control, restart, power on or move the robot.",body);
+            if(lastHardwareFailureRobot==hardwareRobot && !string.IsNullOrEmpty(lastHardwareFailure))
+                GUILayout.Label("Previous connection failure: "+lastHardwareFailure,body);
             if(GUILayout.Button("Connect / Read state",button)) StartHardware();
             GUI.enabled=true;
         }
@@ -161,63 +169,94 @@ namespace RobotHub
             int pythonIndex=Array.IndexOf(args,"--bridge-python");
             if(pythonIndex<0 || pythonIndex+1>=args.Length) throw new Exception("Explicit offline Python required.");
             string script=Path.Combine(Path.GetDirectoryName(Application.dataPath),"TestServices/hardware_fixture.py");
-            foreach(var robot in new[]{"reachy","spot"}) foreach(var mode in new[]{"readonly","normal","delayed","stale","crash","release-failure","production-refusal"})
+            foreach(var robot in new[]{"reachy","spot"})
             {
-                navigation.ChangeRobot(); navigation.SelectRobot(robot); navigation.SelectApplication(robot=="reachy" ? "personal-trainer" : "exercise-trainer");
-                navigation.SelectBackend(Backend.Hardware);
-                var config=new HardwareConnection { instance="offline-"+robot, host=mode=="production-refusal" ? "invalid endpoint / no robot" : mode, python=args[pythonIndex+1],
-                    profile= mode=="readonly" || mode=="production-refusal" ? new HardwareMotionProfile() : new HardwareMotionProfile {
-                        expected_version="fixture-v1", joint="fixture-joint", units="rad", preset="fixture-preset",
-                        minimum=-1,maximum=1,target=.1,rate=.1,timeout=3,freshness=2,tolerance=.01,
-                        reviewed=true,identity_reviewed=true,stop_reviewed=true,estop_verified=true } };
-                var context=new SessionContext(robot,navigation.Application.Id,config.instance,Backend.Hardware);
-                coordinator=new SessionCoordinator();
-                string selectedScript=mode=="production-refusal" ? Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",SelectedHardwareProvider.BridgeScript) : script;
-                coordinator.Start(()=>new HardwareSession(context,config,new HardwareProcessTransport(selectedScript),()=>Time.realtimeSinceStartupAsDouble));
-                hardwareSession.Start("","");
-                float deadline=Time.realtimeSinceStartup+8;
-                while(string.IsNullOrEmpty(hardwareSession.Summary) && Time.realtimeSinceStartup<deadline) { hardwareSession.Poll(); yield return null; }
-                var current=hardwareSession;
-                int captureIndex=Array.IndexOf(args,"--capture-dir");
-                string captureDirectory=captureIndex>=0 ? args[captureIndex+1] : null;
-                if(mode=="readonly" && captureDirectory!=null)
+                var modes=new List<string>{"readonly","normal","delayed","stale","crash","release-failure","production-refusal"};
+                if(robot=="spot") modes.AddRange(new[]{"startup-failure","startup-legacy-rejection","startup-delayed"});
+                foreach(var mode in modes)
                 {
-                    yield return new WaitForEndOfFrame();
-                    ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-readonly.png")); yield return null;
-                }
-                if(mode!="readonly" && mode!="stale" && mode!="production-refusal")
-                {
-                    if(robot=="spot") current.Acquire();
-                    deadline=Time.realtimeSinceStartup+5;
-                    while(!current.CanMove && Time.realtimeSinceStartup<deadline) { current.Poll(); yield return null; }
-                    if(!current.CanMove || !current.Execute()) throw new Exception("Fixture preset unavailable: "+robot+"/"+mode+" "+current.Feedback);
-                    yield return new WaitForSecondsRealtime(.1f);
-                    if(mode=="normal" && captureDirectory!=null)
+                    bool startupFailure=mode=="startup-failure" || mode=="startup-legacy-rejection";
+                    bool startupDelayed=mode=="startup-delayed";
+                    bool readOnly=mode=="readonly" || startupFailure || startupDelayed;
+                    navigation.ChangeRobot(); navigation.SelectRobot(robot); navigation.SelectApplication(robot=="reachy" ? "personal-trainer" : "exercise-trainer");
+                    navigation.SelectBackend(Backend.Hardware);
+                    var config=new HardwareConnection { instance="offline-"+robot, host=mode=="production-refusal" ? "invalid endpoint / no robot" : mode, python=args[pythonIndex+1],
+                        profile= readOnly || mode=="production-refusal" ? new HardwareMotionProfile() : new HardwareMotionProfile {
+                            expected_version="fixture-v1", joint="fixture-joint", units="rad", preset="fixture-preset",
+                            minimum=-1,maximum=1,target=.1,rate=.1,timeout=3,freshness=2,tolerance=.01,
+                            reviewed=true,identity_reviewed=true,stop_reviewed=true,estop_verified=true } };
+                    var context=new SessionContext(robot,navigation.Application.Id,config.instance,Backend.Hardware);
+                    coordinator=new SessionCoordinator();
+                    string selectedScript=mode=="production-refusal" ? Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",SelectedHardwareProvider.BridgeScript) : script;
+                    coordinator.Start(()=>new HardwareSession(context,config,new HardwareProcessTransport(selectedScript),()=>Time.realtimeSinceStartupAsDouble));
+                    hardwareSession.Start("","");
+                    float began=Time.realtimeSinceStartup;
+                    float deadline=Time.realtimeSinceStartup+8;
+                    bool sawStartupProgress=false;
+                    while(string.IsNullOrEmpty(hardwareSession.Summary) && string.IsNullOrEmpty(hardwareSession.FailureDetail) && Time.realtimeSinceStartup<deadline)
+                    {
+                        hardwareSession.Poll();
+                        if(string.IsNullOrEmpty(hardwareSession.Summary) && hardwareSession.StartupStage!="process") sawStartupProgress=true;
+                        yield return null;
+                    }
+                    var current=hardwareSession;
+                    string failureBeforeCleanup=current.FailureDetail;
+                    if(startupFailure)
+                    {
+                        string expectedStage=mode=="startup-failure" ? "directory" : "validation";
+                        string expectedCode=mode=="startup-failure" ? "rpc_timeout" : "invalid_configuration";
+                        if(string.IsNullOrEmpty(failureBeforeCleanup) || current.StartupStage!=expectedStage || current.StartupErrorCode!=expectedCode ||
+                            !string.IsNullOrEmpty(current.Summary) || current.CanMove || current.CanAcquire || Time.realtimeSinceStartup-began>=5 ||
+                            !current.Feedback.Contains(failureBeforeCleanup) || current.Feedback.Contains("fixture-private"))
+                            throw new Exception("Startup failure was lost, delayed or granted readiness: "+mode+" "+current.Feedback);
+                    }
+                    if(startupDelayed && (!sawStartupProgress || string.IsNullOrEmpty(current.Summary) ||
+                        !string.IsNullOrEmpty(current.FailureDetail) || current.CanMove || current.CanAcquire || current.StartupStage!="time_sync"))
+                        throw new Exception("Delayed startup progress/generation isolation/read-only state failed: "+current.Feedback);
+                    int captureIndex=Array.IndexOf(args,"--capture-dir");
+                    string captureDirectory=captureIndex>=0 ? args[captureIndex+1] : null;
+                    if(mode=="readonly" && captureDirectory!=null)
                     {
                         yield return new WaitForEndOfFrame();
-                        ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-executing.png")); yield return null;
+                        ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-readonly.png")); yield return null;
                     }
+                    if(!readOnly && mode!="stale" && mode!="production-refusal")
+                    {
+                        if(robot=="spot") current.Acquire();
+                        deadline=Time.realtimeSinceStartup+5;
+                        while(!current.CanMove && Time.realtimeSinceStartup<deadline) { current.Poll(); yield return null; }
+                        if(!current.CanMove || !current.Execute()) throw new Exception("Fixture preset unavailable: "+robot+"/"+mode+" "+current.Feedback);
+                        yield return new WaitForSecondsRealtime(.1f);
+                        if(mode=="normal" && captureDirectory!=null)
+                        {
+                            yield return new WaitForEndOfFrame();
+                            ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-executing.png")); yield return null;
+                        }
+                    }
+                    bool closed=EndSimulation();
+                    if(!closed && (!coordinator.Closing || coordinator.Active!=current)) throw new Exception("Closing lost hardware ownership.");
+                    if(mode=="crash" && captureDirectory!=null)
+                    {
+                        yield return new WaitForEndOfFrame();
+                        ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-stop-unverified.png")); yield return null;
+                    }
+                    deadline=Time.realtimeSinceStartup+7;
+                    while(!closed && Time.realtimeSinceStartup<deadline) { current.Poll(); closed=EndSimulation(); yield return null; }
+                    if(mode=="crash" || mode=="release-failure" || mode=="stale")
+                    {
+                        if(closed && mode!="stale") throw new Exception("Unverified control was released: "+mode);
+                        // Fixtures have no external hardware; retain the assertion but abandon the test-only coordinator.
+                        coordinator=new SessionCoordinator();
+                    }
+                    else if(!closed) throw new Exception("Hardware fixture cleanup incomplete: "+mode+" "+current.Feedback);
+                    if(startupFailure && (current.FailureDetail!=failureBeforeCleanup || !current.Feedback.Contains(failureBeforeCleanup) ||
+                        lastHardwareFailure!=failureBeforeCleanup || lastHardwareFailureRobot!=robot || coordinator.Active!=null || coordinator.Closing))
+                        throw new Exception("Read-only cleanup erased the session/shell startup failure: "+mode);
+                    Debug.Log("HUB_HARDWARE_CASE_PASS: "+robot+"/"+mode);
                 }
-                bool closed=EndSimulation();
-                if(!closed && (!coordinator.Closing || coordinator.Active!=current)) throw new Exception("Closing lost hardware ownership.");
-                if(mode=="crash" && captureDirectory!=null)
-                {
-                    yield return new WaitForEndOfFrame();
-                    ScreenCapture.CaptureScreenshot(Path.Combine(captureDirectory,robot+"-hardware-stop-unverified.png")); yield return null;
-                }
-                deadline=Time.realtimeSinceStartup+7;
-                while(!closed && Time.realtimeSinceStartup<deadline) { current.Poll(); closed=EndSimulation(); yield return null; }
-                if(mode=="crash" || mode=="release-failure" || mode=="stale")
-                {
-                    if(closed && mode!="stale") throw new Exception("Unverified control was released: "+mode);
-                    // Fixtures have no external hardware; retain the assertion but abandon the test-only coordinator.
-                    coordinator=new SessionCoordinator();
-                }
-                else if(!closed) throw new Exception("Hardware fixture cleanup incomplete: "+mode+" "+current.Feedback);
-                Debug.Log("HUB_HARDWARE_CASE_PASS: "+robot+"/"+mode);
             }
             HardwareSessionChecks.Run();
-            Debug.Log("HUB_HARDWARE_PASS: relocated managed transport, read-only, Closing, delayed stop, stale data, crash and release refusal; no robots.");
+            Debug.Log("HUB_HARDWARE_PASS: relocated managed transport, startup rejection/progress/failure retention, read-only, Closing, delayed stop, stale data, crash and release refusal; no robots.");
         }
     }
 }

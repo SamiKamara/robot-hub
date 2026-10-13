@@ -6,7 +6,7 @@ completion; STOP holds. Catalog revision: `reachy-relaxed-motions-v3`.
 Historical T-pose geometry notes are superseded; see the current pose evidence
 in `docs/testing/RELAXED_POSE.md` (from the Robot Hub root).
 
-**P05 credential milestone implemented and tested:** save the API key in Settings / AI provider, reload it on future starts, and replace/remove it there. One Windows-protected key serves both robots; provider/model preferences are scoped. See [local credentials](docs/architecture/LOCAL_CREDENTIALS.md) and [live setup](docs/testing/LIVE_OPENAI_SETUP.md). Saved-key OpenAI text-to-action checks now pass on both simulations; see [live evidence](docs/testing/P05_LIVE.md). P05 preview integration now includes bounded session memory and two passing 70-check live runs with synthetic wording review. See [context evidence](docs/testing/P05_CONTEXT.md). P06 now has an English push-to-record speech preview; [speech setup and remaining checks](docs/testing/P06_SPEECH.md).
+**P05 credential milestone implemented and tested:** save the API key in Settings / AI provider, reload it on future starts, and replace/remove it there. One Windows-protected key serves both robots; provider/model preferences are scoped. See [local credentials](docs/architecture/LOCAL_CREDENTIALS.md) and [live setup](docs/testing/LIVE_OPENAI_SETUP.md). Saved-key OpenAI text-to-action checks now pass on both simulations; see [live evidence](docs/testing/P05_LIVE.md). P05 preview integration now includes bounded session memory and two passing 70-check live runs with synthetic wording review. See [context evidence](docs/testing/P05_CONTEXT.md). The accepted P06/P08 build uses an English manual-turn speech preview; [historical speech evidence](docs/testing/P06_SPEECH.md). **P08-Z automatic hands-free voice is bundled in the tested Spot preparation build, with controlled and native endpoint regressions. Full automatic live speech and human acoustic acceptance remain pending.** See [automatic voice](docs/architecture/AUTOMATIC_VOICE.md) and [pending acceptance](docs/testing/P08_AUTOMATIC_VOICE.md).
 
 
 One Unity application, managed from the Gradu repository. Startup: **robot → application → session configuration**, with simulation as default.
@@ -16,7 +16,7 @@ One Unity application, managed from the Gradu repository. Startup: **robot → a
 
 Start with [AGENTS.md](AGENTS.md), [PROJECT_PLAN.md](PROJECT_PLAN.md), [CURRENT.md](docs/status/CURRENT.md) and [ROADMAP.md](docs/status/ROADMAP.md). Module specifications are under `modules/robots/`. Additional robots and applications can be registered later; no extra implementation is included now.
 
-Choose a robot and its application, keep Simulation selected, then Start local simulation. Reachy offers five named exercises, a three-movement desk break, completed-exercise repeat and celebration. Spot offers configured station travel, one to three walking rounds, one to three robot push-up-like demonstrations, pace and celebration. P08 adds application-authored step narration, pause/resume, skip and explicit recovery in both simulated trainer sessions; see [session behavior and evidence](docs/testing/P08_SESSIONS.md). STOP holds the current pose and ends the session; New simulation starts fresh. Failure injection controls are below the motion controls. The Hardware view provides operator connection/readback and reviewed H1 controls; trainer hardware actions remain disabled. P09 implements the full hardware trainer path, while H1/H2 physical qualification remains pending. English voice is an explicitly enabled half-duplex preview in live sessions.
+Choose a robot and its application, keep Simulation selected, then Start local simulation. Reachy offers five named exercises, a three-movement desk break, completed-exercise repeat and celebration. Spot offers configured station travel, one to three walking rounds, one to three robot push-up-like demonstrations, pace and celebration. P08 adds application-authored step narration, pause/resume, skip and explicit recovery in both simulated trainer sessions; see [session behavior and evidence](docs/testing/P08_SESSIONS.md). STOP holds the current pose and ends the session; New simulation starts fresh. Failure injection controls are below the motion controls. The Hardware view provides operator connection/readback and reviewed H1 controls; trainer hardware actions remain disabled. P09 implements the full hardware trainer path, while H1/H2 physical qualification remains pending. P08-Z changes English voice to automatic half-duplex turns in ready live simulations; the Desktop build includes those changes and the tested Spot startup repair. See [pre-lab acceptance](docs/testing/SPOT_READBACK_PREPARATION_2026-10-13.md); full P08-Z live speech/human acceptance remains open.
 
 On the development PC, open **Robot Hub - Latest Build** on the Desktop. It points
 to the latest tested complete build in `builds/latest/windows/`, starts normally
@@ -66,7 +66,21 @@ P02 fidelity and reuse: [simulation architecture](docs/architecture/SIMULATION.m
 
 ## Try English voice
 
-Select OpenAI live, start a simulation and scroll to **Enable voice for this session**.
+The latest tested Desktop build includes P08-Z automatic voice. An eligible
+ready OpenAI simulation starts with actual Windows
+default input/output and hands-free English turns. Fresh simulation provider
+scopes default live when a usable saved key exists; saved Local fixture choices
+remain offline and hardware defaults stay offline. Global Voice On/Off is stored
+in nonsecret `voice-v1.json`; explicit Off persists across both trainers/relaunch.
+Speak and let a quiet gap end the turn. Capture pauses during STT/provider/TTS/
+narration/playback and rearms after output settles. Speech onset pauses executing
+motion; continuing needs explicit Resume. Audio options retain manual devices,
+manual recording and retry. A 15-second turn is discarded without submission and
+listening suspends until explicit retry. The build and affected regressions are
+recorded in [Spot preparation acceptance](docs/testing/SPOT_READBACK_PREPARATION_2026-10-13.md).
+Full automatic live speech and actual human acoustic observations remain pending.
+
+For a manual turn, open Audio options in a ready OpenAI simulation and use **Enable voice for this session**.
 Choose your microphone, press **Record a turn**, then **Finish & send audio** before
 15 seconds. Try "Show the elbow preview" (Reachy) or "Go right" (Spot). Replies use
 an AI-generated voice on the selected Windows output. Choose a device and use
@@ -160,7 +174,9 @@ route milestone and [P08 session evidence](docs/testing/P08_SESSIONS.md) for the
 current per-step behavior. Recording a turn during movement pauses it; recording
 is unavailable during processing, narration or playback. Explicit Resume is
 required to continue held movement. This half-duplex interaction and local
-text/operator controls do not establish continuous speech recognition.
+text/operator controls do not establish continuous speech recognition. P08-Z adds
+automatic local speech onset/end-of-turn within the same half-duplex boundary;
+actual acoustic reliability remains unmeasured.
 
 For fixed, opt-in cloud speech timing diagnostics: `python tools/task.py audio-diagnostics`.
 This uses four synthetic inputs with the saved credential; no microphone, playback or robot session.

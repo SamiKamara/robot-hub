@@ -22,10 +22,14 @@ namespace RobotHub
             public int version = 1;
             public List<Preference> entries = new List<Preference>();
         }
+        [Serializable] sealed class VoicePreference { public int version; public bool enabled; }
         readonly string root;
         readonly Func<bool> canChange;
         Preferences preferences = new Preferences();
         string credential;
+        bool preferenceReadFailed;
+        public bool VoiceEnabled { get; private set; }=true;
+        public string VoiceStatus { get; private set; }="Voice starts automatically in ready OpenAI simulation sessions.";
         public string Status { get; private set; }
         public string PreferenceStatus { get; private set; }
         public bool HasKey => !string.IsNullOrEmpty(credential);
@@ -41,7 +45,7 @@ namespace RobotHub
         public Preference For(SessionContext context)
         {
             var entry = preferences.entries.Find(p=>p.scope==Scope(context));
-            return new Preference { scope=Scope(context), live=entry?.live ?? false, model=entry?.model ?? "gpt-4o-mini" };
+            return new Preference { scope=Scope(context), live=entry?.live ?? (HasKey && !preferenceReadFailed && context.Backend==Backend.Simulated), model=entry?.model ?? "gpt-4o-mini" };
         }
         public static bool ValidModel(string model) => !string.IsNullOrWhiteSpace(model) && model.Length<=120 &&
             model.All(c=>char.IsLetterOrDigit(c) || c=='-' || c=='_' || c=='.');
@@ -75,7 +79,29 @@ namespace RobotHub
             }
             catch(FileNotFoundException) { }
             catch(DirectoryNotFoundException) { }
-            catch { PreferenceStatus="Preferences could not be loaded; using local fixture defaults."; }
+            catch { preferenceReadFailed=true; PreferenceStatus="Preferences could not be loaded; using local fixture defaults."; }
+            try
+            {
+                var loaded=JsonUtility.FromJson<VoicePreference>(File.ReadAllText(Path.Combine(root,"voice-v1.json")));
+                if(loaded==null || loaded.version!=1) throw new FormatException();
+                VoiceEnabled=loaded.enabled;
+                VoiceStatus=VoiceEnabled ? "Automatic voice is on." : "Voice is off. This choice is saved for both trainers.";
+            }
+            catch(FileNotFoundException) { }
+            catch(DirectoryNotFoundException) { }
+            catch { VoiceEnabled=false; VoiceStatus="Voice preference could not be read. Voice is off; choose On to reset it."; }
+        }
+        // Turning voice off must remain available during a session or provider request.
+        public bool SaveVoiceEnabled(bool enabled)
+        {
+            try
+            {
+                AtomicWrite(Path.Combine(root,"voice-v1.json"),Encoding.UTF8.GetBytes(JsonUtility.ToJson(new VoicePreference { version=1,enabled=enabled },true)));
+                VoiceEnabled=enabled;
+                VoiceStatus=enabled ? "Automatic voice is on." : "Voice is off. This choice is saved for both trainers.";
+                return true;
+            }
+            catch { if(!enabled) VoiceEnabled=false; VoiceStatus="Voice choice could not be saved. Voice stays off for this session; retry saving later."; return false; }
         }
         internal static void AtomicWrite(string path,byte[] contents)
         {

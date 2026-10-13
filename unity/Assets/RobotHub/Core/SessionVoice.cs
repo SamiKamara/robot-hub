@@ -1,12 +1,13 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
 
 namespace RobotHub
 {
-    // Main-thread-owned, explicitly enabled per session. No automatic microphone start.
+    // Session-owned half-duplex audio. Only the ready turn gate can open capture.
     public sealed class SessionVoice : ITrainerSpeech, IDisposable
     {
         readonly FixtureDialogue dialogue;
@@ -22,6 +23,32 @@ namespace RobotHub
         readonly CancellationTokenRegistration stopped;
         readonly GameObject root;
         readonly ISpeechOutput speaker;
+        readonly IAudioInput input;
+        readonly AutomaticVoicePolicy automatic=new AutomaticVoicePolicy();
+        readonly List<float> recorded=new List<float>();
+        long captureEpoch;
+        float rearmAfter;
+        bool inputFault, manualRecording;
+        float clockNow;
+        bool hasClock;
+        float Now => hasClock ? clockNow : Time.realtimeSinceStartup;
+        public bool AutomaticEnabled => automatic.Enabled;
+        public bool Closed => closed;
+        public bool Listening => input.Capturing;
+        public string SelectedInputId => input.SelectedId;
+        public string InputStatus => input.Status;
+        public void SetAutomaticListening(bool enabled)
+        {
+            automatic.SetEnabled(enabled); inputFault=false;
+            if(!Recording) input.Stop();
+            Status=enabled ? "Automatic listening ready. Speak in English; turns send after a short quiet gap." : "Automatic listening off. Manual recording is available.";
+        }
+        void SuspendInput(float now)
+        {
+            if(!Recording && input.Capturing) input.Stop();
+            if(automatic.Speaking) automatic.Reset();
+            rearmAfter=now+.35f;
+        }
         Task outputPlayback;
         float outputDuration,healthCheck;
         public SpeechEndpoint[] Outputs => speaker.Devices;
@@ -33,7 +60,7 @@ namespace RobotHub
         public void SelectOutput(int index)
         {
             if(closed || InputBusy || dialogue.Busy || OutputBusy || index<0 || index>=Outputs.Length) return;
-            try { speaker.Select(Outputs[index].Id); DisableStopListening(); Status="Output selected. Test it before continuing; re-enable local STOP only with headphones."; }
+            try { SuspendInput(Now); speaker.Select(Outputs[index].Id); inputFault=false; DisableStopListening(); Status="Output selected. Test it before continuing; re-enable local STOP only with headphones."; }
             catch { Status="Selected output unavailable. Refresh and select a device."; }
         }
         public void TestOutput()
@@ -41,6 +68,7 @@ namespace RobotHub
             if(closed || InputBusy || dialogue.Busy || OutputBusy) return;
             try
             {
+                SuspendInput(Now);
                 var bytes=new byte[SpeechPcm.Rate];
                 for(int i=0;i<bytes.Length/2;i++)
                 { short sample=(short)(1800*Math.Sin(2*Math.PI*440*i/SpeechPcm.Rate)*Math.Min(1,i/240.0)*Math.Min(1,(bytes.Length/2-i)/240.0)); bytes[2*i]=(byte)sample; bytes[2*i+1]=(byte)(sample>>8); }
@@ -49,12 +77,10 @@ namespace RobotHub
             catch { FailSpeech(); }
         }
         Task<string> transcription;
+        byte[] submittedAudio;
         Task<byte[]> synthesis;
         TaskCompletionSource<bool> playback;
-        AudioClip recording;
-        string microphone;
         float recordStart,operationStart,playStart;
-        int lastPosition;
         bool closed,playing;
         SessionStopListener stopListener;
         public bool StopListening => stopListener?.Running==true;
@@ -72,47 +98,44 @@ namespace RobotHub
         { stopListener?.Dispose(); stopListener=null; StopStatus="Local stop listening is off."; }
         void AudioConfigurationChanged(bool deviceChanged)
         { if(!closed && deviceChanged) { gateway.Stop(); Status="Audio device changed. Session stopped; verify devices and start a new session."; } }
-        public bool Recording => recording!=null;
-        public bool InputBusy => Recording || transcription!=null;
+        public bool Recording => manualRecording;
+        public bool InputBusy => Recording || automatic.Speaking || transcription!=null;
         public string Status { get; private set; }="Voice ready. Microphone off.";
         public string Transcript { get; private set; }="";
-        public string[] Devices { get; private set; }=Array.Empty<string>();
-        public string SelectedDevice => microphone;
-        public SessionVoice(FixtureDialogue dialogue,CommandGateway gateway,IAudioProvider provider,Transform parent,ISpeechOutput outputDevice=null)
+        public string[] Devices => Array.ConvertAll(input.Devices,d=>d.Name+(d.IsDefault ? " (Windows default)" : ""));
+        public string SelectedDevice => input.SelectedName;
+        public int SelectedInputIndex => Array.FindIndex(input.Devices,d=>d.Id==input.SelectedId);
+        public SessionVoice(FixtureDialogue dialogue,CommandGateway gateway,IAudioProvider provider,Transform parent,ISpeechOutput outputDevice=null,IAudioInput inputDevice=null)
         {
             this.dialogue=dialogue; this.gateway=gateway; this.provider=provider;
             root=new GameObject("Session voice"); root.transform.SetParent(parent);
             speaker=outputDevice ?? new WindowsSpeechOutput();
+            input=inputDevice ?? new WindowsAudioInput();
             dialogue.AttachSpeech(this);
             stopped=gateway.Token.Register(Close);
             AudioSettings.OnAudioConfigurationChanged+=AudioConfigurationChanged;
-            RefreshDevices();
         }
         public void RefreshDevices()
         {
             if(closed || InputBusy || dialogue.Busy) return;
-            Devices=Microphone.devices;
-            if(!Devices.Contains(microphone)) microphone=Devices.FirstOrDefault();
+            SuspendInput(Now); input.Refresh(); inputFault=false;
         }
         public void SelectDevice(int index)
         {
             if(closed || InputBusy || dialogue.Busy || index<0 || index>=Devices.Length) return;
-            microphone=Devices[index];
+            SuspendInput(Now); input.Select(input.Devices[index].Id); inputFault=false; automatic.Reset();
         }
         public bool StartRecording()
         {
             if(closed || InputBusy || !dialogue.CanSubmit || OutputBusy) return false;
-            if(dialogue.Stage==FixtureStage.Acting && !gateway.RoutinePaused) dialogue.Control("pause");
+            if(gateway.Executing && !gateway.RoutinePaused) dialogue.Control("pause");
             inputRevision=dialogue.Revision;
             Transcript="";
-            // Never silently switch to another microphone when the selected device vanishes.
-            if(microphone==null || !Microphone.devices.Contains(microphone))
-            { Status="Selected microphone unavailable. Connect it or refresh and select a device."; return false; }
+            SuspendInput(Now); automatic.Reset();
             try
             {
-                recording=Microphone.Start(microphone,false,SpeechPcm.MaxSeconds,SpeechPcm.Rate);
-                if(recording==null) throw new InvalidOperationException();
-                recordStart=Time.realtimeSinceStartup; lastPosition=0;
+                if(!input.Start()) { Status=input.Status; return false; }
+                recorded.Clear(); manualRecording=true; recordStart=Now;
                 Status="Listening in English (maximum 15 seconds). Finish & send when ready."; return true;
             }
             catch { ReleaseRecording(); Status="Microphone could not start. Check Windows microphone access."; return false; }
@@ -122,19 +145,12 @@ namespace RobotHub
             if(!Recording || closed) return;
             try
             {
-                int position=Math.Max(lastPosition,Microphone.GetPosition(microphone));
-                Microphone.End(microphone);
-                if(position<recording.frequency/4 || position>recording.samples) throw new FormatException();
-                var interleaved=new float[position*recording.channels];
-                if(!recording.GetData(interleaved,0)) throw new FormatException();
-                var mono=new float[position]; double energy=0;
-                for(int i=0;i<position;i++)
-                {
-                    for(int ch=0;ch<recording.channels;ch++) mono[i]+=interleaved[i*recording.channels+ch]/recording.channels;
-                    energy+=mono[i]*mono[i];
-                }
-                if(Math.Sqrt(energy/position)<.003) { Status="No usable speech level detected. Nothing sent."; return; }
-                SubmitWav(SpeechPcm.Wav(mono,recording.frequency),true);
+                input.Poll(); if(!input.Capturing) throw new FormatException();
+                recorded.AddRange(input.Drain());
+                if(recorded.Count<SpeechPcm.Rate/4 || recorded.Count>SpeechPcm.Rate*SpeechPcm.MaxSeconds) throw new FormatException();
+                double energy=0; foreach(float value in recorded) energy+=value*value;
+                if(Math.Sqrt(energy/recorded.Count)<.003) { Status="No usable speech level detected. Nothing sent."; return; }
+                SubmitWav(SpeechPcm.Wav(recorded.ToArray(),SpeechPcm.Rate),true);
             }
             catch { Status="Recording unavailable or too short. Nothing sent."; }
             finally { ReleaseRecording(); }
@@ -145,22 +161,27 @@ namespace RobotHub
             if(closed || transcription!=null || !dialogue.CanSubmit) return false;
             if(fromRecording && inputRevision!=dialogue.Revision) { Status="Recording discarded after a session control change."; return false; }
             if(!fromRecording) inputRevision=dialogue.Revision;
-            transcription=provider.Transcribe(wav,cancellation.Token);
-            Observe(transcription); operationStart=Time.realtimeSinceStartup;
+            input.Stop(); automatic.Reset();
+            submittedAudio=(byte[])wav.Clone();
+            try { transcription=provider.Transcribe(submittedAudio,cancellation.Token); }
+            catch { ClearSubmittedAudio(); Status="Transcription could not start. No command submitted."; return false; }
+            Observe(transcription); operationStart=Now;
             Status="Transcribing English audio…"; return true;
         }
         public void DiscardRecording()
         { if(!Recording) return; ReleaseRecording(); Status="Recording discarded. Nothing sent."; }
         void ReleaseRecording()
         {
-            if(recording==null) return;
-            Microphone.End(microphone); UnityEngine.Object.Destroy(recording); recording=null;
+            if(!manualRecording) return;
+            input.Stop(); recorded.Clear(); manualRecording=false;
+            automatic.Reset(); rearmAfter=Now+.35f;
         }
         static void Observe(Task task) { task.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted); }
         public Task Speak(string text,CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if(closed || Recording || transcription!=null || playback!=null) throw new InvalidOperationException("Audio busy.");
+            SuspendInput(Now);
             playback=new TaskCompletionSource<bool>();
             LastSpeechFailureCode="none";
             speechCancellation=CancellationTokenSource.CreateLinkedTokenSource(token,cancellation.Token);
@@ -168,11 +189,14 @@ namespace RobotHub
             speechInterrupted=speechCancellation.Token.Register(()=>interruption.Cancelled=true);
             try { synthesis=provider.Synthesize(text,speechCancellation.Token); Observe(synthesis); }
             catch(Exception e) { LastSpeechFailureCode=OpenAiTrainerProvider.FailureCode(e); CancelSpeechRequest(); playback.TrySetException(e); var failed=playback.Task; playback=null; return failed; }
-            operationStart=Time.realtimeSinceStartup; Status="Preparing AI-generated speech…";
+            operationStart=Now; Status="Preparing AI-generated speech…";
             return playback.Task;
         }
         public void Tick()
+        { TickAt(Time.realtimeSinceStartup); }
+        internal void TickAt(float now)
         {
+            clockNow=now; hasClock=true;
             if(closed) return;
             if(speechInterruption?.Cancelled==true)
             {
@@ -181,29 +205,20 @@ namespace RobotHub
             }
             stopListener?.Tick();
             if(closed) return;
-            if(Time.realtimeSinceStartup>=healthCheck)
+            if(now>=healthCheck)
             {
-                healthCheck=Time.realtimeSinceStartup+.25f;
+                healthCheck=now+.25f;
                 if(speaker.SelectedId!=null && !speaker.Available)
                 { FailAndStop("Selected output disconnected, muted or unavailable. Session stopped; check devices."); return; }
             }
-            if(Recording)
-            {
-                int position=Microphone.GetPosition(microphone);
-                lastPosition=Math.Max(lastPosition,position);
-                if(Time.realtimeSinceStartup-recordStart>2 && lastPosition==0)
-                { DiscardRecording(); Status="Microphone delivered no samples. Check device/access."; }
-                else if(Time.realtimeSinceStartup-recordStart>=SpeechPcm.MaxSeconds-.1f)
-                { DiscardRecording(); Status="15-second recording limit reached. Nothing sent; try a shorter turn."; }
-                else if(lastPosition>0 && !Microphone.IsRecording(microphone))
-                { DiscardRecording(); Status="Microphone disconnected or stopped. Recording discarded."; }
-            }
+            TickInput(now);
             if(transcription!=null)
             {
                 if(!transcription.IsCompleted)
-                { if(Time.realtimeSinceStartup-operationStart>35) FailAndStop("Transcription timed out. Session stopped."); return; }
+                { if(Now-operationStart>35) FailAndStop("Transcription timed out. Session stopped."); return; }
                 var task=transcription; transcription=null;
-                LastTranscriptionSeconds=Time.realtimeSinceStartup-operationStart;
+                ClearSubmittedAudio();
+                LastTranscriptionSeconds=Now-operationStart;
                 if(task.IsCanceled || task.IsFaulted)
                 { Status="Transcription failed ("+OpenAiTrainerProvider.FailureCode(task.Exception)+"). No command submitted."; return; }
                 if(inputRevision!=dialogue.Revision) { Status="Old transcription discarded after a session control change."; return; }
@@ -217,9 +232,9 @@ namespace RobotHub
             if(synthesis!=null)
             {
                 if(!synthesis.IsCompleted)
-                { if(Time.realtimeSinceStartup-operationStart>35) FailSpeech("request-timeout"); return; }
+                { if(Now-operationStart>35) FailSpeech("request-timeout"); return; }
                 var task=synthesis; synthesis=null;
-                LastSynthesisSeconds=Time.realtimeSinceStartup-operationStart;
+                LastSynthesisSeconds=Now-operationStart;
                 if(task.IsCanceled || task.IsFaulted) { FailSpeech(task.IsCanceled ? "cancelled" : OpenAiTrainerProvider.FailureCode(task.Exception)); return; }
                 try
                 {
@@ -228,9 +243,9 @@ namespace RobotHub
                 }
                 catch { FailSpeech(); }
             }
-            if(playing && Time.realtimeSinceStartup-playStart>.1f)
+            if(playing && Now-playStart>.1f)
             {
-                float elapsed=Time.realtimeSinceStartup-playStart;
+                float elapsed=Now-playStart;
                 if(elapsed>outputDuration+3) { FailSpeech(); return; }
                 if(outputPlayback.IsCompleted)
                 {
@@ -241,12 +256,67 @@ namespace RobotHub
                 }
             }
         }
+        void TickInput(float now)
+        {
+            if(Recording)
+            {
+                input.Poll();
+                if(!input.Capturing || !input.Available)
+                { DiscardRecording(); inputFault=true; Status=input.Status; return; }
+                recorded.AddRange(input.Drain());
+                if(recorded.Count>=SpeechPcm.Rate*SpeechPcm.MaxSeconds || now-recordStart>=SpeechPcm.MaxSeconds)
+                { DiscardRecording(); Status="15-second recording limit reached. Nothing sent; try a shorter turn."; }
+                else if(inputRevision!=dialogue.Revision)
+                { DiscardRecording(); Status="Recording discarded after a session control change."; }
+                return;
+            }
+            if(!automatic.Enabled) return;
+            bool allowed=dialogue.CanSubmit && !OutputBusy && transcription==null;
+            if(!allowed) { SuspendInput(now); return; }
+            if(inputFault || now<rearmAfter) return;
+            if(!speaker.Available)
+            { inputFault=true; input.Stop(); automatic.Reset(); Status="No usable output. Choose an output in Audio options before listening."; return; }
+            if(input.Capturing && inputRevision!=dialogue.Revision)
+            { input.Stop(); automatic.Reset(); rearmAfter=now+.35f; Status="Speech discarded after a session control change."; return; }
+            if(!input.Capturing)
+            {
+                captureEpoch=automatic.Reset();
+                inputRevision=dialogue.Revision;
+                if(!input.Start()) { inputFault=true; Status=input.Status+" Use Audio options to retry."; return; }
+                Status="Listening automatically · English. Speak; a quiet gap sends your turn.";
+            }
+            input.Poll();
+            if(!input.Capturing || !input.Available)
+            { inputFault=true; automatic.Reset(); Status=input.Status+" Use Audio options to retry."; return; }
+            var samples=input.Drain();
+            if(!input.Capturing || !input.Available)
+            { inputFault=true; automatic.Reset(); Status=input.Status; return; }
+            var decision=automatic.Push(samples,input.SampleRate,captureEpoch,true);
+            Array.Clear(samples,0,samples.Length);
+            if(decision.SpeechStarted)
+            {
+                if(gateway.Executing && !gateway.RoutinePaused) dialogue.Control("pause");
+                inputRevision=dialogue.Revision; Transcript="";
+                Status="Hearing your turn… Movement stays paused until explicit Resume.";
+            }
+            if(decision.Wav!=null)
+            {
+                input.Stop();
+                if(decision.Reason=="maximum-duration")
+                { automatic.Reset(); inputFault=true; Status="15-second turn limit reached. Nothing sent. Retry listening in Audio options."; }
+                else SubmitWav(decision.Wav,true);
+                Array.Clear(decision.Wav,0,decision.Wav.Length);
+            }
+            else if(decision.Discarded) Status="Short or unusable sound discarded. Listening continues.";
+        }
         void BeginOutput(byte[] pcm)
         {
             outputDuration=(float)pcm.Length/(SpeechPcm.Rate*2);
             outputPlayback=speaker.Play(pcm); Observe(outputPlayback);
-            playing=true; playStart=Time.realtimeSinceStartup;
+            playing=true; playStart=Now;
         }
+        void ClearSubmittedAudio()
+        { if(submittedAudio!=null) Array.Clear(submittedAudio,0,submittedAudio.Length); submittedAudio=null; }
         void ReleaseOutput()
         { speaker.Stop(); outputPlayback=null; playing=false; }
         void CancelSpeechRequest()
@@ -270,13 +340,15 @@ namespace RobotHub
             AudioSettings.OnAudioConfigurationChanged-=AudioConfigurationChanged;
             try { cancellation.Cancel(); } catch(AggregateException) { }
             CancelSpeechRequest();
+            automatic.SetEnabled(false); input.Stop();
             ReleaseRecording(); ReleaseOutput();
             playback?.TrySetCanceled(); playback=null; transcription=null; synthesis=null; Transcript="";
-            Status="Voice stopped. Microphone off; session audio cleared.";
+            ClearSubmittedAudio();
+            Status=input.Capturing ? "Voice cancelled; microphone release unresolved. Retry STOP before starting another session." : "Voice stopped. Microphone off; session audio cleared.";
         }
         public void Dispose()
         {
-            Close(); stopped.Dispose(); speaker.Dispose(); provider.Dispose(); cancellation.Dispose();
+            Close(); input.Dispose(); stopped.Dispose(); speaker.Dispose(); provider.Dispose(); cancellation.Dispose();
             if(Application.isPlaying) UnityEngine.Object.Destroy(root); else UnityEngine.Object.DestroyImmediate(root);
         }
     }

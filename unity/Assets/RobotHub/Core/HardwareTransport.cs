@@ -17,7 +17,7 @@ namespace RobotHub.Hardware
     [Serializable] public sealed class HardwareEvent
     {
         public int protocol;
-        public string generation, kind, request, instance, version, result, message, summary;
+        public string generation, kind, request, instance, version, result, message, summary, stage, code;
         public long sequence;
         public double position, age_seconds;
         public bool capability, control_ready, control_owned;

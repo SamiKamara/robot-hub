@@ -195,7 +195,7 @@ namespace RobotHub
             if(!owned.StandOnly && GUILayout.Button("Operator test: reviewed preset",button)) owned.Execute();
             GUI.enabled=true;
             if(!owned.StandOnly && SelectedHardwareProvider.RequiresControlAcquisition)
-                GUILayout.Label(owned.PresetDescription+". Pitch requires a completed standard stand. Operator test: stand returns to SDK neutral.",body);
+                GUILayout.Label(owned.PresetDescription+". One pitch attempt per H1 session after completed standard stand. Further pitch requires STOP, verified release and a new connection. Operator test: stand returns to SDK neutral; it does not rearm pitch.",body);
             if(owned.StandOnly) GUILayout.Label("Stand-only trial: custom body-pitch motion is disabled.",body);
             GUILayout.Label("H1 trial only. Trainer hardware actions remain disabled until physical qualification.",body);
             if(SelectedHardwareProvider.RequiresControlAcquisition)
@@ -315,6 +315,13 @@ namespace RobotHub
                             if(!current.CanMove || !current.Execute()) throw new Exception("Fixture preset unavailable: "+robot+"/"+mode+" "+current.Feedback);
                         }
                         yield return new WaitForSecondsRealtime(.1f);
+                        if(mode=="pitch-gate")
+                        {
+                            deadline=Time.realtimeSinceStartup+5;
+                            while(!current.CanMove && Time.realtimeSinceStartup<deadline) {current.Poll();yield return null;}
+                            if(!current.CanMove || current.CanExecutePreset || current.Execute())
+                                throw new Exception("Packaged pitch completion/permissive telemetry rearmed the one-trial session.");
+                        }
                         if(mode=="normal" && captureDirectory!=null)
                         {
                             yield return new WaitForEndOfFrame();

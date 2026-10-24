@@ -1,5 +1,41 @@
 # Decisions
 
+## 2026-10-25 — Accept simulated microphone voice and defer guarded Spot physical regression
+
+The owner confirms both simulated voice interfaces work with a real microphone
+and asks to mark P08-Z complete. Accept that functional owner report together
+with the controlled regressions; do not invent detailed per-case observations,
+devices, timings or research results. P09 is the next implementation package.
+
+For HW-S-PITCH-006 the owner requests a conservative robot-free mitigation and
+explicitly asks that missing robot verification no longer delay later development.
+Use one pitch delivery attempt per H1 hardware session, independently latched in
+Unity and the bridge before delivery, and refuse a target already within the
+reviewed tolerance. No completion, timer, neutral stand or new request ID rearms
+the session. STOP/verified release and a fresh connection are required for a new
+trial. Do not enlarge motion bounds or weaken stop/ownership/readiness guards.
+
+After offline acceptance, close the H1-S development handoff using the already
+recorded original physical subtests and move the changed-control regression to
+the next suitable robot/H2 preparation. HW-S-PITCH-006 becomes mitigated with
+deferred physical verification, nonblocking for P09 and independent later software
+or preparation work. Its original exact cause is still unproven. Physical H2
+qualification/participant use must still qualify the affected action; neither
+new hardware success nor a failure-free real robot is inferred from the deferral.
+
+## 2026-10-24 — Maintain the latest-build Desktop shortcut on both development machines
+
+The owner requests the existing latest-tested-build Desktop workflow on the
+current `C:/Users/Sami/` machine, in addition to the earlier `C:/Users/samin/`
+machine. Maintain `Robot Hub - Latest Build.lnk` independently on each development
+machine whenever preparing Windows builds. Resolve Windows Desktop and the
+current checkout rather than copying another machine's absolute paths. Target
+the complete passing artifact at `builds/latest/windows/RobotHub.exe`, use its
+containing directory as working directory and leave arguments empty. Verify
+manifest integrity and a responsive normal launch through the shortcut before
+handoff; preserve the previous tested build if replacement checks fail. Generated
+builds and shortcuts remain outside Git and are not supplied by a fresh clone.
+
 ## 2026-10-22 — Reported Spot stand result and remaining H1 trial controls
 
 Owner-reported physical success covers Hub acquire/motors/stand/STOP/shutdown/

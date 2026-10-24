@@ -354,6 +354,8 @@ class SpotSDK:
         angles = geometry.to_euler_zxy(measured.rot.to_proto())
         roll, pitch, yaw = angles.roll, angles.pitch, angles.yaw
         duration = abs(profile.target - pitch) / profile.rate
+        if abs(profile.target - pitch) <= profile.tolerance:
+            raise BridgeError("Pitch is already within the reviewed target tolerance; no trajectory is sent.")
         if duration <= 0 or duration >= profile.timeout:
             raise BridgeError("Reviewed pitch/rate cannot complete inside the command timeout.")
         rotation = geometry.EulerZXY(yaw=yaw, roll=roll, pitch=profile.target).to_quaternion()
@@ -457,6 +459,7 @@ class SpotBridge:
         self.was_motion_ready = False
         self.actuation_attempted = False
         self.standing_verified = False
+        self.pitch_attempted = False  # One H1 pitch delivery attempt per bridge session; never rearm on feedback/stand.
         self.startup_stage = "validation"
         self.startup_progress = None
         self.pending_stop_generations = set()
@@ -703,7 +706,9 @@ class SpotBridge:
             position=position, age_seconds=age, capability=self.capability(sample), control_ready=self.ready(sample) and not powering,
             power_on_allowed=self.can_power_on(sample),
             acquire_allowed=self.can_acquire(sample),
-            pitch_allowed=bool(not self.profile.stand_only and self.standing_verified and self.ready(sample)) if self.profile else False,
+            pitch_allowed=bool(not self.profile.stand_only and not self.pitch_attempted and self.active is None
+                and self.standing_verified and self.ready(sample)
+                and abs(self.profile.target - sample["position"]) > self.profile.tolerance) if self.profile else False,
             fault_test_allowed=self.can_test_lease_loss(sample),
             motors_on=sample["powered"], motors_off=sample["power_off"],
             velocity=sample["velocity"] if number(sample["velocity"]) else 0.0,
@@ -798,6 +803,8 @@ class SpotBridge:
         self.require_sdk()
         if not request or request in self.seen_requests:
             raise BridgeError("Motion requires a new nonempty request identifier; movement is never replayed.")
+        if self.profile and preset == self.profile.preset and not self.profile.stand_only and self.pitch_attempted:
+            raise BridgeError("One pitch attempt per H1 session. STOP, verify release and reconnect before another trial.")
         if self.active is not None:
             raise BridgeError("Only one operator movement may be in flight.")
         sample = self.read_sample()
@@ -807,12 +814,16 @@ class SpotBridge:
             raise BridgeError("Only the reviewed stand or body-pitch preset is allowed.")
         if preset != self.profile.stand_preset and not self.standing_verified:
             raise BridgeError("Complete the explicit standard stand test before custom pitch motion.")
+        if preset != self.profile.stand_preset and abs(self.profile.target - sample["position"]) <= self.profile.tolerance:
+            raise BridgeError("Pitch is already within the reviewed target tolerance; no trajectory is sent.")
         target = 0.0 if preset == self.profile.stand_preset else self.profile.target
         if not self.profile.stand_only and abs(target - sample["position"]) > self.profile.maximum_delta:
             raise BridgeError("The selected movement exceeds the reviewed single-test displacement.")
         if not self.profile.stand_only and preset == self.profile.preset and abs(self.profile.target - sample["position"]) / self.profile.rate >= self.profile.timeout:
             raise BridgeError("Reviewed pitch/rate cannot complete inside the command timeout.")
         self.actuation_attempted = True
+        if preset != self.profile.stand_preset:
+            self.pitch_attempted = True  # Consume before SDK delivery, including ambiguous failure; no timer-based retry.
         if preset == self.profile.stand_preset:
             self.standing_verified = False
         self.seen_requests.add(request)  # Before RPC: ambiguous dispatch is never replayed.

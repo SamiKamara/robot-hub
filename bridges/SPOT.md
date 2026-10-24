@@ -1,9 +1,24 @@
 # Spot H1 bridge and operator procedure
 
+## One pitch attempt per session (2026-10-25)
+
+HW-S-PITCH-006 has a conservative software mitigation: the app and bridge each
+consume one pitch attempt before delivery. Completion, a different request ID,
+elapsed time or a later standard stand never rearms it. Another pitch trial needs
+STOP, verified safe shutdown/release and a new connection/session with a completed
+standard stand. A measured pitch already inside the reviewed target tolerance is
+rejected before any pose command; the SDK trajectory builder checks this too.
+No physical limits or STOP/ownership checks are relaxed. This is tested offline;
+the original poll-error cause and this mitigation's physical regression remain
+unverified. Owner-approved deferral makes that follow-up nonblocking for P09 and
+other independent software work; qualify the changed control path before H2 use.
+
 ## Remaining H1 trials (2026-10-22)
 
 The owner confirms physical motor startup, standard stand, STOP, shutdown and
-release succeeded. Additional pitch and failure trials remain unperformed. The
+release succeeded. This dated preparation text is superseded by the later
+22 October measured pitch/owner-reported test results and the 25 October
+one-trial software mitigation above. The
 packaged **H1_SPOT_OPERATOR.md** beside this bridge has the button-by-button
 procedure for pitch/neutral, mid-motion STOP, motors-off network interruption,
 lease check-in interruption and manual radio-cutoff evidence.

@@ -6,7 +6,7 @@ completion; STOP holds. Catalog revision: `reachy-relaxed-motions-v3`.
 Historical T-pose geometry notes are superseded; see the current pose evidence
 in `docs/testing/RELAXED_POSE.md` (from the Robot Hub root).
 
-**P05 credential milestone implemented and tested:** save the API key in Settings / AI provider, reload it on future starts, and replace/remove it there. One Windows-protected key serves both robots; provider/model preferences are scoped. See [local credentials](docs/architecture/LOCAL_CREDENTIALS.md) and [live setup](docs/testing/LIVE_OPENAI_SETUP.md). Saved-key OpenAI text-to-action checks now pass on both simulations; see [live evidence](docs/testing/P05_LIVE.md). P05 preview integration now includes bounded session memory and two passing 70-check live runs with synthetic wording review. See [context evidence](docs/testing/P05_CONTEXT.md). The accepted P06/P08 build uses an English manual-turn speech preview; [historical speech evidence](docs/testing/P06_SPEECH.md). **P08-Z automatic hands-free voice is bundled in the tested Spot preparation build, with controlled and native endpoint regressions. Full automatic live speech and human acoustic acceptance remain pending.** See [automatic voice](docs/architecture/AUTOMATIC_VOICE.md) and [pending acceptance](docs/testing/P08_AUTOMATIC_VOICE.md).
+**P05 credential milestone implemented and tested:** save the API key in Settings / AI provider, reload it on future starts, and replace/remove it there. One Windows-protected key serves both robots; provider/model preferences are scoped. See [local credentials](docs/architecture/LOCAL_CREDENTIALS.md) and [live setup](docs/testing/LIVE_OPENAI_SETUP.md). Saved-key OpenAI text-to-action checks now pass on both simulations; see [live evidence](docs/testing/P05_LIVE.md). P05 preview integration now includes bounded session memory and two passing 70-check live runs with synthetic wording review. See [context evidence](docs/testing/P05_CONTEXT.md). The accepted P06/P08 build uses an English manual-turn speech preview; [historical speech evidence](docs/testing/P06_SPEECH.md). **P08-Z automatic hands-free voice is bundled in the tested Spot preparation build, with controlled and native endpoint regressions. P08-Z is accepted for simulation: the owner confirms both real-microphone interfaces work, recorded 2026-10-25.** See [automatic voice](docs/architecture/AUTOMATIC_VOICE.md) and [pending acceptance](docs/testing/P08_AUTOMATIC_VOICE.md).
 
 
 One Unity application, managed from the Gradu repository. Startup: **robot → application → session configuration**, with simulation as default.
@@ -16,10 +16,13 @@ One Unity application, managed from the Gradu repository. Startup: **robot → a
 
 Start with [AGENTS.md](AGENTS.md), [PROJECT_PLAN.md](PROJECT_PLAN.md), [CURRENT.md](docs/status/CURRENT.md) and [ROADMAP.md](docs/status/ROADMAP.md). Module specifications are under `modules/robots/`. Additional robots and applications can be registered later; no extra implementation is included now.
 
-Choose a robot and its application, keep Simulation selected, then Start local simulation. Reachy offers five named exercises, a three-movement desk break, completed-exercise repeat and celebration. Spot offers configured station travel, one to three walking rounds, one to three robot push-up-like demonstrations, pace and celebration. P08 adds application-authored step narration, pause/resume, skip and explicit recovery in both simulated trainer sessions; see [session behavior and evidence](docs/testing/P08_SESSIONS.md). STOP holds the current pose and ends the session; New simulation starts fresh. Failure injection controls are below the motion controls. The Hardware view provides operator connection/readback and reviewed H1 controls; trainer hardware actions remain disabled. P09 implements the full hardware trainer path, while H1/H2 physical qualification remains pending. P08-Z changes English voice to automatic half-duplex turns in ready live simulations; the Desktop build includes those changes and the tested Spot startup repair. See [pre-lab acceptance](docs/testing/SPOT_READBACK_PREPARATION_2026-10-13.md); full P08-Z live speech/human acceptance remains open.
+Choose a robot and its application, keep Simulation selected, then Start local simulation. Reachy offers five named exercises, a three-movement desk break, completed-exercise repeat and celebration. Spot offers configured station travel, one to three walking rounds, one to three robot push-up-like demonstrations, pace and celebration. P08 adds application-authored step narration, pause/resume, skip and explicit recovery in both simulated trainer sessions; see [session behavior and evidence](docs/testing/P08_SESSIONS.md). STOP holds the current pose and ends the session; New simulation starts fresh. Failure injection controls are below the motion controls. The Hardware view provides operator connection/readback and reviewed H1 controls; trainer hardware actions remain disabled. P09 implements the full hardware trainer path, while H1/H2 physical qualification remains pending. P08-Z changes English voice to automatic half-duplex turns in ready live simulations; the Desktop build includes those changes and the tested Spot startup repair. See [pre-lab acceptance](docs/testing/SPOT_READBACK_PREPARATION_2026-10-13.md); P08-Z's basic simulation microphone acceptance is now complete; see the 2026-10-25 acceptance record.
 
-On the development PC, open **Robot Hub - Latest Build** on the Desktop. It points
-to the latest tested complete build in `builds/latest/windows/`, starts normally
+On either development PC, open **Robot Hub - Latest Build** on its Windows Desktop.
+Each machine maintains its own shortcut to the latest locally tested complete
+build in that checkout's `builds/latest/windows/`, updated after passing Windows
+build checks. This includes the `C:/Users/Sami/` machine added on 2026-10-24 and
+the earlier `C:/Users/samin/` machine. The shortcut starts normally
 and does not require a terminal. Select a robot and application, then open
 Settings / AI provider to save the key and provider/model selection. Save sends
 no request; Test connection explicitly sends a fixed greeting to OpenAI.
@@ -37,7 +40,8 @@ is preparation history and now points to the reported facts.
 
 Requirements: Windows, Python 3.10+ and Unity **2022.3.62f3** with Windows standalone support and a working editor license. No pip packages, robot SDK or cloud keys are needed for the shell or these local simulations. The editor defaults to Unity Hub's standard Windows installation path; set `UNITY_EDITOR` if installed elsewhere. Close the project's editor before batch commands.
 
-From `C:/Users/samin/Desktop/Gradu/robot-hub`:
+From this checkout's `robot-hub/` directory (for example,
+`C:/Users/Sami/Desktop/gradu/robot-hub` on the machine added on 2026-10-24):
 
 ```powershell
 python tools/task.py doctor

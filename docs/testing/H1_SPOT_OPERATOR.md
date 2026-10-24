@@ -1,9 +1,21 @@
 # H1-S operator procedure
 
+## Current repeat protection (2026-10-25)
+
+Only one custom pitch attempt is admitted per H1 hardware session, independently
+enforced by the app and Python bridge before delivery. Completion, repeated clicks,
+new request IDs, waiting or a neutral stand cannot rearm it. For another trial,
+STOP, verify safing/release, reconnect and complete a new standard stand. If already
+inside the reviewed target tolerance, no pitch trajectory is sent. The protection
+is offline-tested; its physical regression is deferred to the next appropriate
+robot access and remains separate from the original successful H1 evidence.
+
 ## Remaining H1-S trials prepared on 2026-10-22
 
 The owner has already confirmed the physical motor/standard-stand/STOP/shutdown/
-release path succeeded. The following are separate **unperformed** trials. Use
+release path succeeded. This is the original preparation procedure: later measured
+pitch and owner-reported remaining test results supersede its old pending labels.
+Use
 the newest tested artifact in CURRENT.md. The app never runs these tests on connect.
 Every hardware session writes a whitelisted local JSONL trace under
 `%LOCALAPPDATA%/RobotHub/H1/`; its path is displayed in the operator view. It records
@@ -33,6 +45,9 @@ alongside that trace; telemetry alone cannot report what the operator observed.
 5. Press **Operator test: stand** to request SDK neutral separately. Then **STOP**
    and **Disconnect / Complete cleanup**. Record physical pitch/return, feedback,
    end posture, stop/shutdown and release. A repeated target is never auto-dispatched.
+   A neutral stand does not permit a second pitch in this session. For the
+   deferred guard regression, verify repeated clicks produce no new pitch request,
+   then complete cleanup; run any new physical pitch only in a new session.
 
 ### B. STOP during pitch
 

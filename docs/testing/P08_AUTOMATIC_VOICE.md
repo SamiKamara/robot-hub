@@ -1,4 +1,18 @@
-# P08-Z automatic voice acceptance draft
+# P08-Z automatic voice acceptance — complete for simulation
+
+**Current status, recorded 2026-10-25: accepted.** The owner reports both
+simulated trainers working with a real microphone and explicitly accepts this
+phase. Controlled voice/lifecycle regressions and published build evidence are
+combined with that functional report in
+[the acceptance record](P08_AUTOMATIC_VOICE_ACCEPTANCE_2026-10-25.md).
+Continue P09; do not retain the former basic microphone-acceptance blocker.
+Physical voice, hardware qualification and research evaluation remain separate.
+
+## Historical preparation draft (2026-10-04 to 2026-10-13)
+
+The checklist below preserves the earlier draft and its then-pending labels.
+It is superseded by the dated acceptance record above and is not the current
+next-task list. It does not retroactively claim detailed human observations.
 
 Prepared 2026-10-04; build/regression record updated 2026-10-13. **Implemented and
 bundled in the tested Spot preparation build; full P08-Z acceptance pending.**

@@ -24,6 +24,7 @@ namespace RobotHub.Hardware
         bool capability, controlReady, identityMatches, controlOwned, wasReady;
         bool pollOutstanding, receivedState;
         bool acquisitionAttempted, ownershipObserved, motionAttempted;
+        bool pitchTrialAttempted;
         string selectedPreset, statusFeedback = "Read-only hardware connection has not started.";
         public const double SpotStartupTimeout = 25;
         public const double OtherStartupTimeout = 15;
@@ -83,7 +84,7 @@ namespace RobotHub.Hardware
             Context.RobotId == "spot" && Gate != null && connection.profile.estop_verified &&
             capability && acquireAllowed && identityMatches && !controlReady && Fresh();
         public bool StandOnly => Context.RobotId=="spot" && connection.profile.stand_only;
-        public bool CanExecutePreset => CanMove && !StandOnly && (Context.RobotId!="spot" || pitchAllowed);
+        public bool CanExecutePreset => CanMove && !StandOnly && (Context.RobotId!="spot" || (pitchAllowed && !pitchTrialAttempted));
         public string PresetDescription => connection.profile.preset+" · target "+
             (connection.profile.target*180/Math.PI).ToString("F2",CultureInfo.InvariantCulture)+"° · rate "+
             (connection.profile.rate*180/Math.PI).ToString("F2",CultureInfo.InvariantCulture)+"°/s";
@@ -383,6 +384,10 @@ namespace RobotHub.Hardware
         void IHardwareBridge.Move(Guid owner, Guid request, string preset)
         {
             controlAttempted = true; motionAttempted = true;
+            // Latch before transport delivery. Fresh/stale native state, completion,
+            // rejection and a later standard stand cannot rearm this H1 session.
+            if(Context.RobotId=="spot" && (selectedPreset ?? preset)!=connection.profile.stand_preset)
+                pitchTrialAttempted=true;
             transport.Send(Request("move", request, selectedPreset ?? preset));
         }
         void IHardwareBridge.Stop(Guid owner, Guid request)

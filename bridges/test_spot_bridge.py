@@ -683,6 +683,51 @@ class BridgeChecks(unittest.TestCase):
         self.assertEqual(self.sdk.calls.count("stand"), 1)  # Only the completed setup stand.
         self.assertNotIn("pose", self.sdk.calls)
 
+    def test_pitch_is_one_attempt_per_session_during_and_after_completion_or_neutral_stand(self):
+        self.ready()
+        self.assertTrue(self.send("poll")[0]["pitch_allowed"])
+        self.assertEqual(self.send("move", request="first-pitch", preset="synthetic-pitch")[0]["result"], "Accepted")
+        self.assertFalse(self.send("poll")[0]["pitch_allowed"])
+        before = list(self.sdk.calls)
+        for index in range(10):
+            self.assertEqual(self.send("move", request=f"rapid-{index}", preset="synthetic-pitch")[0]["result"], "Rejected")
+        self.assertEqual(self.sdk.calls, before)  # Repeated clicks cannot even start extra read RPCs.
+        self.sdk.command_complete = True
+        self.sdk.data["position"] = 0.02
+        self.assertEqual(self.send("poll")[-1]["result"], "Completed")
+        self.assertEqual(self.send("move", request="neutral", preset="stand")[0]["result"], "Accepted")
+        self.sdk.data["position"] = 0.0
+        self.assertEqual(self.send("poll")[-1]["result"], "Completed")
+        self.assertFalse(self.send("poll")[0]["pitch_allowed"])
+        self.assertEqual(self.send("move", request="after-neutral", preset="synthetic-pitch")[0]["result"], "Rejected")
+        self.assertEqual(self.sdk.calls.count("pose"), 1)
+        self.assertEqual(self.send("stop", request="stop")[0]["result"], "Accepted")
+        self.assertEqual(self.sdk.calls.count("safe_stop"), 1)
+
+    def test_pitch_ambiguous_delivery_consumes_trial_and_preserves_stop(self):
+        self.ready()
+        def ambiguous_pose(sample, profile):
+            self.sdk.calls.append("pose")
+            raise ConnectionError("synthetic-password must remain private")
+        self.sdk.pose = ambiguous_pose
+        event = self.send("move", request="ambiguous-pitch", preset="synthetic-pitch")[0]
+        self.assertEqual(event["kind"], "error")
+        self.assertTrue(self.bridge.pitch_attempted)
+        self.assertNotIn("synthetic-password", json.dumps(event))
+        self.assertEqual(self.send("move", request="retry", preset="synthetic-pitch")[0]["result"], "Rejected")
+        self.assertEqual(self.sdk.calls.count("pose"), 1)
+        self.assertEqual(self.send("stop", request="stop")[0]["result"], "Accepted")
+        self.assertIn("safe_stop", self.sdk.calls)
+
+    def test_pitch_already_inside_reviewed_tolerance_never_sends_a_trajectory(self):
+        self.ready()
+        for offset in (-0.004, 0.0, 0.004):
+            self.sdk.data["position"] = reviewed_profile()["target"] + offset
+            self.assertFalse(self.send("poll")[0]["pitch_allowed"])
+            self.assertEqual(self.send("move", request=f"near-{offset}", preset="synthetic-pitch")[0]["result"], "Rejected")
+        self.assertNotIn("pose", self.sdk.calls)
+        self.assertFalse(self.bridge.pitch_attempted)  # No command delivery was attempted.
+
     def test_timeout_fault_does_not_resume_and_release_stays_blocked(self):
         self.ready()
         self.send("move", request="m", preset="synthetic-pitch")
@@ -1400,6 +1445,17 @@ bridge.run()
         self.assertAlmostEqual(bridge.seconds(end.time_since_reference), 2.0)
         from bosdyn import geometry
         self.assertAlmostEqual(geometry.to_euler_zxy(end.pose.rotation).pitch, p.target)
+
+    def test_actual_pose_refuses_zero_or_near_target_trajectory_before_sdk_command(self):
+        from unittest.mock import Mock
+        p = bridge.Profile.parse(reviewed_profile())
+        adapter = bridge.SpotSDK()
+        adapter.command_client = Mock()
+        for offset in (-0.004, 0.0, 0.004):
+            measured = SE3Pose(0.1, 0.2, 0.3, Quat.from_pitch(p.target + offset))
+            with self.assertRaises(bridge.BridgeError):
+                adapter.pose({"pose": measured}, p)
+        adapter.command_client.robot_command.assert_not_called()
 
     def test_actual_safe_stop_is_safe_power_off_and_feedback_is_measured(self):
         from unittest.mock import Mock

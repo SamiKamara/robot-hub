@@ -1,5 +1,14 @@
 # Spot → Exercise Trainer Software
 
+Current handoff, 2026-10-25: P08-Z is accepted for simulation by the owner's
+real-microphone report for both branches. H1-S's development handoff is closed
+on original physical evidence plus the offline-tested one-pitch-session guard;
+new physical regression is explicitly deferred/nonblocking for independent P09
+software work. The next package is P09 full hardware trainer implementation;
+H2-S still qualifies actual actions. See the unified CURRENT/ROADMAP and
+[guard report](../../../../../docs/testing/SPOT_PITCH_GUARD_2026-10-25.md).
+Older dated module notes below retain their original evidence scope.
+
 Updated 2026-10-04. A module of the single Unity application, not an independent project/build. Read [hub plan](../../../../../PROJECT_PLAN.md) and [roadmap](../../../../../docs/status/ROADMAP.md). Stable catalog key: `spot/exercise-trainer`.
 
 The robot provider is shared by all future applications for this robot; trainer persona/session behavior belongs to this application module. Module-specific P02/P07/P08 and H1/H2 gates are tracked only in the unified roadmap. P01 registration and P02 local kinematic preview are implemented and tested. P08 session implementation is now under software/simulation acceptance; full hardware integration remains pending. See the shared simulation architecture/evidence for fidelity limits and source reuse.

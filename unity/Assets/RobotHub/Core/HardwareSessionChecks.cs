@@ -366,6 +366,22 @@ namespace RobotHub
             Require(!f.Session.CanExecutePreset && !f.Session.Execute(),"pitch enabled before native standing confirmation");
             f.State(pitchAllowed:true);
             Require(f.Session.CanExecutePreset && f.Session.Execute(),"confirmed stand did not enable reviewed pitch");
+            Require(!f.Session.Execute() && f.Bridge.Count("move")==1,"rapid pitch click escaped the managed guard");
+            f.Reply("move","Completed"); f.State(pitchAllowed:true);
+            Require(!f.Session.CanExecutePreset && !f.Session.Execute() && f.Bridge.Count("move")==1,
+                "late permissive state or completion rearmed pitch");
+            Require(f.Session.Execute(f.Connection.profile.stand_preset),"explicit neutral stand was blocked by pitch-only latch");
+            f.Reply("move","Completed"); f.State(pitchAllowed:true);
+            Require(!f.Session.Execute() && f.Bridge.Count("move")==2,"neutral stand rearmed the one-trial session");
+            f.Session.CancelPending();
+            Require(f.Bridge.Count("stop")==1,"pitch guard blocked priority STOP");
+            var freshPitch=new Fixture("spot",powerReviewed:true); freshPitch.StartReady();
+            Require(freshPitch.Session.Execute(),"new physical session inherited an old pitch latch");
+            var ambiguousPitch=new Fixture("spot",powerReviewed:true); ambiguousPitch.StartReady();
+            ambiguousPitch.Bridge.ThrowSend=true; ambiguousPitch.Session.Execute();
+            ambiguousPitch.Bridge.ThrowSend=false; ambiguousPitch.State(pitchAllowed:true);
+            Require(!ambiguousPitch.Session.Execute() && ambiguousPitch.Bridge.Count("move")==1,
+                "ambiguous pitch delivery permitted replay");
             f=new Fixture("spot",powerReviewed:true,standOnly:true);
             f.Start(); f.State(false); Require(f.Session.Acquire(),"H1 explicit lease acquisition");
             f.State(false,owned:true,powerAllowed:true,faultAllowed:true);

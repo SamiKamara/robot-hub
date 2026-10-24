@@ -3,8 +3,10 @@
 Specification updated 2026-10-04 for **P08-Z**, a bounded simulation milestone
 between accepted P08-R/P08-S and P09. Implemented and bundled in the tested
 2026-10-13 Spot preparation build with controlled and native endpoint regressions.
-Full automatic live speech and human acoustic acceptance remain pending in
-[P08_AUTOMATIC_VOICE.md](../testing/P08_AUTOMATIC_VOICE.md).
+The owner's successful real-microphone tests on both simulated branches now
+close functional simulation acceptance, recorded 2026-10-25 in
+[the P08-Z acceptance record](../testing/P08_AUTOMATIC_VOICE_ACCEPTANCE_2026-10-25.md).
+Physical voice remains P09; quantitative acoustic and study claims remain separate.
 
 The owner requested automatic voice startup with Windows default input/output and
 explicitly confirmed hands-free listening and automatic speech turns. This newer

@@ -1,6 +1,23 @@
 # Separate H1 preparation records
 
-Status: Robot Hub H1-R/H1-S NOT RUN. Operator hardware views and SDK bridges
+Latest 2026-10-22: Spot's Hub motor/standard-stand/STOP/shutdown/release path
+succeeded physically, as explicitly confirmed by the on-site owner. The local
+stand-only profile and live preflight were prepared for serial spot-BD-21510010,
+robot 5.2.1 / SDK 5.2.0. [Result](SPOT_STAND_RESULT_2026-10-22.md).
+H1-S is partially run; additional pitch and failure/recovery criteria remain open.
+Reachy H1-R is unchanged. The older worksheets below retain dated pending fields;
+use the current result and stand preparation for superseding Spot observations.
+
+2026-10-22 update: [authenticated Spot Hub readback succeeds](SPOT_READBACK_RECOVERY_2026-10-22.md)
+at the observed `10.156.242.6`, serial `spot-BD-21510010`, robot 5.2.1 / SDK 5.2.0.
+The owner reports sufficient space and an independent custom physical radio switch
+that cuts Spot's power. Spot is currently on its back, explaining the near-pi body
+pitch reading; prepare a normal supported starting pose before motor/stand tests.
+The operator extension adds explicit motor startup and external-cutoff review;
+this report is not proof that the radio switch, motor startup or H1 motion/STOP
+has been tested through the Hub. Older dated observations below retain their scope.
+
+Original preparation status: Robot Hub H1-R/H1-S NOT RUN. Operator hardware views and SDK bridges
 are now implemented and tested offline. Install the isolated runtime using
 [SETUP.md](../../bridges/SETUP.md); explicit read-only discovery may fill the
 identity/state blanks. Motion requires every actual reviewed profile/procedure

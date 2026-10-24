@@ -1,6 +1,7 @@
 """Narrow Spot H1 bridge. JSONL stdin/stdout; no robot contact before explicit connect.
 
-SDK imports are lazy. Secrets enter through stdin only. SDK exception text and
+Native imports occur only in the explicitly launched bridge process, before its
+stdin reader starts. Secrets enter through stdin only. SDK exception text and
 protobufs are deliberately never printed. This is not a trainer/navigation bridge.
 """
 from __future__ import annotations
@@ -20,8 +21,12 @@ from dataclasses import dataclass
 
 PROTOCOL = 1
 SDK_VERSION = "5.2.0"
+# Explicit project H1 qualification pairs, not a vendor compatibility guarantee.
+# Keep literal reviewed releases: neither future 5.2.x nor arbitrary 5.x is allowed.
+OPERATOR_ROBOT_VERSIONS = frozenset(("5.2.0", "5.2.1"))
 RPC_TIMEOUT = 3.0
 STARTUP_TIMEOUT = 20.0  # Unity's Spot first-state watchdog is 25 s, including process launch.
+POWER_TIMEOUT = 30.0  # Application deadline, not a physical motion limit.
 MAX_LINE = 32768
 STARTUP_STAGES = frozenset(("validation", "runtime", "authentication", "directory", "time_sync",
                             "identity", "state", "estop_config", "estop_status", "measurement_validation"))
@@ -72,6 +77,10 @@ class Profile:
     stop_velocity_tolerance: float
     stop_samples: int
     stand_preset: str = "stand"
+    power_on_reviewed: bool = False
+    emergency_mode: str = "endpoint"
+    external_stop_description: str = ""
+    stand_only: bool = False
 
     @classmethod
     def parse(cls, raw):
@@ -83,25 +92,46 @@ class Profile:
             raise BridgeError("Review the independent E-stop and safe power-off stop procedure.")
         if raw.get("joint") != "body_pitch" or raw.get("units") != "rad":
             raise BridgeError("Only measured body_pitch in radians is supported by this H1 bridge.")
-        if raw.get("sdk_version") != SDK_VERSION or raw.get("expected_version") != SDK_VERSION:
-            raise BridgeError("Motion requires the reviewed robot release to match the pinned SDK.")
+        if raw.get("sdk_version") != SDK_VERSION or raw.get("expected_version") not in OPERATOR_ROBOT_VERSIONS:
+            raise BridgeError("Motion requires SDK 5.2.0 and a supported H1 operator robot release.")
+        if type(raw.get("stand_only", False)) is not bool:
+            raise BridgeError("Select an explicit stand-only or calibrated pitch test scope.")
+        raw = dict(raw)
+        stand_only = raw.get("stand_only", False)
+        if stand_only:
+            if raw.get("preset") != "stand":
+                raise BridgeError("The stand-only profile allows only the standard SDK stand command.")
+            # These are unused placeholders, not physical pitch limits/targets.
+            # Standard stand delegates posture to the SDK, never to pose().
+            raw.update(minimum=0.0, maximum=0.0, target=0.0, rate=0.0, maximum_delta=0.0, tolerance=0.0)
         numeric = ("minimum", "maximum", "target", "rate", "maximum_delta", "timeout", "freshness", "tolerance",
                    "stop_velocity_tolerance")
         if not all(number(raw.get(k)) for k in numeric):
             raise BridgeError("Finite reviewed bounds, rate, timing and tolerances are required.")
         lo, hi, target = raw["minimum"], raw["maximum"], raw["target"]
-        if not lo < hi or not lo <= target <= hi or not lo <= 0 <= hi:
+        if not stand_only and (not lo < hi or not lo <= target <= hi or not lo <= 0 <= hi):
             raise BridgeError("Pitch bounds must contain the target and neutral stand pitch.")
-        if not all(raw[k] > 0 for k in numeric[3:]):
+        positive = ("timeout", "freshness", "stop_velocity_tolerance") if stand_only else numeric[3:]
+        if not all(raw[k] > 0 for k in positive):
             raise BridgeError("Reviewed rate, timing and tolerances must be positive.")
-        if raw["tolerance"] >= hi - lo:
+        if not stand_only and raw["tolerance"] >= hi - lo:
             raise BridgeError("Position tolerance must be narrower than the reviewed range.")
         if type(raw.get("stop_samples")) is not int or not 2 <= raw["stop_samples"] <= 100:
             raise BridgeError("Use two to one hundred distinct fresh stop samples.")
-        for key in ("preset", "expected_serial", "estop_config_id", "estop_endpoint_id"):
+        emergency_mode = raw.get("emergency_mode", "endpoint")
+        if emergency_mode not in ("endpoint", "external") or type(raw.get("power_on_reviewed", False)) is not bool:
+            raise BridgeError("Select a reviewed independent emergency arrangement and explicit power-on review.")
+        if emergency_mode == "external":
+            description = raw.get("external_stop_description", "")
+            if not isinstance(description, str) or not 5 <= len(description.strip()) <= 256:
+                raise BridgeError("Describe the independently operated external power cutoff.")
+            if not isinstance(raw.get("estop_config_id", ""), str):
+                raise BridgeError("Record the observed E-stop configuration, including an empty configuration.")
+        required_ids = ("preset", "expected_serial") + (("estop_config_id", "estop_endpoint_id") if emergency_mode == "endpoint" else ())
+        for key in required_ids:
             if not isinstance(raw.get(key), str) or not raw[key].strip() or len(raw[key]) > 256:
                 raise BridgeError("Reviewed preset and independent E-stop identifiers are required.")
-        if raw["preset"] == "stand" or raw.get("stand_preset", "stand") != "stand":
+        if (raw["preset"] == "stand" and not stand_only) or raw.get("stand_preset", "stand") != "stand":
             raise BridgeError("Reserve stand for the explicit supported stand test.")
         return cls(**{k: raw[k] for k in cls.__dataclass_fields__ if k in raw})
 
@@ -114,6 +144,7 @@ class SpotSDK:
         self.lease = None
         self.keepalive = None
         self.lease_failed = threading.Event()
+        self.lease_interrupted = threading.Event()
         self.stop_requested = threading.Event()
         self.acquire_state = "not_attempted"
         self.clock = clock
@@ -173,6 +204,7 @@ class SpotSDK:
         from bosdyn.client.robot_id import RobotIdClient
         from bosdyn.client.robot_state import RobotStateClient
         from bosdyn.client.time_sync import TimeSyncClient
+        from bosdyn.client.power import PowerClient
         sdk = bosdyn.client.create_standard_sdk("RobotHub-Spot-H1")
         self.robot = sdk.create_robot(host)
         self.read_rpc("authentication", lambda timeout: self.robot.authenticate(username, password, timeout=timeout))
@@ -181,7 +213,7 @@ class SpotSDK:
         self.stage("directory")
         directory = self.robot.ensure_client(DirectoryClient.default_service_name)
         services = self.read_rpc("directory", directory.list)
-        required = (RobotIdClient, RobotStateClient, EstopClient, LeaseClient, RobotCommandClient, TimeSyncClient)
+        required = (RobotIdClient, RobotStateClient, EstopClient, LeaseClient, RobotCommandClient, TimeSyncClient, PowerClient)
         names = {service.name for service in services}
         if any(client.default_service_name not in names for client in required):
             raise StartupError("directory", "sdk_failure")
@@ -224,6 +256,7 @@ class SpotSDK:
         self.check_stop_pending()
         self.request_timeout()
         self.command_client = self.robot.ensure_client(RobotCommandClient.default_service_name)
+        self.power_client = self.robot.ensure_client(PowerClient.default_service_name)
         # No Lease.take/acquire, E-stop registration/config, power, motion or fault clearing.
 
     def sample(self):
@@ -257,6 +290,7 @@ class SpotSDK:
                       "timeout": seconds(ep.endpoint.timeout)} for ep in estop.endpoints]
         return {"instance": ident.serial_number, "version": f"{ver.major_version}.{ver.minor_version}.{ver.patch_level}",
                 "position": geometry.to_euler_zxy(pose.rot.to_proto()).pitch, "pose": pose,
+                "upright": pose.rot.transform_point(0, 0, 1)[2] > 0,
                 "age_seconds": age, "stamp": seconds(state.kinematic_state.acquisition_timestamp),
                 "velocity": max(abs(v) for v in velocity_values),
                 "powered": state.power_state.motor_power_state == robot_state_pb2.PowerState.STATE_ON,
@@ -283,10 +317,20 @@ class SpotSDK:
             raise
         self.acquire_state = "owned"
         self.keepalive = LeaseKeepAlive(self.lease_client, must_acquire=True, return_at_exit=False,
-                                       warnings=False, on_failure_callback=lambda _: self.lease_failed.set())
+                                       warnings=False, keep_running_cb=lambda: not self.lease_interrupted.is_set(),
+                                       on_failure_callback=lambda _: self.lease_failed.set())
 
     def control_alive(self):
         return self.lease is not None and self.keepalive is not None and self.keepalive.is_alive() and not self.lease_failed.is_set()
+
+    def interrupt_keepalive(self):
+        # Explicit H1 test, admitted only before any actuation and with motors off.
+        if self.keepalive is None:
+            raise BridgeError("No owned lease keepalive is available for this test.")
+        # Public SDK callback stops subsequent renewals; do not block the bridge
+        # waiting on an in-flight retain RPC. The normal release joins the worker.
+        self.lease_interrupted.set()
+        self.lease_failed.set()
 
     def owns_control(self):
         return self.lease is not None
@@ -323,6 +367,21 @@ class SpotSDK:
             body_pose=spot_command_pb2.BodyControlParams.BodyPose(root_frame_name="odom", base_offset_rt_root=trajectory)))
         return self.command_client.robot_command(RobotCommandBuilder.synchro_stand_command(params=params),
                                                 timeout=RPC_TIMEOUT)
+
+    def power_on(self):
+        from bosdyn.api import power_pb2
+        self.check_stop_pending()
+        response = self.power_client.power_command(power_pb2.PowerCommandRequest.REQUEST_ON_MOTORS, timeout=RPC_TIMEOUT)
+        if response.status not in (power_pb2.STATUS_IN_PROGRESS, power_pb2.STATUS_SUCCESS):
+            raise BridgeError("Robot did not accept motor startup; review robot readiness.")
+        return response.power_command_id
+
+    def power_feedback(self, command_id):
+        from bosdyn.api import power_pb2
+        self.check_stop_pending()
+        status = self.power_client.power_command_feedback(command_id, timeout=RPC_TIMEOUT)
+        return {"complete": status == power_pb2.STATUS_SUCCESS,
+                "failed": status not in (power_pb2.STATUS_IN_PROGRESS, power_pb2.STATUS_SUCCESS)}
 
     def safe_stop(self):
         from bosdyn.client.robot_command import RobotCommandBuilder
@@ -389,12 +448,15 @@ class SpotBridge:
         self.faulted = False
         self.active = None
         self.stop_action = None
+        self.power_action = None  # Retained through STOP until late power delivery is resolved.
         self.seen_requests = set()
         self.last_stop_stamp = None
         self.stop_count = 0
         self.incoming_stop = threading.Event()
         self.acquire_refused = False
         self.was_motion_ready = False
+        self.actuation_attempted = False
+        self.standing_verified = False
         self.startup_stage = "validation"
         self.startup_progress = None
         self.pending_stop_generations = set()
@@ -462,6 +524,8 @@ class SpotBridge:
             allowed = {"connect": {"protocol", "op", "generation", "robot", "application", "instance", "host", "username", "password", "profile"},
                        "poll": {"protocol", "op", "generation"},
                        "acquire": {"protocol", "op", "generation", "request"},
+                       "power_on": {"protocol", "op", "generation", "request"},
+                       "test_lease_loss": {"protocol", "op", "generation", "request"},
                        "move": {"protocol", "op", "generation", "request", "preset"},
                        "stop": {"protocol", "op", "generation", "request"},
                        "release": {"protocol", "op", "generation", "request"},
@@ -476,6 +540,10 @@ class SpotBridge:
                 return self.poll()
             if op == "acquire":
                 return self.acquire(request)
+            if op == "power_on":
+                return self.power_on(request)
+            if op == "test_lease_loss":
+                return self.test_lease_loss(request)
             if op == "move":
                 return self.move(request, msg.get("preset"))
             if op == "stop":
@@ -578,6 +646,10 @@ class SpotBridge:
         profile = self.profile
         if not profile or sample["estop_config_id"] != profile.estop_config_id or not sample["estop_none"]:
             return False
+        if profile.emergency_mode == "external":
+            # SDK >=3.3 permits an empty E-stop configuration. Never disable or
+            # replace existing endpoints; external cutoff review is independent.
+            return not sample["estop_endpoints"]
         endpoint = next((e for e in sample["estop_endpoints"] if e["id"] == profile.estop_endpoint_id), None)
         return (endpoint is not None and endpoint["level_none"] and number(endpoint["age"])
                 and number(endpoint["timeout"]) and endpoint["timeout"] > 0
@@ -603,7 +675,14 @@ class SpotBridge:
     def capability(self, sample):
         return bool(self.profile and sample["instance"] == self.profile.expected_serial
                     and sample["version"] == self.profile.expected_version and sample["time_sync"]
-                    and self.fresh(sample) and self.profile.minimum <= sample["position"] <= self.profile.maximum)
+                    and sample.get("upright") is True
+                    and self.fresh(sample) and (self.profile.stand_only or
+                        self.profile.minimum <= sample["position"] <= self.profile.maximum))
+
+    def can_acquire(self, sample):
+        return bool(self.sdk is not None and not self.stopped and not self.faulted and not self.owned
+                    and not self.incoming_stop.is_set() and self.capability(sample)
+                    and self.estop_ready(sample) and not sample["faulted"])
 
     def ready(self, sample, powered=True):
         return bool(self.capability(sample) and self.estop_ready(sample) and not sample["faulted"]
@@ -617,30 +696,63 @@ class SpotBridge:
         age = measured_age if number(measured_age) and measured_age >= 0 else RPC_TIMEOUT + 1
         position = sample["position"] if number(sample["position"]) else 0.0
         endpoints = ",".join(e["id"] for e in sample["estop_endpoints"])
-        if self.ready(sample):
+        powering = self.active is not None and self.active["preset"] == "power_on"
+        if self.ready(sample) and not powering:
             self.was_motion_ready = True
         return self.event("state", sequence=self.sequence, instance=self.instance, version=sample["version"],
-            position=position, age_seconds=age, capability=self.capability(sample), control_ready=self.ready(sample),
+            position=position, age_seconds=age, capability=self.capability(sample), control_ready=self.ready(sample) and not powering,
+            power_on_allowed=self.can_power_on(sample),
+            acquire_allowed=self.can_acquire(sample),
+            pitch_allowed=bool(not self.profile.stand_only and self.standing_verified and self.ready(sample)) if self.profile else False,
+            fault_test_allowed=self.can_test_lease_loss(sample),
+            motors_on=sample["powered"], motors_off=sample["power_off"],
+            velocity=sample["velocity"] if number(sample["velocity"]) else 0.0,
+            sample_stamp=sample["stamp"] if number(sample["stamp"]) else 0.0,
             control_owned=bool(self.owned and self.sdk is not None and self.sdk.control_alive()),
-            summary=f"Actual serial {sample['instance']}; SDK {SDK_VERSION}; measured body pitch {position:.5f} rad; motors {'on' if sample['powered'] else 'off/unknown'}; "
+            summary=f"Actual serial {sample['instance']}; robot software {sample['version']}; SDK {SDK_VERSION}; measured body pitch {position:.5f} rad; motors {'on' if sample['powered'] else 'off' if sample['power_off'] else 'unknown'}; "
                     f"time sync {'ready' if sample['time_sync'] else 'unavailable'}; "
                     f"E-stop {'clear' if sample['estop_none'] else 'blocking'}; "
                     f"faults {'present' if sample['faulted'] else 'none'}; "
                     f"max measured velocity component {sample['velocity']:.6f}; "
                     f"E-stop config {sample['estop_config_id']}; endpoint IDs {endpoints}; "
                     f"{'control held' if self.owned else 'read-only'}; trainer actions disabled" +
+                    ("; scope: standard stand only, custom pitch disabled" if self.profile and self.profile.stand_only else "") +
+                    ("; inverted/sideways body orientation: place Spot in a supported upright starting pose"
+                     if sample.get("upright") is not True else "") +
+                    ("; robot/SDK pair is outside the H1 operator qualification allowlist; motion disabled"
+                     if sample["version"] not in OPERATOR_ROBOT_VERSIONS else "") +
                     (f"; {self.profile_reason}" if not self.profile else ""))
 
     def require_sdk(self):
         if self.sdk is None:
             raise BridgeError("Explicit Spot connection is required.")
 
+    def can_power_on(self, sample):
+        return bool(self.profile and self.profile.power_on_reviewed and self.ready(sample, powered=False)
+                    and sample["power_off"] and not sample["powered"] and self.active is None
+                    and self.power_action is None and not self.incoming_stop.is_set())
+
+    def power_on(self, request):
+        self.require_sdk()
+        if not request or request in self.seen_requests:
+            raise BridgeError("Motor startup requires a new request; power commands are never replayed.")
+        sample = self.read_sample()
+        if not self.can_power_on(sample):
+            raise BridgeError("Motor startup requires explicit review, supported pose, motors off, healthy control and independent shutdown readiness.")
+        self.actuation_attempted = True
+        self.seen_requests.add(request)
+        action = {"request": request, "id": None, "started": self.clock(), "preset": "power_on",
+                  "sample_stamp": sample["stamp"], "terminal": False, "terminal_stamp": sample["stamp"]}
+        self.active = self.power_action = action
+        action["id"] = self.sdk.power_on()  # Ambiguous delivery retains the action and control responsibility.
+        return [self.result(request, "Accepted", "Motor startup accepted; await SDK feedback and fresh motor-on state. Stand is a separate action.")]
+
     def acquire(self, request):
         self.require_sdk()
         if self.stopped or self.faulted or self.owned:
             raise BridgeError("A stopped, failed or owning session cannot acquire new control.")
         sample = self.read_sample()
-        if not self.capability(sample) or not self.estop_ready(sample) or sample["faulted"]:
+        if not self.can_acquire(sample):
             raise BridgeError("Fresh matching identity, reviewed profile and independent E-stop readiness are required.")
         # Mark possible ownership before the compound acquire/keepalive call. If a
         # later step fails, cleanup cannot silently drop a successfully acquired lease.
@@ -658,6 +770,30 @@ class SpotBridge:
         return [self.result(request, "Accepted", "Body lease acquired without takeover; no power or motion command sent."),
                 self.state_event(self.sample)]
 
+    def can_test_lease_loss(self, sample):
+        return bool(not self.actuation_attempted and self.active is None and self.ready(sample, powered=False)
+                    and sample["power_off"] and not sample["powered"]
+                    and sample["velocity"] <= self.profile.stop_velocity_tolerance)
+
+    def test_lease_loss(self, request):
+        self.require_sdk()
+        sample = self.read_sample()
+        if not request or request in self.seen_requests or not self.can_test_lease_loss(sample):
+            raise BridgeError("Lease interruption requires a fresh session, owned healthy lease, settled motors off and no prior actuation.")
+        self.seen_requests.add(request)
+        self.faulted = True  # Invalidate admission before interrupting renewals.
+        self.standing_verified = False
+        self.sdk.interrupt_keepalive()
+        return [self.state_event(sample), self.event("error", request=request, result="Failed",
+                message="Requested H1 lease check-in interruption; motion is locked and verified cleanup is required.")]
+
+    def passive_safe_sample(self, sample):
+        return bool(not self.actuation_attempted and self.power_action is None and self.active is None
+                    and self.profile and sample["instance"] == self.profile.expected_serial
+                    and sample["version"] == self.profile.expected_version and sample["time_sync"]
+                    and self.fresh(sample) and sample["power_off"] and not sample["powered"]
+                    and sample["velocity"] <= self.profile.stop_velocity_tolerance)
+
     def move(self, request, preset):
         self.require_sdk()
         if not request or request in self.seen_requests:
@@ -669,14 +805,19 @@ class SpotBridge:
             raise BridgeError("Fresh physical profile, power, lease and independent E-stop readiness are required.")
         if preset not in (self.profile.stand_preset, self.profile.preset):
             raise BridgeError("Only the reviewed stand or body-pitch preset is allowed.")
+        if preset != self.profile.stand_preset and not self.standing_verified:
+            raise BridgeError("Complete the explicit standard stand test before custom pitch motion.")
         target = 0.0 if preset == self.profile.stand_preset else self.profile.target
-        if abs(target - sample["position"]) > self.profile.maximum_delta:
+        if not self.profile.stand_only and abs(target - sample["position"]) > self.profile.maximum_delta:
             raise BridgeError("The selected movement exceeds the reviewed single-test displacement.")
-        if preset == self.profile.preset and abs(self.profile.target - sample["position"]) / self.profile.rate >= self.profile.timeout:
+        if not self.profile.stand_only and preset == self.profile.preset and abs(self.profile.target - sample["position"]) / self.profile.rate >= self.profile.timeout:
             raise BridgeError("Reviewed pitch/rate cannot complete inside the command timeout.")
+        self.actuation_attempted = True
+        if preset == self.profile.stand_preset:
+            self.standing_verified = False
         self.seen_requests.add(request)  # Before RPC: ambiguous dispatch is never replayed.
         self.active = {"request": request, "id": None, "started": self.clock(), "preset": preset,
-                       "sample_stamp": sample["stamp"]}
+                       "sample_stamp": sample["stamp"], "completion_count": 0, "completion_stamp": sample["stamp"]}
         self.active["id"] = self.sdk.stand() if preset == self.profile.stand_preset else self.sdk.pose(sample, self.profile)
         return [self.result(request, "Accepted", "Spot command accepted; physical completion is pending.")]
 
@@ -688,14 +829,17 @@ class SpotBridge:
         if self.stop_action is not None and not self.stop_verified:
             events.extend(self.poll_stop(sample))
         elif self.stop_verified and self.stop_action is not None:
-            feedback = self.sdk.feedback(self.stop_action["id"], stopping=True)
-            if not self.safe_sample(sample, feedback):
+            valid = self.passive_safe_sample(sample) if self.stop_action.get("passive") else self.safe_sample(
+                sample, self.sdk.feedback(self.stop_action["id"], stopping=True))
+            if not valid:
                 self.stop_verified = False
                 self.stop_count = 0
                 events.append(self.result(self.stop_action["request"], "Failed", "Previously verified safing state changed; cleanup remains blocked."))
         elif self.active is not None:
             action = self.active
-            if not self.ready(sample) or self.clock() - action["started"] >= self.profile.timeout:
+            if action["preset"] == "power_on":
+                events.extend(self.poll_power(sample))
+            elif not self.ready(sample) or self.clock() - action["started"] >= self.profile.timeout:
                 self.active = None
                 self.faulted = True
                 events.append(self.result(action["request"], "Failed", "Movement readiness was lost or command timed out; stop remains required."))
@@ -705,9 +849,10 @@ class SpotBridge:
                     self.active = None
                     self.faulted = True
                     events.append(self.result(action["request"], "Failed", "Fresh SDK command feedback did not confirm progress; stop remains required."))
-                elif feedback["complete"] and sample["stamp"] > action["sample_stamp"] and abs(sample["position"] -
-                        (0.0 if action["preset"] == self.profile.stand_preset else self.profile.target)) <= self.profile.tolerance:
+                elif self.motion_complete(sample, feedback, action):
                     self.active = None
+                    if action["preset"] == self.profile.stand_preset:
+                        self.standing_verified = True
                     events.append(self.result(action["request"], "Completed", "Fresh SDK stand feedback and measured body pose confirm completion."))
                 else:
                     events.append(self.result(action["request"], "Running", "Awaiting SDK stand feedback and measured body pose."))
@@ -718,13 +863,44 @@ class SpotBridge:
             events.append(self.event("error", result="Failed", message="Physical readiness or lease keepalive was lost; motion stays disabled and stop is unverified."))
         return [self.state_event(sample)] + events
 
+    def motion_complete(self, sample, feedback, action):
+        if not self.profile.stand_only:
+            return feedback["complete"] and sample["stamp"] > action["sample_stamp"] and abs(sample["position"] -
+                (0.0 if action["preset"] == self.profile.stand_preset else self.profile.target)) <= self.profile.tolerance
+        # SDK stand feedback plus distinct fresh, supported, settled measurements.
+        # No invented pitch target, trajectory, rate or joint range is applied.
+        if sample["stamp"] <= action["completion_stamp"]:
+            action["completion_count"] = 0
+            return False
+        action["completion_stamp"] = sample["stamp"]
+        action["completion_count"] = action["completion_count"] + 1 if (
+            feedback["complete"] and sample["velocity"] <= self.profile.stop_velocity_tolerance) else 0
+        return action["completion_count"] >= self.profile.stop_samples
+
     def feedback_fresh(self, feedback):
         return number(feedback["age_seconds"]) and 0 <= feedback["age_seconds"] <= self.profile.freshness
+
+    def poll_power(self, sample):
+        action = self.power_action
+        feedback = self.sdk.power_feedback(action["id"])
+        if feedback["complete"] or feedback["failed"]:
+            action["terminal"] = True
+            action["terminal_stamp"] = sample["stamp"]
+        if (not self.ready(sample, powered=False) or feedback["failed"] or
+                self.clock() - action["started"] >= POWER_TIMEOUT):
+            self.active = None
+            self.faulted = True
+            return [self.result(action["request"], "Failed", "Motor startup failed or timed out; STOP and verified cleanup are required.")]
+        if feedback["complete"] and sample["powered"] and sample["stamp"] > action["sample_stamp"] and self.fresh(sample):
+            self.active = None
+            return [self.result(action["request"], "Completed", "SDK success and fresh measured motor-on state confirm startup. Stand has not been requested.")]
+        return [self.result(action["request"], "Running", "Waiting for motor startup feedback and fresh measured motor-on state.")]
 
     def stop(self, request):
         if not request:
             raise BridgeError("Stop requires a nonempty request identifier.")
         self.stopped = True
+        self.standing_verified = False
         self.active = None  # Priority invalidation before any SDK operation.
         if not self.owned:
             if self.acquire_refused:
@@ -741,18 +917,44 @@ class SpotBridge:
         if self.stop_action is not None:
             if self.stop_action["request"] != request:
                 raise BridgeError("Retry the existing stop request; no competing safing command is sent.")
-            if self.stop_action["id"] is None:
+            if self.stop_action["id"] is None and not self.stop_action.get("passive"):
                 raise BridgeError("Stop delivery is ambiguous; use independent emergency controls and resolve ownership.")
             return self.poll()
-        self.stop_action = {"request": request, "id": None, "started": self.clock()}
+        # With no power/movement delivery ever possible, verify the already-off
+        # robot from real advancing measurements. Do not send a physical command
+        # solely to exercise a motors-off communication-failure trial.
+        self.stop_action = {"request": request, "id": None, "started": self.clock(),
+                            "passive": not self.actuation_attempted and self.sample is not None
+                            and self.sample["power_off"] and not self.sample["powered"]}
         self.last_stop_stamp = self.sample["stamp"] if self.sample else None
+        if self.stop_action["passive"]:
+            return [self.result(request, "Running", "No actuation was sent; awaiting distinct fresh motor-off measurements before release.")]
         self.stop_action["id"] = self.sdk.safe_stop()
         return [self.result(request, "Accepted", "Safe power-off accepted; await fresh powered-off feedback and state.")]
 
     def poll_stop(self, sample):
         action = self.stop_action
+        if action.get("passive"):
+            valid = self.passive_safe_sample(sample)
+            if self.last_stop_stamp is None or sample["stamp"] > self.last_stop_stamp:
+                self.stop_count = self.stop_count + 1 if valid else 0
+                self.last_stop_stamp = sample["stamp"]
+            else:
+                self.stop_count = 0
+            if self.stop_count >= self.profile.stop_samples:
+                self.stop_verified = True
+                return [self.result(action["request"], "StopVerified", "No actuation was sent; distinct fresh motor-off and settled measurements verify passive safing.")]
+            if self.clock()-action["started"] >= self.profile.timeout:
+                return [self.result(action["request"], "Failed", "Passive safing timed out; ownership remains retained until fresh motor-off evidence.")]
+            return [self.result(action["request"], "Running", "Passive safing awaits fresh matching motor-off state; ownership is retained.")]
         if action["id"] is None:
             return []
+        power = self.power_action
+        if power is not None and not power["terminal"] and power["id"] is not None:
+            status = self.sdk.power_feedback(power["id"])
+            if status["complete"] or status["failed"]:
+                power["terminal"] = True
+                power["terminal_stamp"] = sample["stamp"]
         feedback = self.sdk.feedback(action["id"], stopping=True)
         valid = self.safe_sample(sample, feedback)
         if self.last_stop_stamp is None or sample["stamp"] > self.last_stop_stamp:
@@ -768,7 +970,9 @@ class SpotBridge:
         return [self.result(action["request"], "Running", "Safing pending: accepted RPC alone does not verify physical stop.")]
 
     def safe_sample(self, sample, feedback):
-        return (sample["instance"] == self.profile.expected_serial and sample["version"] == self.profile.expected_version
+        power = self.power_action
+        power_settled = power is None or (power["terminal"] and sample["stamp"] > power["terminal_stamp"])
+        return (power_settled and sample["instance"] == self.profile.expected_serial and sample["version"] == self.profile.expected_version
                 and sample["time_sync"] and self.fresh(sample) and self.feedback_fresh(feedback) and not feedback["failed"]
                 and feedback["complete"] and sample["power_off"] and not sample["powered"]
                 and sample["velocity"] <= self.profile.stop_velocity_tolerance)
@@ -780,8 +984,11 @@ class SpotBridge:
             raise BridgeError("Control cannot be released until fresh SDK/state evidence verifies safing.")
         if self.owned:
             sample = self.read_sample()
-            feedback = self.sdk.feedback(self.stop_action["id"], stopping=True)
-            if not self.safe_sample(sample, feedback) or sample["stamp"] <= self.last_stop_stamp:
+            if self.stop_action.get("passive"):
+                valid = self.passive_safe_sample(sample)
+            else:
+                valid = self.safe_sample(sample, self.sdk.feedback(self.stop_action["id"], stopping=True))
+            if not valid or sample["stamp"] <= self.last_stop_stamp:
                 self.stop_verified = False
                 self.stop_count = 0
                 raise BridgeError("Fresh safing state is required immediately before releasing control.")
@@ -803,10 +1010,25 @@ class SpotBridge:
 def run(input_stream=None, output_stream=None, bridge=None):
     input_stream = input_stream or sys.stdin
     output_stream = output_stream or sys.stdout
-    bridge = bridge or SpotBridge()
     # Suppress SDK logging including background token/lease thread details. All
     # public diagnostics use the fixed messages above, never exception strings.
     logging.disable(logging.CRITICAL)
+    if bridge is None:
+        # Windows NumPy/OpenBLAS can deadlock during native import while another
+        # thread is blocked reading a redirected stdin pipe (numpy/numpy#24290).
+        # Warm it before the reader exists. No SDK/robot object is created here;
+        # this process itself starts only on the operator's explicit Connect.
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                import numpy  # noqa: F401
+        except Exception:
+            # Keep a missing/broken runtime cleanable with fixed diagnostics,
+            # rather than retrying native imports after the reader starts.
+            def unavailable_sdk():
+                raise StartupError("runtime", "sdk_failure")
+            bridge = SpotBridge(sdk_factory=unavailable_sdk)
+        else:
+            bridge = SpotBridge()
     normal, priority = queue.Queue(maxsize=64), queue.Queue(maxsize=8)
     parent_eof = threading.Event()
 

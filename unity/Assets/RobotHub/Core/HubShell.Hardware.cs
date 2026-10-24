@@ -18,6 +18,12 @@ namespace RobotHub
         bool advancedHardware;
         readonly Dictionary<string,string> hardwareNumbers = new Dictionary<string,string>();
         IHardwareProvider SelectedHardwareProvider => navigation.Robot?.Factory() as IHardwareProvider;
+        [Serializable] sealed class H1Artifact { public string sha256; }
+        string H1ArtifactHash()
+        {
+            try { return JsonUtility.FromJson<H1Artifact>(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Application.dataPath),"artifact.json"))).sha256; }
+            catch { return "unavailable"; }
+        }
         void RetainHardwareFailure(HardwareSession session)
         {
             if(session == null || string.IsNullOrEmpty(session.FailureDetail)) return;
@@ -43,7 +49,8 @@ namespace RobotHub
                 var configuration=JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(hardwareConnection));
                 var context=new SessionContext(hardwareRobot,navigation.Application.Id,configuration.instance,Backend.Hardware);
                 string script=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",provider.BridgeScript);
-                coordinator.Start(()=>new HardwareSession(context,configuration,new HardwareProcessTransport(script),()=>Time.realtimeSinceStartupAsDouble));
+                string evidence=Path.Combine(ProviderSettings.DefaultRoot,"H1",context.Generation.ToString("N")+".jsonl");
+                coordinator.Start(()=>new HardwareSession(context,configuration,new HardwareProcessTransport(script),()=>Time.realtimeSinceStartupAsDouble,evidence,H1ArtifactHash()));
                 if(hardwareSession==null) { sessionError=coordinator.Error; return; }
                 string secret=string.IsNullOrEmpty(robotPassword) ? hardwareSettings.Password(hardwareRobot) : robotPassword;
                 try { hardwareSession.Start(configuration.username,secret); }
@@ -83,12 +90,28 @@ namespace RobotHub
                 if(GUILayout.Button("Remove saved robot password",button)) hardwareSettings.RemovePassword(hardwareRobot);
             }
             if(GUILayout.Button(advancedHardware ? "Hide reviewed motion profile" : "Review operator motion profile",button)) advancedHardware=!advancedHardware;
+            if(provider.RequiresControlAcquisition && GUILayout.Button("Prepare H1 pitch trial: 2° at 0.4°/s (review before use)",button))
+            {
+                hardwareConnection.profile=hardwareConnection.profile.PrepareSpotPitchTrial();
+                advancedHardware=true; hardwareNumbers.Clear();
+            }
             numericError=null;
             if(advancedHardware)
             {
                 var p=hardwareConnection.profile;
+                if(p.preset=="h1-pitch-2deg")
+                    GUILayout.Label("Proposed test: +2° pitch, about 5 s from neutral; ±5° admission envelope, maximum step 5°, completion tolerance 0.5°. These are trial settings, not calibrated mechanical limits. Review this robot/area before checking the review box.",body);
                 GUILayout.Label("Fill from the actual robot and the prepared H1 procedure. Blank/unreviewed profiles allow read-only connection.",body);
+                if(provider.RequiresControlAcquisition)
+                    p.stand_only=GUILayout.Toggle(p.stand_only,"Motor + standard stand only (custom pitch disabled)");
                 p.expected_version=HardwareField("Expected robot/API version",p.expected_version);
+                if(p.stand_only && provider.RequiresControlAcquisition)
+                {
+                    p.joint="body_pitch"; p.units="rad"; p.preset="stand"; p.stand_preset="stand";
+                    GUILayout.Label("Standard SDK stand: no custom pitch target, trajectory or calibrated pitch limits are sent.",body);
+                }
+                else
+                {
                 p.joint=HardwareField("Selected joint / body_pitch",p.joint);
                 p.units=HardwareField("Joint units (SDK radians: rad)",p.units);
                 p.preset=HardwareField("Reviewed preset ID",p.preset);
@@ -97,9 +120,10 @@ namespace RobotHub
                 p.target=HardwareNumber("Target position","target",p.target);
                 p.rate=HardwareNumber("Maximum rate (rad/s)","rate",p.rate);
                 p.maximum_delta=HardwareNumber("Maximum single-test displacement (rad)","delta",p.maximum_delta);
+                p.tolerance=HardwareNumber("Completion tolerance (rad)","tol",p.tolerance);
+                }
                 p.timeout=HardwareNumber("Command timeout (seconds)","timeout",p.timeout);
                 p.freshness=HardwareNumber("Maximum telemetry age (seconds)","fresh",p.freshness);
-                p.tolerance=HardwareNumber("Completion tolerance (rad)","tol",p.tolerance);
                 double samples=HardwareNumber("Required fresh stop samples (integer)","samples",p.stop_samples);
                 if(samples<0 || samples>100 || samples!=Math.Floor(samples)) numericError="Stop samples must be a bounded whole number.";
                 else p.stop_samples=(int)samples;
@@ -107,11 +131,15 @@ namespace RobotHub
                 {
                     p.expected_serial=HardwareField("Expected actual robot serial",p.expected_serial);
                     p.sdk_version=HardwareField("Reviewed SDK version",p.sdk_version);
-                    p.estop_config_id=HardwareField("Independent E-stop configuration ID",p.estop_config_id);
-                    p.estop_endpoint_id=HardwareField("Independent E-stop endpoint ID",p.estop_endpoint_id);
+                    bool external=GUILayout.Toggle(p.emergency_mode=="external","Independent external power cutoff (empty SDK E-stop endpoint list)");
+                    p.emergency_mode=external ? "external" : "endpoint";
+                    p.estop_config_id=HardwareField("Observed E-stop configuration ID (may be empty in external-cutoff mode)",p.estop_config_id);
+                    if(external) p.external_stop_description=HardwareField("Independent cutoff mechanism and operator",p.external_stop_description);
+                    else p.estop_endpoint_id=HardwareField("Independent E-stop endpoint ID",p.estop_endpoint_id);
                     p.stop_mode=HardwareField("Reviewed stop mode (safe_power_off)",p.stop_mode);
                     p.stop_velocity_tolerance=HardwareNumber("Stopped velocity tolerance (SDK units)","stopvel",p.stop_velocity_tolerance);
-                    p.estop_verified=GUILayout.Toggle(p.estop_verified,"Independent E-stop checked under SDK ownership");
+                    p.estop_verified=GUILayout.Toggle(p.estop_verified,"Independent emergency shutdown is available under SDK ownership");
+                    p.power_on_reviewed=GUILayout.Toggle(p.power_on_reviewed,"Motor startup reviewed: normal supported pose, clear area, external shutdown ready");
                 }
                 else
                 {
@@ -121,13 +149,16 @@ namespace RobotHub
                 }
                 p.identity_reviewed=GUILayout.Toggle(p.identity_reviewed,"Actual robot identity and version reviewed");
                 p.stop_reviewed=GUILayout.Toggle(p.stop_reviewed,"Robot-specific stop and emergency procedure reviewed");
-                p.reviewed=GUILayout.Toggle(p.reviewed,"Preset, numeric limits and starting pose reviewed with operator");
+                p.reviewed=GUILayout.Toggle(p.reviewed,p.stand_only ? "Standard stand scope, monitoring criteria and starting pose prepared with operator" :
+                    "Preset, numeric limits and starting pose reviewed with operator");
                 if(!p.IsReviewed(out var reason)) GUILayout.Label(reason,body);
             }
             GUI.enabled=numericError==null && !isolatedSettings && !regressionMode && !Testing;
             if(GUILayout.Button("Save hardware settings on this device",button))
             { if(hardwareSettings.Save(hardwareRobot,hardwareConnection,robotPassword)) robotPassword=""; }
             GUILayout.Label(hardwareSettings.Status,body);
+            if(hardwareConnection.profile.stand_only)
+                GUILayout.Label("Prepared scope: motor startup and standard SDK stand only. Custom body-pitch test is disabled.",body);
             if(numericError!=null) GUILayout.Label(numericError,body);
             GUILayout.Label("Connect reads identity and state. It does not take control, restart, power on or move the robot.",body);
             if(lastHardwareFailureRobot==hardwareRobot && !string.IsNullOrEmpty(lastHardwareFailure))
@@ -149,15 +180,36 @@ namespace RobotHub
             scroll=GUILayout.BeginScrollView(scroll);
             GUILayout.Label(owned.Feedback,body);
             GUILayout.Label(owned.Summary,body);
+            if(!string.IsNullOrEmpty(owned.EvidenceStatus)) GUILayout.Label(owned.EvidenceStatus,body);
             if(sessionError!=null) GUILayout.Label(sessionError,body);
             GUI.enabled=!coordinator.Closing && owned.CanAcquire;
             if(SelectedHardwareProvider.RequiresControlAcquisition && GUILayout.Button("Acquire control (explicit handover)",button)) owned.Acquire();
+            GUI.enabled=true;
+            if(SelectedHardwareProvider.RequiresControlAcquisition && !owned.CanPowerOn && !owned.CanMove)
+                GUILayout.Label(owned.AcquireBlockReason,body);
+            GUI.enabled=!coordinator.Closing && owned.CanPowerOn;
+            if(SelectedHardwareProvider.RequiresControlAcquisition && GUILayout.Button("Start motors (no stand command)",button)) owned.PowerOn();
             GUI.enabled=!coordinator.Closing && owned.CanMove;
             if(SelectedHardwareProvider.RequiresControlAcquisition && GUILayout.Button("Operator test: stand",button)) owned.Execute("stand");
-            if(GUILayout.Button("Operator test: reviewed preset",button)) owned.Execute();
+            GUI.enabled=!coordinator.Closing && owned.CanExecutePreset;
+            if(!owned.StandOnly && GUILayout.Button("Operator test: reviewed preset",button)) owned.Execute();
             GUI.enabled=true;
+            if(!owned.StandOnly && SelectedHardwareProvider.RequiresControlAcquisition)
+                GUILayout.Label(owned.PresetDescription+". Pitch requires a completed standard stand. Operator test: stand returns to SDK neutral.",body);
+            if(owned.StandOnly) GUILayout.Label("Stand-only trial: custom body-pitch motion is disabled.",body);
             GUILayout.Label("H1 trial only. Trainer hardware actions remain disabled until physical qualification.",body);
+            if(SelectedHardwareProvider.RequiresControlAcquisition)
+                GUILayout.Label(owned.StandOnly ? "Acquire control → Start motors → Operator test: stand → STOP / safe power off." :
+                    "Connect / Read state → reviewed profile and emergency shutdown → Acquire control → Start motors → Stand → reviewed pitch test → STOP / safe power off.",body);
             GUILayout.Label("STOP ends this session. An unresolved stop or release retains these controls and blocks switching.",body);
+            if(SelectedHardwareProvider.RequiresControlAcquisition)
+            {
+                GUILayout.Label("H1 fault trials: use a NEW session with motors OFF. Acquire without Start motors, then interrupt lease check-ins below OR manually disconnect this PC from Spot for 5 seconds and restore the link. Expected: controls lock, no automatic restart, verify motor-off cleanup, release; reconnect explicitly for the next trial.",body);
+                GUI.enabled=!coordinator.Closing && owned.CanTestLeaseLoss;
+                if(GUILayout.Button("H1 fault test: interrupt lease check-ins (motors OFF only)",button)) owned.TestLeaseLoss();
+                GUI.enabled=true;
+                GUILayout.Label("Mid-motion STOP: in a separate powered trial press the reviewed pitch preset, then STOP during the slow movement. Independent radio-cutoff test is manual; record its result separately.",body);
+            }
             if(GUILayout.Button("Disconnect / Complete cleanup",button)) { owned.RetryRelease(); EndSimulation(); }
             if(GUILayout.Button("End and change robot",button) && EndSimulation()) { navigation.ChangeRobot(); hardwareRobot=null; }
             GUILayout.EndScrollView(); GUILayout.EndArea();
@@ -172,7 +224,7 @@ namespace RobotHub
             foreach(var robot in new[]{"reachy","spot"})
             {
                 var modes=new List<string>{"readonly","normal","delayed","stale","crash","release-failure","production-refusal"};
-                if(robot=="spot") modes.AddRange(new[]{"startup-failure","startup-legacy-rejection","startup-delayed"});
+                if(robot=="spot") modes.AddRange(new[]{"startup-failure","startup-legacy-rejection","startup-delayed","power-on","power-stop","stand-only","pitch-gate","lease-loss"});
                 foreach(var mode in modes)
                 {
                     bool startupFailure=mode=="startup-failure" || mode=="startup-legacy-rejection";
@@ -184,7 +236,17 @@ namespace RobotHub
                         profile= readOnly || mode=="production-refusal" ? new HardwareMotionProfile() : new HardwareMotionProfile {
                             expected_version="fixture-v1", joint="fixture-joint", units="rad", preset="fixture-preset",
                             minimum=-1,maximum=1,target=.1,rate=.1,timeout=3,freshness=2,tolerance=.01,
-                            reviewed=true,identity_reviewed=true,stop_reviewed=true,estop_verified=true } };
+                            reviewed=true,identity_reviewed=true,stop_reviewed=true,estop_verified=true,
+                            power_on_reviewed=mode=="power-on" || mode=="power-stop" } };
+                    if(mode=="stand-only")
+                    {
+                        var p=config.profile;
+                        p.stand_only=true;p.power_on_reviewed=true;p.expected_serial="SYNTHETIC-SERIAL";p.sdk_version="synthetic-sdk";
+                        p.joint="body_pitch";p.units="rad";p.preset="stand";p.stand_preset="stand";
+                        p.emergency_mode="external";p.external_stop_description="Synthetic independent radio cutoff";p.stop_mode="safe_power_off";
+                        p.stop_velocity_tolerance=.01;p.stop_samples=2;
+                        p.minimum=p.maximum=p.target=p.rate=p.maximum_delta=p.tolerance=0;
+                    }
                     var context=new SessionContext(robot,navigation.Application.Id,config.instance,Backend.Hardware);
                     coordinator=new SessionCoordinator();
                     string selectedScript=mode=="production-refusal" ? Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",SelectedHardwareProvider.BridgeScript) : script;
@@ -223,9 +285,35 @@ namespace RobotHub
                     if(!readOnly && mode!="stale" && mode!="production-refusal")
                     {
                         if(robot=="spot") current.Acquire();
+                        if(mode=="lease-loss")
+                        {
+                            deadline=Time.realtimeSinceStartup+5;
+                            while(!current.CanTestLeaseLoss && Time.realtimeSinceStartup<deadline) { current.Poll();yield return null; }
+                            if(!current.TestLeaseLoss() || current.CanMove || current.CanPowerOn || current.TestLeaseLoss())
+                                throw new Exception("Packaged motors-off lease test did not lock admission.");
+                        }
+                        if(mode=="power-on" || mode=="power-stop" || mode=="stand-only")
+                        {
+                            deadline=Time.realtimeSinceStartup+5;
+                            while(!current.CanPowerOn && Time.realtimeSinceStartup<deadline) { current.Poll(); yield return null; }
+                            if(!current.CanPowerOn || !current.PowerOn() || current.CanMove || current.PowerOn())
+                                throw new Exception("Explicit fixture motor startup failed or replayed: "+current.Feedback);
+                        }
                         deadline=Time.realtimeSinceStartup+5;
-                        while(!current.CanMove && Time.realtimeSinceStartup<deadline) { current.Poll(); yield return null; }
-                        if(!current.CanMove || !current.Execute()) throw new Exception("Fixture preset unavailable: "+robot+"/"+mode+" "+current.Feedback);
+                        if(mode!="power-stop" && mode!="lease-loss")
+                        {
+                            while(!current.CanMove && Time.realtimeSinceStartup<deadline) { current.Poll(); yield return null; }
+                            if(mode=="stand-only" && (current.CanExecutePreset || current.Execute("fixture-preset")))
+                                throw new Exception("Stand-only fixture exposed calibrated pitch motion.");
+                            if(mode=="pitch-gate")
+                            {
+                                if(current.CanExecutePreset || current.Execute()) throw new Exception("Pitch admitted before stand.");
+                                if(!current.Execute("stand")) throw new Exception("Explicit stand unavailable.");
+                                deadline=Time.realtimeSinceStartup+5;
+                                while(!current.CanExecutePreset && Time.realtimeSinceStartup<deadline) {current.Poll();yield return null;}
+                            }
+                            if(!current.CanMove || !current.Execute()) throw new Exception("Fixture preset unavailable: "+robot+"/"+mode+" "+current.Feedback);
+                        }
                         yield return new WaitForSecondsRealtime(.1f);
                         if(mode=="normal" && captureDirectory!=null)
                         {
@@ -249,6 +337,7 @@ namespace RobotHub
                         coordinator=new SessionCoordinator();
                     }
                     else if(!closed) throw new Exception("Hardware fixture cleanup incomplete: "+mode+" "+current.Feedback);
+                    if(mode=="power-stop" && (current.CanMove || current.CanPowerOn)) throw new Exception("Late power completion restored a stopped session.");
                     if(startupFailure && (current.FailureDetail!=failureBeforeCleanup || !current.Feedback.Contains(failureBeforeCleanup) ||
                         lastHardwareFailure!=failureBeforeCleanup || lastHardwareFailureRobot!=robot || coordinator.Active!=null || coordinator.Closing))
                         throw new Exception("Read-only cleanup erased the session/shell startup failure: "+mode);

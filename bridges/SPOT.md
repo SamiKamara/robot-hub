@@ -1,14 +1,74 @@
 # Spot H1 bridge and operator procedure
 
+## Remaining H1 trials (2026-10-22)
+
+The owner confirms physical motor startup, standard stand, STOP, shutdown and
+release succeeded. Additional pitch and failure trials remain unperformed. The
+packaged **H1_SPOT_OPERATOR.md** beside this bridge has the button-by-button
+procedure for pitch/neutral, mid-motion STOP, motors-off network interruption,
+lease check-in interruption and manual radio-cutoff evidence.
+
+Settings can prepare a concrete **+2° at 0.4°/s** pitch draft with a **±5° trial
+admission envelope**, maximum step **5°** and tolerance **0.5°**. These are proposed
+test settings, not calibrated mechanical limits. Preparing the draft clears its
+reviewed flag; the operator reviews the visible values and actual robot/area,
+then saves and reconnects. Native and managed guards require a completed standard
+stand before pitch. The confirmed stand-only profile remains usable separately.
+
+`test_lease_loss` is an explicit H1 operation, requiring fresh reviewed identity,
+healthy owned control, settled motors off and no prior power/motion attempt.
+It latches a fault before stopping future renewals through the public SDK callback.
+It never powers/moves the robot or changes E-stop/policy configuration. After
+acquisition with no actuator delivery, cleanup may verify the already-off robot
+using distinct fresh matching motor-off/settled samples and a final fresh recheck,
+then acknowledged lease return. No SDK safing-command completion is claimed in
+that passive path. Any possible motor/motion delivery keeps the existing SDK
+safe-power-off/pending-power proof requirements. Recovered connectivity cannot
+clear a latched fault or restart movement. Local whitelisted H1 traces are written
+under `%LOCALAPPDATA%/RobotHub/H1/`, outside Git/build/credentials.
+
+## Prepared motor + standard stand trial (2026-10-22)
+
+`stand_only: true` separates the standard SDK stand test from calibrated custom
+pitch motion. Only `preset: stand` is admitted; no pitch target, trajectory,
+joint range, displacement or rate is sent. The operator still needs exact actual
+serial/release/SDK, independent shutdown readiness, supported starting pose,
+fresh state, no faults and non-force lease ownership. Native and managed scope
+checks both reject custom pose requests. The upright hemisphere check is geometry,
+not a calibrated joint range.
+
+For the owner's requested motor/stand trial, the prepared local profile records
+observed serial `spot-BD-21510010`, robot `5.2.1`, SDK `5.2.0`, the independent
+physical radio power cutoff and unchanged empty SDK endpoint configuration.
+Project monitoring criteria are a 30 s stand/stop deadline, maximum 1 s state/
+feedback age, and three advancing settled samples with every measured velocity
+component at most 0.02 (m/s linear; rad/s angular). These are test completion/
+cleanup criteria, **not robot motion limits or physical qualification**. Standard
+stand completes only with fresh SDK IS_STANDING plus those supported/settled body
+measurements. Safing additionally requires SDK POWERED_OFF and measured motor-off
+state, including the pending-power guard. Power startup keeps its separate 30 s
+bridge / 35 s app bound.
+
+Normal button sequence after Connect is **Acquire control → Start motors →
+Operator test: stand → STOP / safe power off → Disconnect / Complete cleanup**.
+Configuration does not execute these operations. Standard stand may be repeated
+explicitly while the same session is ready. Calibrated pitch, walking, routes and
+trainer actions remain disabled in this scope. Physical H1-S/H2-S remain open.
+See the maintained [stand preparation report](../docs/testing/SPOT_STAND_READY_2026-10-22.md)
+in the checkout for the current artifact and live admission evidence.
+
 Originally prepared offline 2026-10-03. Public SDK discovery on 2026-10-13
-verified Spot `spot-BD-21510010` / software `5.2.0`; authenticated Hub readback
-was attempted but not verified. No lease/power/motion; neither H1-S nor H2-S
-has passed. Owner has left the lab. Use the
+verified Spot `spot-BD-21510010` / software `5.2.0`. Renewed public discovery on
+2026-10-22 reports the same serial with robot software `5.2.1`, at the observed
+address `10.156.242.6`. Recheck addresses and release at every visit. Public
+identity alone establishes neither authenticated Hub readback nor physical
+compatibility. H1-S and H2-S remain pending; use
+[current status](../docs/status/CURRENT.md) for later authenticated readback
+evidence. The
 [repository lab handoff](../docs/testing/SPOT_LAB_HANDOFF_2026-10-13.md) (available
-in the checkout) for pending startup
-repairs and next-visit preparation. The single Robot Hub build contains this
+in the checkout) records the earlier visit and next-visit procedure. The single Robot Hub build contains this
 session-owned Python bridge. It implements readback, explicit non-force body-lease
-acquisition, operator stand, one reviewed body-pitch change and a reviewed safe
+acquisition, explicit reviewed motor startup, operator stand, one reviewed body-pitch change and a reviewed safe
 power-off stop. Routes, walking, push-ups and trainer hardware actions belong to
 P09/H2 and remain unavailable.
 
@@ -17,13 +77,38 @@ P09/H2 and remain unavailable.
 The tested runtime is **Windows x64 CPython 3.12.14**, with the complete pinned
 dependency set in `requirements-spot.txt`: `bosdyn-api`, `bosdyn-client` and
 `bosdyn-core` **5.2.0**, plus their exact resolved dependencies. SDK imports and
-`pip check` passed locally. The robot reported release `5.2.0` in the visit's
-public RobotId readback; live authenticated Hub state/command compatibility
-remains unverified and release must be rechecked on return.
-Motion requires an exact `5.2.0` robot release and a reviewed matching serial;
-other releases allow read-only inspection when their readback APIs work. If the
-robot uses another release, repin and test the matching SDK as a software change
-before enabling motion. Do not change robot firmware implicitly.
+`pip check` passed locally. The three [published PyPI package records](https://pypi.org/project/bosdyn-client/)
+were checked on 2026-10-22: `bosdyn-api`, `bosdyn-client` and `bosdyn-core` latest
+public release is `5.2.0`; none publishes `5.2.1`. Keep all three exact SDK pins.
+Robot software and Python package versions are separate measured/configured values.
+
+### Project H1 operator qualification version policy (2026-10-22)
+
+| Installed SDK packages | Exact reviewed robot release | Software scope |
+| --- | --- | --- |
+| All three `5.2.0` | `5.2.0` | Existing reviewed H1 operator path; physical H1 pending |
+| All three `5.2.0` | `5.2.1` | Explicit project qualification pair for the same H1 operator path; physical H1 pending |
+| All three `5.2.0` | Any other release | Read-only inspection when its readback APIs work; control acquisition/motion disabled |
+| Any unpinned SDK package | Any release | Startup rejected before robot SDK creation |
+
+The `5.2.1` entry is a narrow **project qualification decision**, not a Boston
+Dynamics compatibility guarantee or physical acceptance. The
+[official QuickStart](https://dev.bostondynamics.com/docs/python/quickstart.html#verify-you-can-command-and-query-spot)
+asks for a robot on the same version as its packages, without defining a
+major/minor-versus-patch rule there. No public `5.2.1` SDK or explicit vendor
+matrix for the `5.2.1` robot / `5.2.0` SDK pair was found in the checked sources.
+The allowlist admits only literal robot releases `5.2.0` and `5.2.1`; it does
+not admit future `5.2.x` or arbitrary `5.x` releases.
+
+For the currently observed robot, a separately reviewed profile must retain
+`sdk_version: 5.2.0`, record its actual `expected_version: 5.2.1` and match the
+actual serial. A profile for robot `5.2.0` cannot control robot `5.2.1`, or vice
+versa. An unreviewed profile stays read-only. Identity, fresh measured state,
+independent E-stop, non-force lease, motor readiness and verified safe-stop/
+cleanup requirements below still apply. No profile review, physical limits,
+power or motion are inferred from this version-policy change. Routes, push-ups
+and trainer actions remain unavailable pending P09/H2. Do not change robot
+firmware implicitly or invent nonexistent `bosdyn==5.2.1` requirements.
 
 From PowerShell, substitute the installed Python 3.12 executable and the folder
 containing this document. This performs dependency setup only:
@@ -55,8 +140,9 @@ This generated development runtime is outside tracked source and the app build.
 JSONL over redirected stdin/stdout has `protocol: 1` and a GUID-N `generation`.
 The app owns the process; credentials occur only in the initial stdin `connect`
 request. Operations are `connect`, `poll`, `acquire`, `move`, `stop`, `release`.
-`disconnect` aliases release. No arbitrary SDK methods, navigation, coordinates,
-scripts, fault clearing, power-on, E-stop registration or lease takeover exist.
+`disconnect` aliases release; `power_on` explicitly starts motors after lease acquisition.
+No arbitrary SDK methods, navigation, coordinates, scripts, fault clearing,
+E-stop registration or lease takeover exist.
 
 State reports a monotonically increasing sequence, the logical app instance,
 actual measured software version/body pitch/sample age, `capability`,
@@ -65,8 +151,17 @@ summary and must match `profile.expected_serial` before acquiring control.
 Changing serial/version, stale state, E-stop configuration/endpoint changes or
 keepalive loss blocks motion; recovered readiness never clears a latched fault.
 Acquisition with motors off is permitted and reports ownership separately from
-motion readiness. The operator powers motors through the lab's established
-external procedure; this bridge never powers on.
+motion readiness. **Start motors (no stand command)** is a separate explicit
+operator action. It requires `power_on_reviewed`, fresh matching state, a supported
+upright starting pose, motors confirmed off, no robot faults, healthy owned lease
+and the reviewed independent emergency arrangement. An inverted or sideways body
+orientation is rejected; this is an additional admission guard, not pose calibration.
+PowerService startup is nonblocking, with 3 s RPC bounds and a 30 s overall power
+deadline (35 s app watchdog). SDK success and a distinct fresh motor-on sample are
+both required. No stand or pitch command follows automatically. Power delivery is
+never replayed, including after timeouts. STOP invalidates pending work; cleanup
+also waits for a pending power request to become terminal and for later fresh
+motor-off samples, so late startup cannot falsely establish safe release.
 
 Empty, unreviewed or invalid motion profiles allow read-only connection. A valid
 immutable operator profile requires all of the following, with **no suggested
@@ -78,9 +173,20 @@ physical numeric values**:
   rad. Bounds contain neutral and target. Both stand-to-neutral displacement and
   the selected pitch change must fit the single-test delta from measured state.
 - Reviewed `timeout`, `freshness` in seconds and angular completion `tolerance`.
-- `estop_config_id`, `estop_endpoint_id` for an existing independent endpoint,
-  plus operator confirmation `estop_verified`. The SDK checks current system and
-  endpoint levels, endpoint check-in age and current configuration identity.
+- `emergency_mode: endpoint` (default): `estop_config_id`, `estop_endpoint_id`
+  for an existing independent endpoint, plus operator confirmation
+  `estop_verified`. The SDK checks current system and endpoint levels, endpoint
+  check-in age and current configuration identity.
+- Alternatively `emergency_mode: external`: a reviewed
+  `external_stop_description`, `estop_verified`, the exact observed
+  `estop_config_id` (possibly empty), and an empty endpoint list. This supports
+  the owner's independently operated radio power cutoff. It does not create,
+  disable or replace SDK E-stop endpoints; a newly appearing endpoint or changed
+  configuration invalidates this mode. Boston Dynamics documents empty
+  configurations for robot releases 3.3 and later in the
+  [E-Stop service](https://dev.bostondynamics.com/docs/concepts/estop_service.html).
+- Explicit `power_on_reviewed` after reviewing the supported starting pose,
+  clear area, motor startup and independently available shutdown.
 - `stop_mode: safe_power_off`, `stop_reviewed`, `stop_samples` (2–100 distinct
   fresh samples), and `stop_velocity_tolerance`. This threshold is reviewed for
   **each** linear velocity component in m/s and angular component in rad/s; the
@@ -110,6 +216,16 @@ Acquire RPC; ambiguous delivery and acquired-lease/keepalive failures retain
 possible ownership. Known tablet ownership is never forcibly replaced.
 
 ### Startup diagnostics (HW-S-READBACK-001)
+
+The 2026-10-22 live retest reproduced a local Windows native-import deadlock:
+NumPy was first imported while the command reader blocked on redirected stdin.
+This matches [NumPy issue 24290](https://github.com/numpy/numpy/issues/24290).
+The explicitly launched bridge now loads NumPy before starting that reader;
+SDK/robot construction and all robot contact still wait for the Connect message.
+A failed native preload produces fixed `runtime/sdk_failure` diagnostics and
+remains read-only cleanable. A fresh subprocess regression keeps stdin open,
+imports actual SDK dependencies without creating a robot, then verifies failure
+reporting and STOP/release/exit. Closing stdin early can conceal the old defect.
 
 Before the first state, `kind: startup` events report a fixed `stage`, `code` and
 `Running` or `Failed` result for the current generation. Progress grants no
@@ -166,7 +282,7 @@ and independent emergency arrangement remain necessary.
    emergency control running. Click Acquire control explicitly. If the lease is
    claimed, stop and clean up; do not force takeover. Observe fresh ownership
    readback. Check the cleared area and approved starting pose before motor
-   power-on. Enable motors through the established external method if needed;
+   power-on. For a reviewed power-enabled profile, click **Start motors (no stand command)** if needed;
    wait for fresh ready state. Acquisition itself must not power or move.
 6. Announce the trial and clear the area. Click Operator test: stand. Observe
    posture and fresh SDK/state completion. Then click the one reviewed preset;
@@ -194,7 +310,11 @@ and independent emergency arrangement remain necessary.
 
 ## Offline evidence and primary sources
 
-The suite uses SDK doubles and real 5.2.0 protobuf builders, never robots. It
+The suite uses SDK doubles and real 5.2.0 protobuf builders, never robots. Robot
+release `5.2.1` mapping and the two literal project qualification pairs are
+covered as software tests; these are not robot tests. It rejects unsupported
+releases and unpinned SDK packages, requires the exact reviewed observed release,
+and preserves guarded stop/release after a release mismatch. It
 covers authentication/partial startup, runtime/profile errors, readonly cleanup,
 exact and ambiguous lease refusal, motors-off ownership, E-stop/keepalive loss,
 bounded admission, fresh command feedback, timeout, priority Stop, stale/out-of-

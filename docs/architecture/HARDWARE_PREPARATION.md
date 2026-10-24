@@ -1,5 +1,17 @@
 # Hardware operator preparation
 
+2026-10-22 current: the owner reports successful physical Spot motor/stand/STOP/
+shutdown/release. The remaining pitch and failure trial controls are software-tested
+and promoted; [procedure/evidence](../testing/SPOT_H1_REMAINING_READY_2026-10-22.md).
+The proposed pitch draft clears review and does not claim calibrated mechanical
+limits. Native confirmed stand gates pitch. The intentional lease interruption
+requires a fresh owned, settled motor-off session with no actuator delivery.
+Only that no-actuation/off case can verify passive safing from distinct fresh
+measurements plus final recheck and acknowledged lease return. Any possible power/
+motion delivery retains the SDK safe-power-off/pending-power proof requirements.
+Hardware UI sessions write only whitelisted local H1 metadata/state/results, with
+no raw messages/credentials. All remaining physical criteria remain separate.
+
 Updated 2026-10-04. Reachy and Spot now have separate narrow production SDK
 bridges and an operator hardware view in the single Unity build. The managed
 session uses the existing SessionCoordinator and HardwareGate. Offline software
@@ -44,12 +56,20 @@ remote-control deployment. Unknown generation or clock/timestamp disagreement
 blocks motion. The actual suitability of hold remains H1-R evidence.
 
 Spot uses the pinned SDK, fresh serial/software/state, time sync, existing
-independent E-stop and explicit non-force lease acquisition/keepalive. Acquisition
-and motor readiness are separate; Hub never powers on. Only stand and one
+independent emergency shutdown and explicit non-force lease acquisition/keepalive.
+The 2026-10-22 operator extension adds a separately reviewed **Start motors** action,
+with bounded PowerService feedback and distinct fresh motor-on state. It never
+stands automatically. An inverted/sideways starting pose is rejected. The existing
+endpoint mode remains the default; explicit external-cutoff mode supports a reviewed
+independent physical cutoff with an unchanged empty SDK endpoint list, as permitted
+by the current SDK. No E-stop configuration is created or disabled. Acquisition,
+motor startup and motion readiness are separate. Only stand and one
 reviewed body-pitch test exist. STOP is the reviewed balance-aware safe-position
 and motor-power-off command, requiring fresh SDK completion plus distinct
 powered-off state/low-velocity samples. It is not freeze or a claimed certified
 emergency control. Lease loss, stale state or an ambiguous RPC cannot restart motion.
+STOP during motor startup retains any pending power request until terminal feedback
+and subsequent fresh motor-off samples resolve late power delivery before release.
 
 ## Managed lifecycle
 

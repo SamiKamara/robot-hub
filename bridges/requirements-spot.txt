@@ -1,5 +1,8 @@
-# Verified Windows x64 Python 3.12.14 setup, 2026-10-03. Robot version still unknown.
-# Exact SDK pins do not establish compatibility with the lab robot.
+# Verified Windows x64 Python 3.12.14 setup, 2026-10-03; SDK pins rechecked 2026-10-22.
+# PyPI publishes bosdyn-api/client/core 5.2.0, not 5.2.1. Do not invent 5.2.1 pins.
+# Project H1 operator qualification allows literal robot 5.2.0/5.2.1 with this SDK;
+# exact reviewed identity/release and all physical gates still apply. See SPOT.md.
+# These pins and project policy are not vendor compatibility or H1/H2 acceptance.
 bosdyn-api==5.2.0
 bosdyn-client==5.2.0
 bosdyn-core==5.2.0

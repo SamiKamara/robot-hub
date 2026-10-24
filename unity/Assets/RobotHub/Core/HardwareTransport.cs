@@ -20,7 +20,9 @@ namespace RobotHub.Hardware
         public string generation, kind, request, instance, version, result, message, summary, stage, code;
         public long sequence;
         public double position, age_seconds;
-        public bool capability, control_ready, control_owned;
+        public double velocity, sample_stamp;
+        public bool capability, control_ready, control_owned, power_on_allowed, acquire_allowed, pitch_allowed;
+        public bool fault_test_allowed, motors_on, motors_off;
     }
     public interface IHardwareTransport : IDisposable
     {

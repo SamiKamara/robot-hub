@@ -36,7 +36,7 @@ def doctor():
     print(json.dumps({"unity": str(editor), "core": checks, "optional": {
         "reachy_grpc": "isolated operator bridge; explicit runtime setup in bridges/SETUP.md",
         "spot_sdk": "isolated operator bridge; explicit runtime setup in bridges/SETUP.md",
-        "robot_identity": "Spot public serial spot-BD-21510010 / release 5.2.0 observed 2026-10-13; authenticated Hub readback unverified; Reachy version unconfirmed", "cloud_audio": "English automatic half-duplex turns in ready live simulations; persisted Off; acoustic acceptance pending"}}, indent=2))
+        "robot_identity": "Spot public serial spot-BD-21510010 / release 5.2.1 observed 2026-10-22; SDK 5.2.0; live readback/H1/H2 evidence in docs/status/CURRENT.md; Reachy version unconfirmed", "cloud_audio": "English automatic half-duplex turns in ready live simulations; persisted Off; acoustic acceptance pending"}}, indent=2))
     return 0 if all(checks.values()) else 1
 
 
@@ -226,7 +226,7 @@ def hardware():
         expected_cases = [f"{robot}/{mode}" for robot in ("reachy", "spot")
                           for mode in ("readonly", "normal", "delayed", "stale", "crash", "release-failure", "production-refusal")]
         expected_cases.extend(f"spot/{mode}" for mode in
-                              ("startup-failure", "startup-legacy-rejection", "startup-delayed"))
+                              ("startup-failure", "startup-legacy-rejection", "startup-delayed", "power-on", "power-stop", "stand-only", "pitch-gate", "lease-loss"))
         record = {"command": command, "exit_code": exit_code, "cases": cases,
                   "expected_cases": expected_cases,
                   "missing_cases": sorted(set(expected_cases) - set(cases)),

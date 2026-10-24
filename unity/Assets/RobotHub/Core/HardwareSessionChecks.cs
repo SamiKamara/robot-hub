@@ -40,16 +40,24 @@ namespace RobotHub
             public readonly HardwareConnection Connection;
             public readonly Transport Bridge = new Transport();
             public readonly HardwareSession Session;
-            public Fixture(string robot, bool reviewed = true)
+            public Fixture(string robot, bool reviewed = true, bool powerReviewed = false, bool standOnly = false)
             {
                 Context = new SessionContext(robot, robot == "reachy" ? "personal-trainer" : "exercise-trainer", "synthetic-instance", Backend.Hardware);
                 Connection = new HardwareConnection { instance = Context.InstanceId, profile = new HardwareMotionProfile {
                     reviewed = reviewed, identity_reviewed = reviewed, stop_reviewed = reviewed, estop_verified = reviewed,
+                    power_on_reviewed = powerReviewed, stand_only = standOnly,
                     expected_version = "synthetic-version", expected_joint_fingerprint = "synthetic-joints", sdk_version = "synthetic-sdk",
                     joint = "synthetic-joint", units = "synthetic-units", preset = "synthetic-small-preset", stand_preset = "synthetic-stand",
                     minimum = -1, maximum = 1, target = .1, rate = .2, timeout = 3, freshness = 2, tolerance = .01,
                     stop_samples = 3, stop_velocity_tolerance = .01, stop_mode = "synthetic-hold"
                 } };
+                if(standOnly)
+                {
+                    var p=Connection.profile;
+                    p.expected_serial="SYNTHETIC-SERIAL"; p.joint="body_pitch"; p.units="rad"; p.preset="stand"; p.stand_preset="stand";
+                    p.emergency_mode="external"; p.external_stop_description="Synthetic independent radio cutoff"; p.stop_mode="safe_power_off";
+                    p.minimum=p.maximum=p.target=p.rate=p.maximum_delta=p.tolerance=0; // No custom pitch calibration.
+                }
                 Session = new HardwareSession(Context, Connection, Bridge, () => Time);
             }
             public void Start() => Session.Start();
@@ -59,12 +67,14 @@ namespace RobotHub
                 if (Context.RobotId == "spot") { State(false); Require(Session.Acquire(), "synthetic explicit control acquisition"); }
                 State();
             }
-            public void State(bool control = true, bool capability = true, string version = "synthetic-version", double age = 0, bool? owned = null)
+            public void State(bool control = true, bool capability = true, string version = "synthetic-version", double age = 0, bool? owned = null, bool powerAllowed = false, double position = 0, bool pitchAllowed = true, bool faultAllowed = false)
             {
                 Bridge.Incoming.Enqueue(new HardwareEvent { protocol = 1, generation = Context.Generation.ToString("N"),
                     kind = "state", sequence = ++Sequence, instance = Context.InstanceId, version = version,
-                    age_seconds = age, position = 0, capability = capability, control_ready = control,
-                    control_owned = owned ?? (Context.RobotId == "spot" && control), summary = "Synthetic state" });
+                    age_seconds = age, position = position, capability = capability, control_ready = control,
+                    control_owned = owned ?? (Context.RobotId == "spot" && control), power_on_allowed = powerAllowed,
+                    acquire_allowed=capability && !control && owned!=true, pitch_allowed=pitchAllowed,
+                    fault_test_allowed=faultAllowed, summary = "Synthetic state" });
                 Session.Poll();
             }
             public void Reply(string operation, string result, string kind = "result", string generation = null)
@@ -218,6 +228,9 @@ namespace RobotHub
             var noConnection = new Fixture("reachy", false); noConnection.Start(); noConnection.Time = 15; noConnection.Session.Poll();
             Require(noConnection.Bridge.Count("stop") == 1 && !noConnection.Session.TryCleanup(), "read-only connect timeout silently discarded live bridge");
             CheckStartupFailures();
+            CheckMotorStartup();
+            CheckH1Trials();
+            CheckStandOnly();
             CheckSettings();
             Debug.Log("HUB_HARDWARE_SESSION_PASS: synthetic read-only/control ownership, Closing feedback, stop verification and release/exit retention.");
         }
@@ -292,6 +305,96 @@ namespace RobotHub
                     "late ownership during failed startup/Closing was discarded as read-only cleanup");
             }
         }
+        static void CheckMotorStartup()
+        {
+            var f = new Fixture("spot", true, true); f.Start(); f.State(false, powerAllowed:true);
+            Require(!f.Session.CanPowerOn && !f.Session.PowerOn(), "motor startup before explicit lease");
+            Require(f.Session.Acquire(), "power fixture acquisition");
+            f.State(false, owned:true, powerAllowed:true);
+            Require(f.Session.CanPowerOn && f.Session.PowerOn(), "reviewed explicit startup unavailable");
+            Require(!f.Session.PowerOn() && !f.Session.CanMove && f.Bridge.Count("power_on")==1 && f.Bridge.Count("move")==0,
+                "startup replayed or automatically moved");
+            f.Reply("power_on", "Completed", generation:Guid.NewGuid().ToString("N"));
+            f.State(true, owned:true);
+            Require(!f.Session.CanMove, "stale power result granted motion");
+            f.Reply("power_on", "Completed");
+            Require(!f.Session.CanMove, "power RPC completion alone granted motion");
+            f.State(true, owned:true);
+            Require(f.Session.CanMove && !f.Session.CanPowerOn && f.Bridge.Count("move")==0, "fresh post-start readiness or separate stand failed");
+            foreach(bool timeout in new[]{false,true})
+            {
+                var stopped = new Fixture("spot", true, true); stopped.Start(); stopped.State(false);
+                stopped.Session.Acquire(); stopped.State(false, owned:true, powerAllowed:true); stopped.Session.PowerOn();
+                if(timeout) { stopped.Time=HardwareSession.SpotPowerTimeout+1; stopped.Session.Poll(); }
+                else stopped.Session.CancelPending();
+                stopped.Reply("power_on", "Completed"); stopped.State(true, owned:true, powerAllowed:true);
+                stopped.Reply("stop", "ReadOnlyClosed"); stopped.Bridge.Exited=true;
+                Require(!stopped.Session.CanMove && !stopped.Session.CanPowerOn && !stopped.Session.Stopped &&
+                    !stopped.Session.TryCleanup() && stopped.Bridge.Count("release")==0 && stopped.Bridge.Count("power_on")==1,
+                    "late startup after STOP/timeout restored readiness or discarded control");
+            }
+            var unreviewed = new Fixture("spot"); unreviewed.Start(); unreviewed.State(false);
+            unreviewed.Session.Acquire(); unreviewed.State(false, owned:true, powerAllowed:true);
+            Require(!unreviewed.Session.PowerOn(), "missing explicit power review accepted");
+            var reachy = new Fixture("reachy", true, true); reachy.StartReady();
+            Require(!reachy.Session.PowerOn(), "Spot motor startup reached Reachy");
+        }
+        static void CheckStandOnly()
+        {
+            var f=new Fixture("spot",true,true,true);
+            Require(f.Session.Gate!=null && f.Session.StandOnly,"stand-only profile incorrectly needs pitch calibration");
+            f.Start(); f.State(false,position:.28);
+            Require(f.Session.CanAcquire && f.Session.AcquireBlockReason.Contains("Ready:"),"prepared stand-only admission unavailable");
+            f.Session.Acquire(); f.State(false,owned:true,powerAllowed:true,position:.28);
+            Require(f.Session.PowerOn(),"stand-only explicit motor startup unavailable");
+            f.Reply("power_on","Completed"); f.State(true,owned:true,position:.28);
+            Require(f.Session.CanMove && !f.Session.CanExecutePreset && !f.Session.Execute("synthetic-pitch"),"stand-only leaked custom pose");
+            Require(f.Session.Execute("stand") && f.Bridge.Last("move").preset=="stand","stand-only dispatched a custom preset");
+            var p=f.Connection.profile;
+            p.external_stop_description="";
+            Require(!p.IsReviewed(out _),"stand-only bypassed independent shutdown preparation");
+            p.external_stop_description="Synthetic cutoff"; p.timeout=0;
+            Require(!p.IsReviewed(out _),"stand-only admitted unbounded action timing");
+            var blocked=new Fixture("spot",false);
+            blocked.Start();blocked.State(false,false);
+            Require(!blocked.Session.CanAcquire && blocked.Session.AcquireBlockReason.Contains("No prepared test profile"),"missing-profile blocker hidden");
+        }
+        static void CheckH1Trials()
+        {
+            var f=new Fixture("spot",powerReviewed:true); f.StartReady();
+            f.State(pitchAllowed:false);
+            Require(!f.Session.CanExecutePreset && !f.Session.Execute(),"pitch enabled before native standing confirmation");
+            f.State(pitchAllowed:true);
+            Require(f.Session.CanExecutePreset && f.Session.Execute(),"confirmed stand did not enable reviewed pitch");
+            f=new Fixture("spot",powerReviewed:true,standOnly:true);
+            f.Start(); f.State(false); Require(f.Session.Acquire(),"H1 explicit lease acquisition");
+            f.State(false,owned:true,powerAllowed:true,faultAllowed:true);
+            Require(f.Session.CanTestLeaseLoss && f.Session.TestLeaseLoss() && !f.Session.CanPowerOn &&
+                !f.Session.CanMove && !f.Session.TestLeaseLoss() && f.Bridge.Count("test_lease_loss")==1,
+                "H1 fault test missing or permitted replay/power");
+            f.Bridge.Incoming.Enqueue(new HardwareEvent {protocol=1,generation=f.Context.Generation.ToString("N"),kind="error"});
+            f.Session.Poll(); Require(!f.Session.CanTestLeaseLoss && f.Bridge.Count("stop")==1,"lease fault did not retain cleanup");
+            var draft=f.Connection.profile.PrepareSpotPitchTrial();
+            Require(!draft.reviewed && !draft.stand_only && draft.preset=="h1-pitch-2deg" &&
+                f.Connection.profile.stand_only && draft.expected_serial==f.Connection.profile.expected_serial &&
+                Math.Abs(draft.target*180/Math.PI-2)<.0001,"pitch draft auto-reviewed, mutated current profile or lost identity");
+            draft.reviewed=true; Require(draft.IsReviewed(out _),"concrete reviewed pitch trial is invalid");
+            string tracePath=Path.Combine(Path.GetTempPath(),"robot-hub-h1-"+Guid.NewGuid().ToString("N")+".jsonl");
+            try
+            {
+                var transport=new Transport();
+                var traced=new HardwareSession(f.Context,f.Connection,transport,()=>0,tracePath);
+                traced.Start("synthetic-user-private","synthetic-password-private");
+                transport.Incoming.Enqueue(new HardwareEvent {protocol=1,generation=f.Context.Generation.ToString("N"),
+                    kind="state",sequence=1,instance=f.Context.InstanceId,version="synthetic-version",motors_off=true,
+                    summary="synthetic-summary-private",message="synthetic-message-private"});
+                traced.Poll(); traced.CancelPending();
+                string record=File.ReadAllText(tracePath);
+                Require(record.Contains("\"kind\":\"start\"") && record.Contains("\"motors_off\":true") &&
+                    record.Contains("\"operation\":\"stop\"") && !record.Contains("private"),"H1 trace lost events or leaked unapproved fields");
+            }
+            finally { if(File.Exists(tracePath)) File.Delete(tracePath); }
+        }
         static void CheckSettings()
         {
             string directory = Path.Combine(Path.GetTempPath(), "robot-hub-hardware-settings-" + Guid.NewGuid().ToString("N"));
@@ -304,6 +407,9 @@ namespace RobotHub
                 Require(reachy.host == "192.168.1.118" && spot.host == "192.168.80.3" &&
                     !reachy.profile.IsReviewed(out _) && !spot.profile.IsReviewed(out _), "observed addresses enabled an unreviewed physical profile");
                 const string first = "offline-robot-password-one", second = "offline-robot-password-two";
+                Require(!spot.profile.power_on_reviewed && spot.profile.emergency_mode=="endpoint", "new startup controls enabled by default");
+                spot.profile.power_on_reviewed=true; spot.profile.emergency_mode="external";
+                spot.profile.external_stop_description="synthetic independent radio cutoff";
                 spot.username = "offline-operator"; spot.host = "editable-fixture-address";
                 Require(settings.Save("spot", spot, first) && settings.Password("spot") == first &&
                     settings.Password("reachy") == "", "separate local hardware password persistence");
@@ -314,6 +420,9 @@ namespace RobotHub
                     !Encoding.UTF8.GetString(secret).Contains(first) && !Encoding.Unicode.GetString(secret).Contains(first), "plaintext hardware password persisted");
                 Require(new HardwareSettings(directory, () => true).Load("spot").host == spot.host &&
                     new HardwareSettings(directory, () => true).Password("spot") == first, "hardware settings/password reload");
+                var restored = new HardwareSettings(directory, () => true).Load("spot").profile;
+                Require(restored.power_on_reviewed && restored.emergency_mode=="external" &&
+                    restored.external_stop_description==spot.profile.external_stop_description, "reviewed power and emergency-mode persistence");
                 Require(settings.Save("spot", spot, second) && settings.Password("spot") == second,
                     "hardware password replacement");
                 editable = false; spot.host = "must-not-persist";

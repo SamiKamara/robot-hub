@@ -9,15 +9,44 @@ namespace RobotHub.Hardware
     {
         public string expected_version = "", expected_serial = "", joint = "", units = "", preset = "", expected_joint_fingerprint = "";
         public string sdk_version = "", estop_config_id = "", estop_endpoint_id = "", stop_mode = "", stand_preset = "stand";
+        public string emergency_mode = "endpoint", external_stop_description = "";
         public double minimum, maximum, target, rate, timeout, freshness, tolerance, stop_velocity_tolerance;
         public double maximum_delta, stop_tolerance, stop_interval;
         public int stop_samples;
         public bool reviewed, stop_reviewed, identity_reviewed, estop_verified;
+        public bool power_on_reviewed;
+        public bool stand_only;
+        public HardwareMotionProfile PrepareSpotPitchTrial()
+        {
+            var draft=JsonUtility.FromJson<HardwareMotionProfile>(JsonUtility.ToJson(this));
+            const double degree=Math.PI/180;
+            // Proposed H1 command/readback envelope, not calibrated mechanical limits.
+            // The operator reviews this concrete draft before saving/connecting.
+            draft.stand_only=false; draft.joint="body_pitch"; draft.units="rad";
+            draft.preset="h1-pitch-2deg"; draft.stand_preset="stand";
+            draft.minimum=-5*degree; draft.maximum=5*degree; draft.target=2*degree;
+            draft.rate=.4*degree; draft.maximum_delta=5*degree; draft.tolerance=.5*degree;
+            draft.reviewed=false;
+            return draft;
+        }
         public bool IsReviewed(out string reason)
         {
             reason = "Record the actual identity, joint/API units, reviewed bounds and stop procedure before motion.";
             if (!reviewed || !stop_reviewed || !identity_reviewed || string.IsNullOrWhiteSpace(expected_version) ||
                 string.IsNullOrWhiteSpace(joint) || string.IsNullOrWhiteSpace(units) || string.IsNullOrWhiteSpace(preset)) return false;
+            if (stand_only)
+            {
+                reason = "Stand-only trial requires actual robot/SDK identity, independent shutdown and positive monitoring/stop criteria.";
+                if (joint!="body_pitch" || units!="rad" || preset!="stand" || stand_preset!="stand" ||
+                    string.IsNullOrWhiteSpace(expected_serial) || string.IsNullOrWhiteSpace(sdk_version) || !estop_verified ||
+                    stop_mode!="safe_power_off" || stop_samples<2 || stop_samples>100) return false;
+                foreach(double value in new[]{timeout,freshness,stop_velocity_tolerance})
+                    if(!HardwareProfile.Finite(value) || value<=0) return false;
+                if(emergency_mode=="external")
+                { if(string.IsNullOrWhiteSpace(external_stop_description)) return false; }
+                else if(emergency_mode!="endpoint" || string.IsNullOrWhiteSpace(estop_config_id) || string.IsNullOrWhiteSpace(estop_endpoint_id)) return false;
+                reason=null; return true;
+            }
             foreach (double value in new[] { minimum, maximum, target, rate, timeout, freshness, tolerance })
                 if (!HardwareProfile.Finite(value)) return false;
             if (minimum >= maximum || target < minimum || target > maximum || rate <= 0 || timeout <= 0 || freshness <= 0 || tolerance <= 0) return false;
@@ -26,6 +55,13 @@ namespace RobotHub.Hardware
         public HardwareProfile ToGateProfile(SessionContext context)
         {
             if (!IsReviewed(out var reason)) throw new ArgumentException(reason);
+            if(stand_only)
+            {
+                if(context.RobotId!="spot") throw new ArgumentException("Stand-only scope belongs to Spot.");
+                // Geometric upright hemisphere only, not calibrated joint/motion limits.
+                return new HardwareProfile(context.RobotId,context.ApplicationId,context.InstanceId,expected_version,
+                    "stand",-Math.PI/2,Math.PI/2,0,timeout,freshness);
+            }
             return new HardwareProfile(context.RobotId, context.ApplicationId, context.InstanceId, expected_version,
                 preset, minimum, maximum, target, timeout, freshness);
         }

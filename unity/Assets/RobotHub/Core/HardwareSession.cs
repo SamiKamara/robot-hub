@@ -1,5 +1,7 @@
 using System;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using UnityEngine;
 
 namespace RobotHub.Hardware
@@ -12,9 +14,12 @@ namespace RobotHub.Hardware
         readonly IHardwareTransport transport;
         readonly Func<double> clock;
         readonly string generation;
+        readonly string artifactHash;
         double lastClock, lastPoll = double.NegativeInfinity, lastSample = double.NegativeInfinity, acquireStarted, startedAt;
         long sequence = -1;
-        Guid stopRequest, releaseRequest, acquireRequest;
+        Guid stopRequest, releaseRequest, acquireRequest, powerRequest;
+        double powerStarted;
+        bool powerOnAllowed, powering, acquireAllowed, pitchAllowed, faultTestAllowed, faultTestRequested;
         bool started, stopping, controlAttempted, acquiring, readonlyStopped, releaseRequested, released, disposed, fault;
         bool capability, controlReady, identityMatches, controlOwned, wasReady;
         bool pollOutstanding, receivedState;
@@ -22,6 +27,7 @@ namespace RobotHub.Hardware
         string selectedPreset, statusFeedback = "Read-only hardware connection has not started.";
         public const double SpotStartupTimeout = 25;
         public const double OtherStartupTimeout = 15;
+        public const double SpotPowerTimeout = 35;
         public SessionContext Context { get; }
         public HardwareGate Gate { get; }
         // A cleanup acknowledgement must not erase the failure that prompted cleanup.
@@ -33,17 +39,70 @@ namespace RobotHub.Hardware
             private set => statusFeedback = value;
         }
         public string Summary { get; private set; } = "";
+        public string EvidencePath { get; private set; }
+        public string EvidenceStatus { get; private set; } = "";
+        [Serializable] sealed class TraceRecord
+        {
+            public string utc, kind, robot, application, generation, operation, request, preset, result, version, artifact_sha256;
+            public long sequence;
+            public double age_seconds, pitch, velocity, sample_stamp;
+            public bool control_owned, control_ready, motors_on, motors_off, pitch_allowed, fault_test_allowed, valid_measurement;
+            public HardwareMotionProfile profile;
+        }
+        void Trace(string kind, HardwareEvent data=null, HardwareRequest request=null)
+        {
+            if(string.IsNullOrEmpty(EvidencePath)) return;
+            try
+            {
+                var row=new TraceRecord { utc=DateTime.UtcNow.ToString("O",CultureInfo.InvariantCulture),kind=kind,
+                    robot=Context.RobotId,application=Context.ApplicationId,generation=generation,artifact_sha256=artifactHash,
+                    operation=request?.op,request=request?.request ?? data?.request,preset=request?.preset,
+                    result=data?.result,version=data?.version,sequence=data?.sequence ?? 0,
+                    age_seconds=HardwareProfile.Finite(data?.age_seconds ?? 0) ? data?.age_seconds ?? 0 : 0,
+                    pitch=HardwareProfile.Finite(data?.position ?? 0) ? data?.position ?? 0 : 0,
+                    velocity=HardwareProfile.Finite(data?.velocity ?? 0) ? data?.velocity ?? 0 : 0,
+                    sample_stamp=HardwareProfile.Finite(data?.sample_stamp ?? 0) ? data?.sample_stamp ?? 0 : 0,
+                    valid_measurement=data!=null && HardwareProfile.Finite(data.position) && HardwareProfile.Finite(data.age_seconds) &&
+                        HardwareProfile.Finite(data.velocity) && HardwareProfile.Finite(data.sample_stamp),control_owned=data?.control_owned ?? false,
+                    control_ready=data?.control_ready ?? false,motors_on=data?.motors_on ?? false,motors_off=data?.motors_off ?? false,
+                    pitch_allowed=data?.pitch_allowed ?? false,fault_test_allowed=data?.fault_test_allowed ?? false,
+                    profile=kind=="start" ? connection.profile : null };
+                // Whitelist only. Credentials, raw SDK messages and event summaries never enter evidence.
+                Directory.CreateDirectory(Path.GetDirectoryName(EvidencePath));
+                File.AppendAllText(EvidencePath,JsonUtility.ToJson(row)+Environment.NewLine,new UTF8Encoding(false));
+                EvidenceStatus="H1 trace: "+EvidencePath;
+            }
+            catch { EvidenceStatus="H1 trace could not be written; record this trial manually."; }
+        }
         public bool Stopped => readonlyStopped || Gate?.State == GateState.Stopped || Gate?.State == GateState.Released ||
             (started && !controlAttempted && SafeExited());
-        public bool CanMove => started && !stopping && !fault && Gate?.State == GateState.Ready &&
+        public bool CanMove => started && !stopping && !fault && !powering && !faultTestRequested && Gate?.State == GateState.Ready &&
             (Context.RobotId != "spot" || (controlAttempted && controlOwned && !acquiring)) &&
             capability && controlReady && identityMatches && Fresh();
         public bool CanAcquire => started && !stopping && !fault && !controlAttempted && !acquiring &&
             Context.RobotId == "spot" && Gate != null && connection.profile.estop_verified &&
-            capability && identityMatches && !controlReady && Fresh();
+            capability && acquireAllowed && identityMatches && !controlReady && Fresh();
+        public bool StandOnly => Context.RobotId=="spot" && connection.profile.stand_only;
+        public bool CanExecutePreset => CanMove && !StandOnly && (Context.RobotId!="spot" || pitchAllowed);
+        public string PresetDescription => connection.profile.preset+" · target "+
+            (connection.profile.target*180/Math.PI).ToString("F2",CultureInfo.InvariantCulture)+"° · rate "+
+            (connection.profile.rate*180/Math.PI).ToString("F2",CultureInfo.InvariantCulture)+"°/s";
+        public bool CanTestLeaseLoss => started && !stopping && !fault && !powering && !faultTestRequested &&
+            Context.RobotId=="spot" && controlOwned && !acquiring && !motionAttempted &&
+            faultTestAllowed && identityMatches && Fresh();
+        public string AcquireBlockReason => CanAcquire ? "Ready: Acquire control → Start motors → Operator test: stand." :
+            !receivedState ? "Waiting for live robot state." :
+            Gate==null ? "No prepared test profile. Disconnect, prepare/save the profile and reconnect." :
+            stopping || fault ? "Session is stopping or faulted; complete verified cleanup before reconnecting." :
+            controlAttempted ? "Control has already been requested; follow the current control/power state." :
+            !Fresh() ? "Robot state is too old; waiting for fresh telemetry." :
+            "Robot preflight has not admitted control. Check identity, pose, faults and independent shutdown in the telemetry above.";
+        public bool CanPowerOn => started && !stopping && !fault && !powering && !faultTestRequested && powerRequest == Guid.Empty &&
+            Context.RobotId == "spot" && Gate?.State == GateState.AwaitingReadiness &&
+            connection.profile.power_on_reviewed && controlOwned && !acquiring && powerOnAllowed && identityMatches && Fresh();
 
         public HardwareSession(SessionContext context, HardwareConnection connection,
-            IHardwareTransport transport, Func<double> clock)
+            IHardwareTransport transport, Func<double> clock, string evidencePath=null, string artifactHash="")
         {
             if (context == null || context.Backend != Backend.Hardware || connection == null ||
                 connection.profile == null || context.InstanceId != connection.instance || transport == null || clock == null)
@@ -51,7 +110,7 @@ namespace RobotHub.Hardware
             Context = context;
             // The caller can keep editing its settings object; the active reviewed profile stays fixed.
             this.connection = JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(connection));
-            this.transport = transport; this.clock = clock;
+            this.transport = transport; this.clock = clock; EvidencePath=evidencePath; this.artifactHash=artifactHash;
             generation = context.Generation.ToString("N"); lastClock = clock();
             if (!HardwareProfile.Finite(lastClock)) throw new ArgumentException("Invalid hardware clock.");
             if (this.connection.profile.IsReviewed(out _))
@@ -61,6 +120,7 @@ namespace RobotHub.Hardware
         {
             if (started || disposed) throw new InvalidOperationException("Hardware session cannot restart.");
             started = true; startedAt = lastClock; pollOutstanding = true;
+            Trace("start");
             Feedback = "Connecting read-only. No control has been requested.";
             try { transport.Start(Context, connection, username, password); }
             catch { Fail("Hardware bridge startup failed. Cleanup is required."); throw; }
@@ -70,9 +130,12 @@ namespace RobotHub.Hardware
             try { return transport.Exited; } catch { return false; }
         }
         bool Fresh() => HardwareProfile.Finite(lastClock) && lastClock - lastSample <= connection.profile.freshness;
-        HardwareRequest Request(string operation, Guid request = default(Guid), string preset = null) => new HardwareRequest {
-            op = operation, generation = generation, request = request == Guid.Empty ? null : request.ToString("N"), preset = preset
-        };
+        HardwareRequest Request(string operation, Guid request = default(Guid), string preset = null)
+        {
+            var value=new HardwareRequest { op=operation,generation=generation,
+                request=request==Guid.Empty ? null : request.ToString("N"),preset=preset };
+            Trace("request",request:value); return value;
+        }
         bool Time(out double time)
         {
             time = clock();
@@ -127,6 +190,8 @@ namespace RobotHub.Hardware
                 { stopping = true; fault = true; Feedback = Gate.Feedback; }
                 if (acquiring && time - acquireStarted >= connection.profile.timeout)
                     Fail("Control acquisition timed out; stop is unverified.");
+                if (powering && time - powerStarted >= SpotPowerTimeout)
+                    Fail("Motor startup timed out; stop and ownership remain unresolved.");
                 // Connection liveness is an application deadline, independent of physical motion bounds.
                 if (!stopping && !receivedState && time - startedAt >=
                     (Context.RobotId == "spot" ? SpotStartupTimeout : OtherStartupTimeout))
@@ -147,6 +212,7 @@ namespace RobotHub.Hardware
         {
             if (data.protocol != 1) { Fail("Hardware protocol version mismatch."); return; }
             if (data.generation != generation) return;
+            Trace(data.kind,data);
             if (data.kind == "startup")
             {
                 // Generation correlates connection progress before the first state; it grants no control.
@@ -181,6 +247,9 @@ namespace RobotHub.Hardware
                 lastSample = time - data.age_seconds;
                 receivedState = true;
                 capability = data.capability; controlReady = data.control_ready;
+                powerOnAllowed = data.power_on_allowed;
+                acquireAllowed = data.acquire_allowed;
+                pitchAllowed = data.pitch_allowed; faultTestAllowed = data.fault_test_allowed;
                 identityMatches = data.instance == Context.InstanceId &&
                     (Gate == null || data.version == connection.profile.expected_version);
                 Summary = (data.summary ?? "Hardware telemetry received.") + " | Version: " + (data.version ?? "unknown") +
@@ -198,7 +267,7 @@ namespace RobotHub.Hardware
                     else if (controlOwned)
                     { controlOwned = false; Fail("Spot control ownership was lost; stop is required."); return; }
                 }
-                if (!stopping && Gate != null && capability && controlReady)
+                if (!stopping && !powering && Gate != null && capability && controlReady)
                 {
                     Gate.Readiness(Context, data.sequence, lastSample, data.instance, data.version,
                         capability, controlReady, data.position);
@@ -208,7 +277,8 @@ namespace RobotHub.Hardware
                 else if (!stopping && (wasReady || Gate?.State == GateState.Executing))
                     Fail("Hardware control readiness was lost; stop is unverified.");
                 else if (!stopping) Feedback = acquiring ? "Acquiring control explicitly. Waiting for fresh ownership telemetry." :
-                    controlOwned ? "Control acquired. Waiting for ready robot state; Robot Hub does not power on automatically." :
+                    powering ? "Starting motors. Waiting for SDK success and fresh motor-on state; stand is a separate action." :
+                    controlOwned ? "Control acquired. Use Start motors after reviewing the supported starting pose and independent shutdown." :
                     Gate == null ? "Read-only telemetry. Reviewed physical profile is required for motion." :
                     capability ? "Read-only telemetry. Explicit control acquisition is required." : "Read-only telemetry. Reviewed motion capability is unavailable.";
                 return;
@@ -256,6 +326,14 @@ namespace RobotHub.Hardware
                 // RPC completion is not readiness. A fresh state must establish control ownership.
                 return;
             }
+            if (request == powerRequest && powerRequest != Guid.Empty)
+            {
+                if (stopping) return; // Late startup feedback cannot restore motion after STOP.
+                if (data.result == "Completed") { powering = false; Feedback = "Motor startup confirmed. Waiting for fresh motion readiness."; }
+                else if (data.result == "Rejected" || data.result == "Failed") Fail("Motor startup failed; stop and verified cleanup are required.");
+                else if (data.result != "Accepted" && data.result != "Running") Fail("Invalid motor-start result; stop is required.");
+                return;
+            }
             BridgeResult result;
             switch (data.result)
             {
@@ -281,9 +359,19 @@ namespace RobotHub.Hardware
             try { transport.Send(Request("acquire", acquireRequest)); return true; }
             catch { Fail("Control acquisition delivery is ambiguous; no automatic retry."); return false; }
         }
+        public bool PowerOn()
+        {
+            if (!Time(out var time) || !CanPowerOn) return false;
+            powering = true; motionAttempted = true; powerStarted = time; powerRequest = Guid.NewGuid();
+            Feedback = "Starting motors explicitly. Waiting for SDK feedback and fresh motor-on state.";
+            try { transport.Send(Request("power_on", powerRequest)); return true; }
+            catch { Fail("Motor startup delivery is ambiguous; no automatic retry."); return false; }
+        }
         public bool Execute(string preset = null)
         {
             preset = preset ?? connection.profile.preset;
+            if(StandOnly && preset!="stand") return false;
+            if(Context.RobotId=="spot" && preset!=connection.profile.stand_preset && !CanExecutePreset) return false;
             if (!CanMove || (preset != connection.profile.preset &&
                 !(Context.RobotId == "spot" && preset == connection.profile.stand_preset))) return false;
             selectedPreset = preset;
@@ -305,13 +393,21 @@ namespace RobotHub.Hardware
         void IHardwareBridge.Release() => SendRelease();
         void RequestStop()
         {
-            stopping = true; acquiring = false;
+            stopping = true; acquiring = false; powering = false;
             if (Gate != null) Gate.RequestStop();
             else if (stopRequest == Guid.Empty)
             {
                 stopRequest = Guid.NewGuid(); pollOutstanding = false;
                 try { transport.Send(Request("stop", stopRequest)); } catch { }
             }
+        }
+        public bool TestLeaseLoss()
+        {
+            if(!CanTestLeaseLoss) return false;
+            faultTestRequested=true;
+            Feedback="H1: interrupting lease check-ins with motors off. Movement stays locked; complete cleanup.";
+            try { transport.Send(Request("test_lease_loss",Guid.NewGuid())); return true; }
+            catch { Fail("Lease test delivery is unresolved; stop and cleanup remain required."); return false; }
         }
         public void CancelPending() { if (started && !disposed) RequestStop(); }
         public bool TryStop()

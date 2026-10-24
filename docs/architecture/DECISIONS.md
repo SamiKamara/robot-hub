@@ -1,5 +1,57 @@
 # Decisions
 
+## 2026-10-22 — Reported Spot stand result and remaining H1 trial controls
+
+Owner-reported physical success covers Hub acquire/motors/stand/STOP/shutdown/
+release on serial spot-BD-21510010, robot 5.2.1 / SDK 5.2.0, artifact 9ddaefb8….
+[Result](../testing/SPOT_STAND_RESULT_2026-10-22.md). Full H1-S remains partial.
+Stand-only scope never sends custom pitch. The requested next trials add an
+explicit draft (+2° at 0.4°/s, ±5° trial envelope), clearing overall review until
+the operator reviews the concrete settings. These are test inputs/guards, not
+invented calibrated robot limits. Custom pitch needs confirmed standard stand.
+
+Intentional lease interruption is admitted only in a fresh owned, settled,
+motor-off session without prior actuator delivery. It stops future SDK renewals
+and latches a fault; it does not exercise powered comms-loss behavior. Network
+interruption is manual. If no actuation was ever possible and motors were off,
+passive cleanup requires real distinct fresh matching motor-off/settled samples,
+final recheck and acknowledged return. Any power/motion attempt, including an
+ambiguous one, retains the stricter SDK safing/pending-power proof path.
+Whitelisted local H1 traces support later evidence without raw messages/secrets.
+
+## 2026-10-22 — Explicit Spot motor startup and independent radio cutoff
+
+The owner requests a Hub action to start Spot's motors and run the prepared
+operator movement test. The owner reports sufficient clear area, an independent
+custom physical switch that cuts robot power by radio, and that Spot is currently
+on its back. These reports do not establish a physical test pass. Require a normal
+supported starting pose before motor/stand admission; no self-righting action is
+introduced. Motion bounds, rate, timing and safing criteria remain operator-reviewed
+values, not copied simulation defaults or automatically approved limits.
+
+Read-only Connect, explicit non-force Acquire, Start motors, Stand and pitch are
+separate actions. Use the pinned SDK's nonblocking PowerClient command and feedback,
+3 s RPC bounds, 30 s bridge / 35 s app startup deadline, and distinct fresh motor-on
+state. No automatic power/stand/retry/lease takeover or fault clear. STOP invalidates
+pending actions and retains power delivery until terminal feedback and later fresh
+motor-off safing samples can establish cleanup. Late replies cannot restore motion.
+
+Default emergency mode still requires an independently operating SDK endpoint.
+Explicit external-cutoff mode supports the owner's independent radio power switch
+with an unchanged observed empty SDK endpoint configuration/list. Boston Dynamics
+documents empty configurations since release 3.3 in the
+[E-Stop service](https://dev.bostondynamics.com/docs/concepts/estop_service.html).
+Hub does not configure, remove or disable endpoints. A changed configuration or
+appearing endpoint invalidates this external mode. Actual radio shutdown operation
+and physical power/motion/stop qualification remain operator evidence to collect.
+
+SDK packages remain exactly 5.2.0; literal robot releases 5.2.0 and 5.2.1 are the
+project H1 qualification allowlist with exact reviewed identity/release. This is
+not a vendor compatibility matrix or physical acceptance. The reproduced Windows
+NumPy/stdin-reader startup hang is fixed and authenticated Hub readback succeeds.
+Software/build and remaining physical boundaries are recorded in the
+[motor operator report](../testing/SPOT_MOTOR_OPERATOR_2026-10-22.md).
+
 Dated decision history: later decisions supersede earlier designs. For current
 implementation status and next action, use ../status/CURRENT.md and ROADMAP.md.
 

@@ -42,6 +42,12 @@ Copy the discovered identity into the reviewed local profile before a new trial.
 
 ## Prepare the physical trial
 
+For a motor/standard-stand trial, use the explicit Spot **Motor + standard stand
+only** scope. It retains actual identity, shutdown and monitoring checks while
+disabling custom pitch. No calibrated pitch target/range/rate is required for the
+standard SDK stand primitive. Connect → Acquire control → Start motors → Stand
+remains a sequence of separate explicit operations. See SPOT.md for criteria.
+
 Use [H1_PREPARATION.md](../docs/testing/H1_PREPARATION.md) in the source checkout
 and the robot-specific bridge notes. The on-site operator fills the actual
 identity/API, joint units, starting pose, physical bounds/rate/displacement,
@@ -52,7 +58,11 @@ Reachy supports one selected stiff joint, with a measured hold-position stop;
 there is no automatic stiffness/neutral/restart setup. Review whether that hold
 is appropriate for the actual robot. Spot requires explicit **Acquire control**
 with a non-force lease and an existing independent E-stop. Power preparation
-is performed externally under the lab procedure. **Operator test: stand** and
+can use the separate **Start motors (no stand command)** button after explicit
+power-on review and fresh readiness. A supported upright starting pose, clear
+area and independent emergency shutdown are required. Spot's reviewed external
+radio cutoff mode supports an observed empty SDK E-stop endpoint list without
+changing its configuration; see SPOT.md. **Operator test: stand** and
 the one reviewed body-pitch preset require measured readiness. Spot STOP uses
 the reviewed safe-position/power-off operation, which is distinct from a freeze.
 

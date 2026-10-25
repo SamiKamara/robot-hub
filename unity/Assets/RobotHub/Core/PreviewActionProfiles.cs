@@ -14,18 +14,19 @@ namespace RobotHub
         };
         public static IReadOnlyCollection<string> For(SessionContext context)
         {
-            if(context.Backend!=Backend.Simulated || !profiles.TryGetValue(context.RobotId+"/"+context.ApplicationId,out var actions))
+            if(!profiles.TryGetValue(context.RobotId+"/"+context.ApplicationId,out var actions))
                 throw new ArgumentException("No simulation action profile for this application.");
             return Array.AsReadOnly(actions);
         }
         // App catalog registration is centralized here; shared speech/gateway logic uses descriptors only.
         public static Simulation.ExerciseDescription Exercise(SessionContext context,string id) =>
-            context.RobotId=="reachy" && context.ApplicationId=="personal-trainer" && context.Backend==Backend.Simulated
+            context.RobotId=="reachy" && context.ApplicationId=="personal-trainer"
                 ? Applications.Reachy.ReachyExerciseCatalog.Find(id) : null;
         // Execution intent is application-authored, not free model prose. No extra route/sequence promises.
         public static string Announcement(SessionContext context,string action,string exerciseId=null,string routineId=null,int? count=null)
         {
             if(!For(context).Contains(action)) throw new ArgumentException("Unsupported announcement action.");
+            if(context.Backend==Backend.Hardware) return Hardware.HardwareTrainerText.Announcement(context,action,exerciseId,routineId,count);
             if(context.RobotId=="reachy")
             {
                 var exercise=Exercise(context,action=="demonstrate_exercise" ? exerciseId : action);

@@ -88,6 +88,13 @@ ordinary tests must not open a real microphone or send cloud requests.
 
 ## Hardware and evidence boundary
 
+P09 workflow clarification 2026-10-25: one explicit Start hardware trainer
+authorizes the coordinator's saved/permitted connection and robot preparation,
+followed by automatic voice at trainer readiness. The voice component itself
+does not acquire/power/move; browsing/diagnostic Connect remain read-only.
+See [the prepared startup contract](P09_HARDWARE_TRAINER.md). This avoids requiring
+the diagnostic H1 button sequence on every normal trainer start.
+
 P08-Z implements and accepts only the two simulated trainer branches. The future
 physical path belongs to P09: start automatic voice only after an explicitly
 requested actual robot connection reaches the defined trainer readiness state.
@@ -101,3 +108,13 @@ its distinct offline/network artifacts. P08-Z needs its own source/build identit
 software cases, actual microphone/output trial and promoted shortcut record. A
 synthetic pass does not establish real-room acoustics, speech recognition reliability,
 human usability, observed exercise or physical safety.
+
+## P09 implemented extension (2026-10-25)
+
+AutomaticVoiceStartup now uses the adapter-neutral trainer runtime for explicitly
+started, measured-ready hardware trainers as well as simulations. Saved explicit
+Local fixture/Voice Off stays in effect. An unsaved provider scope with a saved
+key defaults live, including hardware, but browsing and read-only Connect never
+attach capture or acquire/move a robot. Prepared startup owns control separately.
+Controlled hardware readiness/listening/Off checks pass; real robot acoustics and
+physical action acceptance remain separate H2 trials. See P09_IMPLEMENTATION.md.

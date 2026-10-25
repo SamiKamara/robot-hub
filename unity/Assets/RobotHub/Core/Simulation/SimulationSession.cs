@@ -3,9 +3,10 @@ using UnityEngine;
 
 namespace RobotHub.Simulation
 {
-    public sealed class SimulationSession : IDisposable, IManagedSession
+    public sealed class SimulationSession : IDisposable, IManagedSession, ITrainerRuntime
     {
         public SessionContext Context => Adapter.Context;
+        public ITrainerAdapter TrainerAdapter => Adapter;
         public CommandGateway Gateway { get; private set; }
         public ProposalInbox Inbox { get; private set; }
         public FixtureDialogue Dialogue { get; private set; }

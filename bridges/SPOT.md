@@ -1,5 +1,20 @@
 # Spot H1 bridge and operator procedure
 
+## Current P09 extension (2026-10-25)
+
+This entry point now also hosts the separately reviewed prepared trainer through
+Start hardware trainer. H1's read-only Connect and diagnostic controls remain
+separate. See SETUP.md and H2_TRAINER_OPERATOR.md for the one-action workflow,
+calibration, automated cleanup and individual physical action qualification.
+The H1-only descriptions below describe that retained diagnostic scope.
+
+The trainer uses local odom SE2 RobotCommand and local-grid APIs with native
+avoidance; no GraphNav map or choreography commands are required by the default
+flow. Body routines use the separately reviewed bounded stand-trajectory catalog.
+Actual robot service/room/body qualification remains H2-S.
+
+
+
 ## One pitch attempt per session (2026-10-25)
 
 HW-S-PITCH-006 has a conservative software mitigation: the app and bridge each

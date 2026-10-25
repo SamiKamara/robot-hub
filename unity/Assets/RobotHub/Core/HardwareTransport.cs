@@ -11,18 +11,27 @@ namespace RobotHub.Hardware
     [Serializable] public sealed class HardwareRequest
     {
         public int protocol = 1;
-        public string op, generation, request, preset, robot, application, instance, host, username, password;
+        public string op, generation, request, preset, robot, application, instance, host, username, password, trainer_json, mode;
+        public float forward,left,turn;
+        public long sequence;
+        public double deadline;
         public HardwareMotionProfile profile;
+        public HardwareNetworkPlan network;
     }
     [Serializable] public sealed class HardwareEvent
     {
         public int protocol;
-        public string generation, kind, request, instance, version, result, message, summary, stage, code;
+        public string generation, kind, request, instance, version, result, message, summary, stage, code, preset, last_exercise;
         public long sequence;
         public double position, age_seconds;
         public double velocity, sample_stamp;
         public bool capability, control_ready, control_owned, power_on_allowed, acquire_allowed, pitch_allowed;
         public bool fault_test_allowed, motors_on, motors_off;
+        public bool trainer_ready, held;
+        public int revision;
+        public string network_endpoint;
+        public bool manual_ready;
+        public string image,camera;
     }
     public interface IHardwareTransport : IDisposable
     {
@@ -44,6 +53,21 @@ namespace RobotHub.Hardware
             public int protocol=1;
             public string op,generation,request,preset;
         }
+        [Serializable] sealed class ManualWire {
+            public int protocol=1;
+            public string op,generation,request,mode;
+            public float forward,left,turn;
+            public long sequence;
+            public double deadline;
+        }
+        [Serializable] class ConnectWire {
+            public int protocol=1;
+            public string op="connect",generation,robot,application,instance,host,username,password,trainer_json;
+            public HardwareMotionProfile profile;
+            public HardwareNetworkPlan network;
+        }
+        [Serializable] sealed class ManualConnectWire : ConnectWire { public string manual_json; }
+        string connectLine;
         readonly string script;
         sealed class ReceivedLine { public string Text; public long Timestamp; }
         readonly ConcurrentQueue<ReceivedLine> incoming = new ConcurrentQueue<ReceivedLine>();
@@ -75,9 +99,11 @@ namespace RobotHub.Hardware
                 if (!candidate.Start()) throw new InvalidOperationException();
                 process = candidate;
                 process.BeginOutputReadLine(); process.BeginErrorReadLine();
-                Send(new HardwareRequest { op = "connect", generation = context.Generation.ToString("N"),
-                    robot = context.RobotId, application = context.ApplicationId, instance = connection.instance,
-                    host = connection.host, username = username, password = password, profile = connection.profile });
+                ConnectWire wire=context.ApplicationId=="manual-control" ? new ManualConnectWire { manual_json=JsonUtility.ToJson(connection.manual) } : new ConnectWire();
+                wire.generation=context.Generation.ToString("N");wire.robot=context.RobotId;wire.application=context.ApplicationId;
+                wire.instance=connection.instance;wire.host=connection.host;wire.username=username;wire.password=password;
+                wire.profile=connection.profile;wire.trainer_json=connection.trainerWire;wire.network=connection.networkPlan;
+                connectLine=JsonUtility.ToJson(wire);Send(new HardwareRequest { op="connect" });connectLine=null;
             }
             catch
             {
@@ -89,13 +115,16 @@ namespace RobotHub.Hardware
         void OnOutput(object sender, DataReceivedEventArgs e)
         {
             if (e.Data == null) return;
-            if (e.Data.Length > 32768 || incoming.Count >= 128) { failed = true; return; }
+            if (e.Data.Length > 262144 || incoming.Count >= 128) { failed = true; return; }
             incoming.Enqueue(new ReceivedLine { Text=e.Data, Timestamp=Stopwatch.GetTimestamp() });
         }
         public void Send(HardwareRequest request)
         {
             if (process == null || process.HasExited || outgoing.Count >= 64) { failed = true; throw new InvalidOperationException("Bridge unavailable."); }
-            outgoing.Enqueue(request.op=="connect" ? JsonUtility.ToJson(request) : JsonUtility.ToJson(new OperationWire {
+            outgoing.Enqueue(request.op=="connect" ? connectLine : request.op=="manual" ? JsonUtility.ToJson(new ManualWire {
+                op=request.op,generation=request.generation,request=request.request,mode=request.mode,
+                forward=request.forward,left=request.left,turn=request.turn,sequence=request.sequence,deadline=request.deadline
+            }) : JsonUtility.ToJson(new OperationWire {
                 op=request.op,generation=request.generation,request=request.request,preset=request.preset }));
             StartWriter();
         }
@@ -120,7 +149,7 @@ namespace RobotHub.Hardware
             {
                 data = JsonUtility.FromJson<HardwareEvent>(line.Text);
                 if (data == null || data.protocol != 1 || string.IsNullOrEmpty(data.kind)) throw new FormatException();
-                if(data.kind=="state") data.age_seconds += (Stopwatch.GetTimestamp()-line.Timestamp)/(double)Stopwatch.Frequency;
+                if(data.kind=="state" || data.kind=="camera") data.age_seconds += (Stopwatch.GetTimestamp()-line.Timestamp)/(double)Stopwatch.Frequency;
             }
             catch { failed = true; data = null; }
             return true;

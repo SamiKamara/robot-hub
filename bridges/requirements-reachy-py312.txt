@@ -1,0 +1,7 @@
+# CPython 3.12 Windows x64; P09 additional machine runtime. Same API versions as 3.14.
+grpcio==1.76.0 --hash=sha256:c088e7a90b6017307f423efbb9d1ba97a22aa2170876223f9709e9d1de0b5347
+grpcio-tools==1.76.0 --hash=sha256:0cd489016766b05f9ed8a6b6596004b62c57d323f49593eac84add032a6d43f7
+protobuf==6.33.5 --hash=sha256:3093804752167bcab3998bec9f1048baae6e29505adaf1afd14a37bddede533c
+reachy-sdk-api==0.7.3 --hash=sha256:63534051d7e6b16b9836586f860978d954d61c5593de938551a0a826b1684baa
+setuptools==80.9.0 --hash=sha256:062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922
+typing-extensions==4.15.0 --hash=sha256:f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548

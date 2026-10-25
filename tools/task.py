@@ -36,7 +36,7 @@ def doctor():
     print(json.dumps({"unity": str(editor), "core": checks, "optional": {
         "reachy_grpc": "isolated operator bridge; explicit runtime setup in bridges/SETUP.md",
         "spot_sdk": "isolated operator bridge; explicit runtime setup in bridges/SETUP.md",
-        "robot_identity": "Spot public serial spot-BD-21510010 / release 5.2.1 observed 2026-10-22; SDK 5.2.0; live readback/H1/H2 evidence in docs/status/CURRENT.md; Reachy version unconfirmed", "cloud_audio": "English automatic half-duplex turns in ready live simulations; persisted Off; acoustic acceptance pending"}}, indent=2))
+        "robot_identity": "Spot public serial spot-BD-21510010 / release 5.2.1 observed 2026-10-22; SDK 5.2.0; live readback/H1/H2 evidence in docs/status/CURRENT.md; Reachy version unconfirmed", "cloud_audio": "English automatic half-duplex turns in ready live trainers; persisted Off; simulation functional acceptance recorded, physical trainer acoustics remain H2"}}, indent=2))
     return 0 if all(checks.values()) else 1
 
 
@@ -242,6 +242,81 @@ def hardware():
         return 0 if record["passed"] else 1
 
 
+def ethernet(bridge_python):
+    """Packaged real bridge/network selection with injected Ethernet/SDK doubles."""
+    runtime = Path(bridge_python) if bridge_python else ROOT / "test-results/spot-sdk-setup/venv/Scripts/python.exe"
+    if not runtime.is_file(): raise RuntimeError("Prepare the pinned Spot SDK test runtime or pass --bridge-python.")
+    source = ROOT / "builds/windows"
+    log = RESULTS / "ethernet.log"
+    log.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="robot-hub-ethernet-") as directory:
+        copied = Path(directory) / "app"
+        shutil.copytree(source, copied)
+        command = [str(copied / "RobotHub.exe"), "--ethernet-smoke", "--bridge-python", str(runtime.resolve()), "-logFile", str(log)]
+        result = subprocess.run(command, cwd=copied, timeout=180)
+        content = log.read_text(errors="replace") if log.exists() else ""
+        cases = [line.split("HUB_ETHERNET_CASE_PASS: ",1)[1] for line in content.splitlines() if line.startswith("HUB_ETHERNET_CASE_PASS: ")]
+        record = {"command":command,"exit_code":result.returncode,"cases":cases,
+                  "passed":result.returncode==0 and len(cases)==10 and "HUB_ETHERNET_PASS:" in content,
+                  "artifact_sha256":json.loads((source / "artifact.json").read_text())["sha256"],
+                  "scope":"real managed bridge transport with Ethernet/SDK doubles; sockets disabled; no physical cable/robot pass"}
+        (RESULTS / "ethernet.json").write_text(json.dumps(record,indent=2))
+        print(json.dumps(record,indent=2))
+        if not record["passed"]: print(content[-5000:])
+        return 0 if record["passed"] else 1
+
+
+def manual(bridge_python):
+    """Packaged operator utility; real bridge with denied networking and synthetic SDK."""
+    runtime=Path(bridge_python) if bridge_python else ROOT / "test-results/spot-sdk-setup/venv/Scripts/python.exe"
+    if not runtime.is_file(): raise RuntimeError("Prepare the pinned Spot SDK test runtime.")
+    source=ROOT / "builds/windows"
+    log=RESULTS / "manual.log"
+    log.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="robot-hub-manual-") as directory:
+        copied=Path(directory)/"app"
+        shutil.copytree(source,copied)
+        command=[str(copied/"RobotHub.exe"),"--manual-smoke","--bridge-python",str(runtime.resolve()),"--capture-dir",str(RESULTS),"-logFile",str(log)]
+        result=subprocess.run(command,cwd=copied,timeout=90)
+        content=log.read_text(errors="replace") if log.exists() else ""
+        cases=[line.split("HUB_MANUAL_CASE_PASS: ",1)[1] for line in content.splitlines() if line.startswith("HUB_MANUAL_CASE_PASS: ")]
+        record={"command":command,"exit_code":result.returncode,"cases":cases,
+                "passed":result.returncode==0 and len(cases)==3 and "HUB_MANUAL_PASS:" in content,
+                "artifact_sha256":json.loads((source/"artifact.json").read_text())["sha256"],
+                "scope":"manual utility simulation/input policy/bridge doubles; no physical controller, touchscreen or robot qualification"}
+        (RESULTS/"manual.json").write_text(json.dumps(record,indent=2))
+        print(json.dumps(record,indent=2))
+        if not record["passed"]:print(content[-6000:])
+        return 0 if record["passed"] else 1
+
+
+def trainer(bridge_python):
+    """Relocated Unity + real trainer bridges + pinned SDK doubles; sockets disabled."""
+    runtime = Path(bridge_python) if bridge_python else ROOT / "test-results/spot-sdk-setup/venv/Scripts/python.exe"
+    if not runtime.is_file():
+        raise RuntimeError("Prepare the pinned Spot SDK runtime, then pass --bridge-python <absolute-python.exe>.")
+    source = ROOT / "builds/windows"
+    log = RESULTS / "trainer.log"
+    log.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="robot-hub-trainer-") as directory:
+        copied = Path(directory) / "app"
+        shutil.copytree(source, copied)
+        command = [str(copied / "RobotHub.exe"), "--trainer-smoke", "--bridge-python", str(runtime.resolve()),
+                   "--capture-dir", str(RESULTS), "-logFile", str(log)]
+        result = subprocess.run(command, cwd=copied, timeout=300)
+        content = log.read_text(errors="replace") if log.exists() else ""
+        cases = [line.split("HUB_P09_CASE_PASS: ", 1)[1] for line in content.splitlines() if line.startswith("HUB_P09_CASE_PASS: ")]
+        record = {"command": command, "passed": result.returncode == 0 and "HUB_P09_PACKAGED_PASS:" in content and len(cases) == 10,
+                  "exit_code": result.returncode, "cases": cases,
+                  "artifact_sha256": json.loads((source / "artifact.json").read_text())["sha256"],
+                  "scope": "real Unity/bridge trainer lifecycle with SDK doubles and disabled sockets; not H1/H2"}
+        (RESULTS / "trainer.json").write_text(json.dumps(record, indent=2))
+        print(json.dumps(record, indent=2))
+        if not record["passed"]:
+            print(content[-6000:])
+        return 0 if record["passed"] else 1
+
+
 def live_acceptance(review=False):
     """Explicit network test; Unity alone loads the saved DPAPI credential."""
     source = ROOT / "builds/windows"
@@ -356,10 +431,11 @@ def main():
     sub.add_parser("doctor")
     sub.add_parser("status")
     tests = sub.add_parser("test")
-    tests.add_argument("suite", choices=["fast", "integration", "simulation", "credentials", "hardware"])
+    tests.add_argument("suite", choices=["fast", "integration", "simulation", "credentials", "hardware", "trainer", "ethernet", "manual"])
     tests.add_argument("--intentional-failure", action="store_true")
     tests.add_argument("--robot", choices=["reachy", "spot"])
     tests.add_argument("--app")
+    tests.add_argument("--bridge-python")
     build = sub.add_parser("build")
     build.add_argument("target", choices=["windows"])
     sub.add_parser("smoke")
@@ -381,6 +457,9 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
         print((ROOT / "docs/status/CURRENT.md").read_text(encoding="utf-8")); return 0
     if args.command == "test":
+        if args.suite == "manual": return manual(args.bridge_python)
+        if args.suite == "ethernet": return ethernet(args.bridge_python)
+        if args.suite == "trainer": return trainer(args.bridge_python)
         if args.suite == "hardware": return hardware()
         if args.suite == "credentials": return credentials()
         if args.suite == "simulation": return simulation(args.robot, args.app)

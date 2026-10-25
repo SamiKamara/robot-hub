@@ -1,5 +1,20 @@
 # Reachy 1 narrow operator bridge
 
+## Current P09 extension (2026-10-25)
+
+This entry point now also hosts the separately reviewed prepared trainer through
+Start hardware trainer. H1's read-only Connect and diagnostic controls remain
+separate. See SETUP.md and H2_TRAINER_OPERATOR.md for the one-action workflow,
+calibration, automated cleanup and individual physical action qualification.
+The H1-only descriptions below describe that retained diagnostic scope.
+
+The H1 and trainer bridges now both apply stop_tolerance to STOP stability and
+retained hold checks, independently from exercise completion tolerance. The
+trainer adds calibrated multi-joint batch commands and explicitly permitted
+stiffness at current measured positions; no automatic compliance drop/restart.
+
+
+
 Implemented 2026-10-03 for P02-R-ADAPTER. This is new Robot Hub source. The previous
 Reachy application's recovery, compliance preparation and percentage-labelled
 speed handling were inspected, not copied. No physical Reachy was contacted.

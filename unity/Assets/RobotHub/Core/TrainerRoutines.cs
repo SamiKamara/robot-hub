@@ -35,7 +35,7 @@ namespace RobotHub
     // Speech and movement have separate cancellation from the session-ending STOP token.
     internal sealed class RoutineExecution : IDisposable
     {
-        readonly SimulatedAdapter adapter;
+        readonly ITrainerAdapter adapter;
         readonly RoutinePlan plan;
         readonly ITrainerSpeech speech;
         readonly CancellationToken sessionToken;
@@ -50,8 +50,8 @@ namespace RobotHub
         public string Message => plan.Label+": movement "+Math.Min(step+1,plan.Steps.Count)+" of "+plan.Steps.Count+". "+
             (Paused ? "Paused; resume explicitly or skip." : Code.StartsWith("routine-announcing-",StringComparison.Ordinal) ? plan.Steps[step].Announcement :
              Phase==ActionPhase.Failed ? "The break did not complete. No next movement is queued." :
-             Phase==ActionPhase.Completed ? "All simulated movements completed." : "The simulated movement is active; completion is not yet confirmed.");
-        public RoutineExecution(SimulatedAdapter adapter,RoutinePlan plan,ITrainerSpeech speech,CancellationToken token)
+             Phase==ActionPhase.Completed ? "All requested movements completed." : "The requested movement is active; completion is not yet confirmed.");
+        public RoutineExecution(ITrainerAdapter adapter,RoutinePlan plan,ITrainerSpeech speech,CancellationToken token)
         { this.adapter=adapter; this.plan=plan; this.speech=speech; sessionToken=token; }
         void CancelNarration()
         {
@@ -89,7 +89,7 @@ namespace RobotHub
             {
                 narrationCancellation=CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
                 announcedAt=adapter.Clock;
-                try { narration=speech?.Speak((resumePending ? "We will resume this interrupted simulated movement. " : "")+plan.Steps[step].Announcement,narrationCancellation.Token) ?? Task.CompletedTask; }
+                try { narration=speech?.Speak((resumePending ? "We will resume this interrupted movement. " : "")+plan.Steps[step].Announcement,narrationCancellation.Token) ?? Task.CompletedTask; }
                 catch { narration=Task.FromException(new InvalidOperationException("Routine speech failed.")); }
                 narration.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
                 Phase=ActionPhase.Running; Code="routine-announcing-"+plan.Steps[step].Command;

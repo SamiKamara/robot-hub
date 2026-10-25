@@ -1,5 +1,38 @@
 # Robot Hub operator bridge setup
 
+## P09 prepared trainer (2026-10-25)
+
+The same executable now also contains **Start hardware trainer**. After one-time
+profile preparation it automates connection, checks, permitted control/power/
+stiffness/stand, measured setup, ready voice and normal verified cleanup. H1's
+separate **Connect / Read state** remains read-only diagnostic operation. Use
+H2_TRAINER_OPERATOR.md shipped in this directory for the prepared operator trial;
+software tests do not qualify physical actions for participants.
+
+On a Windows CPython 3.12 machine Reachy additionally supports the same pinned API
+versions through `requirements-reachy-py312.txt` (hash-checked binary wheels):
+
+```powershell
+py -3.12 -m venv "$env:LOCALAPPDATA\RobotHub\Runtimes\reachy"
+& "$env:LOCALAPPDATA\RobotHub\Runtimes\reachy\Scripts\python.exe" -m pip install --require-hashes --only-binary=:all: -r .\requirements-reachy-py312.txt
+```
+
+Keep Reachy and Spot in separate environments. The earlier 3.14 lock/procedure
+below remains supported. Save each absolute Python path inside the app once.
+
+In Hardware open **Prepare / repair saved trainer profile** and load its draft.
+Reachy needs measured joint calibrations; the zero draft deliberately cannot
+actuate. Spot uses built-in bounded search/body trial policies to review and
+qualify; it needs only initial CENTER placement/heading at each session, without
+manual station coordinates or a taught map. Save the reviewed operator profile.
+An unchanged profile reloads without repeated forms. Relevant changes/failed
+checks give a repair reason. Participant mode remains gated by per-action H2.
+Saved Local fixture/Voice Off choices are preserved. With a saved key, unsaved
+trainer provider scopes default OpenAI; voice opens only after trainer readiness.
+Host Windows audio is used; robot speaker operation is not assumed.
+
+The following sections describe the retained H1 diagnostic preparation path.
+
 Prepared 2026-10-03. One Unity executable contains both simulations and the two
 operator views. Python runs only for explicit **Connect / Read state**. No SDK
 is required for browsing or simulation. This setup is software preparation,
@@ -75,3 +108,10 @@ restart follow reconnection. A new connection begins a fresh session.
 The trainer, AI, speech, walking routes, exercise library and participant actions
 are unavailable on hardware in this preparation view. P09/H2 implement and
 qualify the full hardware trainer separately. Keep Reachy/Spot H1 evidence separate.
+
+## Spot Manual Control utility (2026-10-25)
+
+Spot → Manual Control uses the same pinned Spot runtime as the trainer, with
+`spot_manual_bridge.py` selected only on explicit connection. See
+[MANUAL_CONTROL.md](MANUAL_CONTROL.md). This is a robot-repositioning operator
+utility outside the thesis research/MVP/evaluation; it uses no AI/voice service.

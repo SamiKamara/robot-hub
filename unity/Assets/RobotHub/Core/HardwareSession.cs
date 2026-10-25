@@ -42,6 +42,30 @@ namespace RobotHub.Hardware
         public string Summary { get; private set; } = "";
         public string EvidencePath { get; private set; }
         public string EvidenceStatus { get; private set; } = "";
+        public string NetworkStatus { get; private set; } = "";
+        bool manualReady;
+        long manualSequence;
+        Guid manualRequest;
+        public long ManualAccepted { get; private set; }
+        double manualSent;
+        public bool CanManualDrive => Context.RobotId=="spot" && Context.ApplicationId=="manual-control" && CanMove && manualReady && !stopping;
+        public string CameraImage { get; private set; }
+        public double CameraTime { get; private set; }=-100;
+        public string CameraSource { get; private set; }
+        public bool ManualDrive(float forward,float left,float turn,string mode="drive") {
+            if(!CanManualDrive || manualRequest!=Guid.Empty) return false;
+            if(!HardwareProfile.Finite(forward) || !HardwareProfile.Finite(left) || !HardwareProfile.Finite(turn) ||
+                Math.Abs(forward)>.5 || Math.Abs(left)>.35 || Math.Abs(turn)>.75 || (mode!="drive" && mode!="sit")) return false;
+            manualRequest=Guid.NewGuid();manualSent=clock();
+            var value=Request("manual",manualRequest);value.mode=mode;value.forward=forward;value.left=left;value.turn=turn;
+            value.sequence=++manualSequence;value.deadline=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0+.3;
+            try { transport.Send(value); return true; } catch { Fail("Manual command delivery failed; verified stop is required.");return false; }
+        }
+        public bool ManualSit() { bool sent=ManualDrive(0,0,0,"sit");if(sent)manualReady=false;return sent; }
+        public void ManualCamera(string source) {
+            if(Context.ApplicationId!="manual-control" || stopping || !receivedState) return;
+            try { transport.Send(Request("camera",Guid.NewGuid(),source)); } catch { Fail("Camera transport failed."); }
+        }
         [Serializable] sealed class TraceRecord
         {
             public string utc, kind, robot, application, generation, operation, request, preset, result, version, artifact_sha256;
@@ -111,6 +135,7 @@ namespace RobotHub.Hardware
             Context = context;
             // The caller can keep editing its settings object; the active reviewed profile stays fixed.
             this.connection = JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(connection));
+            this.connection.networkPlan=connection.networkPlan;
             this.transport = transport; this.clock = clock; EvidencePath=evidencePath; this.artifactHash=artifactHash;
             generation = context.Generation.ToString("N"); lastClock = clock();
             if (!HardwareProfile.Finite(lastClock)) throw new ArgumentException("Invalid hardware clock.");
@@ -182,6 +207,7 @@ namespace RobotHub.Hardware
             if (!started || disposed || !Time(out var time)) return;
             try
             {
+                if(!stopping && manualRequest!=Guid.Empty && time-manualSent>1) Fail("Manual command acknowledgement timed out.");
                 // Bound a frame's work even if a malfunctioning bridge floods stdout.
                 for (int i = 0; i < 128 && transport.TryRead(out var data); i++)
                     if (data == null) Fail("Hardware bridge returned invalid protocol data."); else Receive(data, time);
@@ -214,6 +240,14 @@ namespace RobotHub.Hardware
             if (data.protocol != 1) { Fail("Hardware protocol version mismatch."); return; }
             if (data.generation != generation) return;
             Trace(data.kind,data);
+            if(Context.ApplicationId=="manual-control" && data.kind=="camera") {
+                if(data.image!=null && data.image.Length<=200000) {
+                    CameraImage=data.image;CameraSource=data.camera;
+                    CameraTime=data.image.Length>0 && HardwareProfile.Finite(data.age_seconds) && data.age_seconds>=0 ? time-data.age_seconds : -100;
+                }
+                return;
+            }
+            if(data.kind=="network") { NetworkStatus=WiredNetwork.Display(data); return; }
             if (data.kind == "startup")
             {
                 // Generation correlates connection progress before the first state; it grants no control.
@@ -247,6 +281,7 @@ namespace RobotHub.Hardware
                 { Fail("Hardware telemetry age or position is invalid."); return; }
                 lastSample = time - data.age_seconds;
                 receivedState = true;
+                manualReady=data.manual_ready;
                 capability = data.capability; controlReady = data.control_ready;
                 powerOnAllowed = data.power_on_allowed;
                 acquireAllowed = data.acquire_allowed;
@@ -284,7 +319,7 @@ namespace RobotHub.Hardware
                     capability ? "Read-only telemetry. Explicit control acquisition is required." : "Read-only telemetry. Reviewed motion capability is unavailable.";
                 return;
             }
-            if (data.kind == "error") { Fail("Hardware bridge reported a failure; retained session requires cleanup."); return; }
+            if (data.kind == "error") { Fail("Hardware bridge reported a failure; retained session requires cleanup. "+NetworkStatus); return; }
             if (data.kind != "result" && data.kind != "released")
             { Fail("Hardware bridge returned an unknown event."); return; }
             // Older bridges reject connect before assigning a command GUID. Do not lose that failure.
@@ -296,6 +331,12 @@ namespace RobotHub.Hardware
                 return;
             }
             if (!Guid.TryParseExact(data.request, "N", out var request) || request == Guid.Empty) return;
+            if(request==manualRequest && manualRequest!=Guid.Empty) {
+                manualRequest=Guid.Empty;
+                if(!stopping && data.result=="Completed") ManualAccepted++;
+                if(!stopping && data.result!="Completed") Fail("Manual request was refused; stop and cleanup are required.");
+                return;
+            }
             if (stopping && request == stopRequest) pollOutstanding = false;
             if (data.kind == "released")
             {

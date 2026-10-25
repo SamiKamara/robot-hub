@@ -18,7 +18,7 @@ namespace RobotHub
     }
     public sealed class CommandGateway
     {
-        readonly SimulatedAdapter adapter;
+        readonly ITrainerAdapter adapter;
         readonly IReadOnlyCollection<string> allowed;
         readonly Dictionary<Guid, CommandResult> results = new Dictionary<Guid, CommandResult>();
         readonly Dictionary<Guid,string> payloads = new Dictionary<Guid,string>();
@@ -34,7 +34,7 @@ namespace RobotHub
         Task stepSpeech;
         double stepAnnouncedAt;
         bool resumeAfterSpeech;
-        public string RoutineMessage => routine?.Message ?? (stepSpeech!=null ? "Announcing the next simulated segment." : "");
+        public string RoutineMessage => routine?.Message ?? (stepSpeech!=null ? "Announcing the next segment." : "");
         public bool RoutinePaused => routine?.Paused==true || adapter.State==ActivityState.Paused;
         public bool Executing => adapter.State==ActivityState.Executing;
         public bool Narrating => stepSpeech!=null || (routine!=null && adapter.State==ActivityState.Idle && !routine.Paused);
@@ -47,13 +47,13 @@ namespace RobotHub
             .Concat(new[]{"pause","resume","stop"}).Concat(adapter is IPaceControl ? new[]{"set_pace"} : Array.Empty<string>()).Where(allowed.Contains).ToArray());
         public string[] Events => events.ToArray();
         public CommandResult FindResult(Guid id) { Poll(); return results.TryGetValue(id,out var result) ? result : null; }
-        public CommandGateway(SimulatedAdapter adapter)
+        public CommandGateway(ITrainerAdapter adapter)
         { this.adapter=adapter ?? throw new ArgumentNullException(nameof(adapter)); allowed=PreviewActionProfiles.For(adapter.Context); }
         public Dictionary<string,object> Proposal(string action, Guid? request=null, string pace=null,string exerciseId=null,string station=null,int? count=null,string routineId=null) => new Dictionary<string,object> {
             ["version"]=1, ["requestId"]=(request ?? Guid.NewGuid()).ToString("D"),
             ["generation"]=adapter.Context.Generation.ToString("D"), ["robot"]=adapter.Context.RobotId,
             ["application"]=adapter.Context.ApplicationId, ["instance"]=adapter.Context.InstanceId,
-            ["backend"]="simulated", ["action"]=action,
+            ["backend"]=adapter.Context.Backend==Backend.Hardware ? "hardware" : "simulated", ["action"]=action,
             ["parameters"]=routineId!=null ? new Dictionary<string,object>{{"id",routineId}} : station!=null ? new Dictionary<string,object>{{"id",station}} : count.HasValue ? new Dictionary<string,object>{{"count",count.Value}} : exerciseId!=null ? new Dictionary<string,object>{{"id",exerciseId}} : pace==null ? new Dictionary<string,object>() : new Dictionary<string,object>{{"level",pace}}
         };
         CommandResult Result(Guid id, ActionPhase phase, string code, bool remember=false)
@@ -84,7 +84,7 @@ namespace RobotHub
                 if(stepSpeech==null)
                 {
                     stepCancellation=CancellationTokenSource.CreateLinkedTokenSource(Token); stepAnnouncedAt=adapter.Clock;
-                    try { stepSpeech=speech?.Speak((resumeAfterSpeech ? "We will explicitly resume the held simulated segment. " : "")+sequence.StepAnnouncement,stepCancellation.Token) ?? Task.CompletedTask; }
+                    try { stepSpeech=speech?.Speak((resumeAfterSpeech ? "We will explicitly resume the held segment. " : "")+sequence.StepAnnouncement,stepCancellation.Token) ?? Task.CompletedTask; }
                     catch { stepSpeech=Task.FromException(new InvalidOperationException()); }
                     stepSpeech.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
                 }
@@ -157,7 +157,7 @@ namespace RobotHub
             if(!(proposal["version"] is int version) || version!=1 ||
                 !Equals(proposal["generation"],context.Generation.ToString("D")) ||
                 !Equals(proposal["robot"],context.RobotId) || !Equals(proposal["application"],context.ApplicationId) ||
-                !Equals(proposal["instance"],context.InstanceId) || !Equals(proposal["backend"],"simulated"))
+                !Equals(proposal["instance"],context.InstanceId) || !Equals(proposal["backend"],context.Backend==Backend.Hardware ? "hardware" : "simulated"))
                 return Result(id,ActionPhase.Rejected,"invalid-context");
             if(!(proposal["action"] is string action) || !Capabilities.Contains(action) ||
                 !(proposal["parameters"] is IDictionary<string,object> parameters))

@@ -2,13 +2,14 @@
 
 | ID | State | Effect / next action |
 | --- | --- | --- |
+| UTIL-S-MANUAL-001 | Software utility implemented; physical input/robot checks pending | Spot Manual Control is an auxiliary repositioning tool outside the thesis/trainer MVP/participant evaluation. Keyboard/XInput/touch policy, kinematic preview and real-bridge doubles are tested. Actual Xbox/multitouch, camera orientation, manual motion/avoidance/expiry and stop/release need the separate operator checklist; no H1/H2/participant acceptance follows. Camera views refresh while stationary, rather than continuous tablet video. [Scope and checks](../testing/SPOT_MANUAL_CONTROL_2026-10-25.md). |
 | HW-S-H1-004 | Mitigated; H1-S development handoff closed with deferred physical follow-up | Original measured/owner-reported physical subtests remain accepted. Owner authorizes proceeding after offline mitigation of repeat clicks; do not invent a new physical pass. Changed-control regression is in H2-S and does not block independent software work. |
 | HW-S-PITCH-006 | Software-mitigated; physical regression deferred, nonblocking for development | Unity and bridge independently allow one pitch attempt per H1 session, consumed before delivery; completion/neutral/new IDs never rearm. Already-within-reviewed-tolerance trajectories refuse before SDK delivery. 68 SDK/double tests and packaged checks pass. Original exact poll failure cause is unproven. Owner-approved deferral permits P09/independent later software; verify affected control at next suitable robot/H2 access. [Mitigation](../testing/SPOT_PITCH_GUARD_2026-10-25.md). |
 | HW-S-TELEMETRY-005 | Repeated read-only timeout; cause/repeatability unresolved | Acquire became grey after telemetry expiry in read-only sessions. Complete read-only cleanup and explicit reconnect restored fresh state/admission; the fault/freshness guards were not weakened. A later read-only session again displayed expiry before this build promotion. New traces support diagnosis. No powered telemetry-loss or unconditional reconnect reliability pass follows. |
 | HW-S-VERSION-002 | Exact project qualification pairs implemented; physical acceptance open | Robot 5.2.1 / SDK 5.2.0 authenticated readback succeeds at the observed 10.156.242.6. Exact robot 5.2.0 and 5.2.1 are the project H1 allowlist with all SDK packages pinned to 5.2.0; the profile must match the actual serial/release. This is not a vendor matrix or H1/H2 pass. See [recovery](../testing/SPOT_READBACK_RECOVERY_2026-10-22.md). |
 | HW-S-READBACK-001 | Reproduced Windows hang corrected; authenticated readback observed | Cold native NumPy import while the stdin reader blocks reproduced the runtime hang. Preload before the reader resolves it, including sanitized preload-failure cleanup. Normal Hub state/time sync succeeded on 2026-10-22 with SDK 5.2.0 and robot 5.2.1. Earlier time_sync/rpc_timeout and authentication/sdk_failure notices were also observed; unconditional reconnect reliability is not established. Physical qualification remains separate. See [evidence](../testing/SPOT_READBACK_RECOVERY_2026-10-22.md). |
 | HW-S-POWER-003 | Basic physical path successful; subsequent hardware trace supports it | Owner confirms acquire/motors/stand/STOP/shutdown/release. Later actual hardware logs record power/stand/pitch completion, StopVerified and released completion. Owner reports remaining H1 fault/cutoff tests passed. Final H1-S review is tracked separately in HW-S-PITCH-006; full H2/trainer remains pending. See [latest result](../testing/SPOT_PITCH_RESULT_2026-10-22.md). |
-| HW-R-PROFILE-001 | Open; source/package audit 2026-10-13 | Reachy UI displays `STOP stability tolerance (rad)` / `stop_tolerance`, but packaged `reachy_bridge.py` uses `tolerance` for both completion and STOP stability/recheck. The separate field has no effect. Before H1, review the actual completion tolerance for both purposes; guide makes this explicit. Align the UI and bridge contract in the next control change, add meaningful differing-tolerance regression and retest affected software/physical behavior. This is a code finding, not an observed robot stop failure; see PHYSICAL_TEST_READINESS_2026-10-13.md. |
+| HW-R-PROFILE-001 | Fixed in P09 software; physical regression pending | H1 and the full calibrated trainer now use stop_tolerance for STOP stability/retained holds independently from motion tolerance. Differing-tolerance SDK/double regressions pass. Qualify the changed physical hold path at H1-R/H2-R; no actual robot stop result is inferred. See [P09 software](../testing/P09_SOFTWARE.md). |
 | ENV-001 | Core and offline bridge pins verified | Installed Unity 2022.3.62f3 and Windows x64 build verified. Reachy/Spot isolated pinned runtimes pass SDK doubles; actual robot compatibility and clean-machine qualification remain pending. |
 | ADAPTER-001 | Spot original H1 supported; changed-control physical follow-up deferred | Spot original power/stand/pitch/STOP/release traces and owner-reported fault tests remain accepted. Repeat guard is offline-tested; the owner's 2026-10-25 deferral closes the H1-S development handoff without blocking P09. Reachy physical acceptance and both H2 remain separate. |
 | MIG-001 | Visual/kinematic migration verified; hardware dependencies pending | P02 imports mesh/material/prefab hierarchy and replaces source physics/RPC with an in-process joint service. Visual motion and stop pass; no physical/dynamic validation. Original gRPC/native stack stays unimported; audit versions/notices before adapter work. See SIMULATION.md. |
@@ -23,6 +24,12 @@
 | P08-Z-001 | Accepted for both simulations by owner report and controlled checks | Owner reports both real-microphone simulated voice interfaces working and explicitly accepts the phase. Recorded 2026-10-25 on the preceding published 52aeb6a2… baseline; no device/timing/per-case acoustic details invented. P09 is next; hardware voice and quantitative/study acceptance remain separate. [Evidence](../testing/P08_AUTOMATIC_VOICE_ACCEPTANCE_2026-10-25.md). |
 | P08-WORDING-001 | Minor wording limitation | Full review of 83 final synthetic replies found two Spot robot/user ambiguities in `walk-too-many` and `context-human-claim`. No unobserved-performance confirmation, coercion or unsupported execution followed; strict role clarity is not an unconditional pass. Refine wording and repeat affected language checks with future dialogue changes; retain the exact sample in P08_SESSIONS_EVIDENCE.json. |
 | SHELL-001 | Fixed and retested | Player smoke stalled while unfocused with default background execution disabled. HubShell now enables background execution; seven-view capture and exit pass. No hardware involved. |
+
+P09 planning clarification 2026-10-25: missing new-Hub Reachy H1-R is not a full
+software implementation blocker. Spot perception/navigation APIs are available
+in the pinned SDK, while actual services/entitlements and bounded room-adaptation
+qualification remain P09/H2 tasks. Use [the P09 contract](../architecture/P09_HARDWARE_TRAINER.md); this planning
+inspection is not a newly observed hardware defect or a completed feature.
 
 Repository layout and one-app/two-level navigation are settled decisions, not questions to reopen. New issues require version, mode, reproduction, blocked packages and next action. Missing hardware does not justify fabricated validation.
 
@@ -185,3 +192,24 @@ WORK_LOG.md and dated evidence, not as competing current next-step instructions.
   grant control/motion.
 - HW-STOP-001: actual hold/safe-power-off suitability, mechanical bounds, network
   delay and physical stop time remain H1 evidence; synthetic feedback is not a pass.
+
+## P09 software handoff (2026-10-25)
+
+The prepared trainer/catalog/navigation/body software is implemented and tested;
+see ../testing/P09_SOFTWARE.md and ../architecture/P09_IMPLEMENTATION.md. The
+earlier P09-implementation-pending descriptions are dated history. Remaining
+physical work is actual Reachy identity/joint calibration/hold and H2-R, and
+Spot local-grid/room/body/arrival/control-acoustic qualification in H2-S.
+No required capability is declared physically supported from SDK doubles alone.
+Reachy API generation/fingerprint is not a unique serial; on-site identity at the
+reviewed endpoint remains necessary. Current per-action participant acceptance
+lists remain unawarded. Existing H1-S deferral is preserved.
+
+## Ethernet connection scope (2026-10-25)
+
+Ethernet-first discovery/identity/route/fallback software is implemented; see
+../architecture/ETHERNET_FIRST.md. Direct PC-to-robot cabling still needs both
+endpoints on a compatible IPv4 subnet; no network settings are silently changed.
+Reachy's 169.254.42.1 is an optional prepared reference address, Spot's 10.0.0.3
+a documented candidate, not proof of either lab robot's current Ethernet setup.
+Physical cable/control/route-loss tests remain open independently for each robot.

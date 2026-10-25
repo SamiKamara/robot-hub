@@ -75,7 +75,14 @@ namespace RobotHub.Hardware
     [Serializable] public sealed class HardwareConnection
     {
         public string instance = "", host = "", python = "", username = "";
+        public bool prefer_ethernet=true;
+        public string ethernet_host="";
         public HardwareMotionProfile profile = new HardwareMotionProfile();
+        public HardwareTrainerProfile trainer = new HardwareTrainerProfile();
+        public Robots.Spot.ManualControlProfile manual = new Robots.Spot.ManualControlProfile();
+        // Set only in an explicit trainer-start snapshot, never by browsing/diagnostic Connect.
+        [NonSerialized] public string trainerWire;
+        [NonSerialized] public HardwareNetworkPlan networkPlan;
     }
     public sealed class HardwareSettings
     {
@@ -89,8 +96,13 @@ namespace RobotHub.Hardware
         {
             try
             {
-                var value = JsonUtility.FromJson<HardwareConnection>(File.ReadAllText(PathFor(robot)));
+                string json=File.ReadAllText(PathFor(robot));
+                var value = JsonUtility.FromJson<HardwareConnection>(json);
                 if (value == null || value.profile == null) throw new FormatException();
+                // Older prepared profiles have no policy field. Upgrade their
+                // startup preference in memory without changing calibrated bounds.
+                if(!json.Contains("\"prefer_ethernet\"")) value.prefer_ethernet=true;
+                if(value.ethernet_host==null) value.ethernet_host="";
                 return value;
             }
             catch (FileNotFoundException) { }

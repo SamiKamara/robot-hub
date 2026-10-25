@@ -1,5 +1,11 @@
 # Spot → Exercise Trainer Software
 
+Owner extension 2026-10-25: the Spot application library also includes
+`spot/manual-control`, an auxiliary operator tool for moving/repositioning the
+robot. It is outside this trainer MVP, thesis research and participant evaluation.
+It does not alter this scenario, study conditions, RQ1–RQ3 or physical acceptance.
+See [utility plan](../manual-control/PLAN.md).
+
 Current handoff, 2026-10-25: P08-Z is accepted for simulation by the owner's
 real-microphone report for both branches. H1-S's development handoff is closed
 on original physical evidence plus the offline-tested one-pitch-session guard;
@@ -59,12 +65,30 @@ physical motion limits or balance/contact proof.
 
 ## Scenario and capabilities
 
+Owner default-workflow clarification 2026-10-25: place Spot at the intended
+CENTER facing the desired initial forward direction, then start the trainer.
+The provider captures CENTER/initial heading and automatically resolves LEFT
+and RIGHT from usable space on those initial sides; distances may be asymmetric.
+CENTER/axes stay fixed for the session, even when Spot turns. No manual point
+coordinates, distances, teaching/map or markers are required by default. Hold the
+walking routine if either side has no feasible endpoint. Manual mapping, if
+provided, is an optional override rather than the normal setup.
+
+Owner clarification 2026-10-25: native obstacle avoidance is required. Logical
+LEFT/CENTER/RIGHT are resolved from available room space and can automatically
+shift/shorten within a qualified envelope, using fresh perception/navigation
+feedback and announced layout revisions. They are not immutable physical poses
+to force through obstacles. Unknown/blocked space or no feasible layout holds/
+refuses; the LLM still selects IDs only. This supersedes fixed-pose wording while
+retaining the room-scale MVP. See
+[the P09 contract](../../../../../docs/architecture/P09_HARDWARE_TRAINER.md).
+
 
 Build a trainer application module in the single Robot Hub Unity project, with a new local simulator and Spot adapter. Reuse the shared interaction components, not Reachy's joint model. A narrow Python SDK bridge is the initial integration proposal; confirm deployment, transport and version compatibility during P00/P02 and record the decision. Never expose arbitrary SDK calls or command execution through the bridge.
 
-MVP: configured LEFT/CENTER/RIGHT stations and routes; trainer speech; walking rounds; a validated push-up-like demonstration; predefined pace, pause and stop; a session state machine. Public actions: `talk_only(reply)`, `go_to_station(id)`, `run_walk_round(count)`, `demonstrate_pushups(n)`, `set_pace(level)`, `pause()`, `stop()` and `celebrate()`. Counts must be positive bounded integers; pace is an approved enum. Exact limits require hardware validation, not guessed defaults. Push-ups run only after confirmed CENTER readiness. Skip and explicit resume are coordinator intents, not free motion instructions.
+MVP: initial-placement CENTER with automatically discovered lateral LEFT/RIGHT stations and routes; trainer speech; walking rounds; a validated push-up-like demonstration; predefined pace, pause and stop; a session state machine. Public actions: `talk_only(reply)`, `go_to_station(id)`, `run_walk_round(count)`, `demonstrate_pushups(n)`, `set_pace(level)`, `pause()`, `stop()` and `celebrate()`. Counts must be positive bounded integers; pace is an approved enum. Exact limits require hardware validation, not guessed defaults. Push-ups run only after confirmed CENTER readiness. Skip and explicit resume are coordinator intents, not free motion instructions.
 
-Station setup records room/frame, calibration revision, allowed routes, arrival tolerance and invalidation conditions. A moved reference frame or changed room requires revalidation. Never report arrival from elapsed simulation time on hardware. Pause cancels/halts active travel safely and awaits an explicit resume with fresh readiness checks; stop ends activity and invalidates queued work. A completed count means robot-demonstrated repetitions, not observed human repetitions.
+Station setup records room/frame, calibration revision, allowed routes, arrival tolerance, bounded station-adaptation policy/envelope and invalidation conditions. Ordinary qualified in-envelope occupancy changes create a layout revision without a new manual profile approval. Expected CENTER anchoring at a new session start uses the qualified discovery policy without a new manual approval gate. An unexpected frame change invalidates the active layout; changed operating room constraints or envelope require affected revalidation. Never report arrival from elapsed simulation time on hardware. Pause cancels/halts active travel safely and awaits an explicit resume with fresh readiness checks; stop ends activity and invalidates queued work. A completed count means robot-demonstrated repetitions, not observed human repetitions.
 
 Out of scope: free person following, face/person identity, exercise-technique assessment, LLM-selected coordinates/SLAM planning. Fiducials and person-presence sensing are optional. Hardware speaker capability is unconfirmed: document whether speech uses the host or a supported robot speaker.
 
@@ -75,3 +99,23 @@ Create a visible local room simulation with kinematic station travel and authore
 The hardware preparation must cover authenticated identity/state, compatible SDK/firmware, time synchronization, control ownership and command feedback. Verify the robot's independent emergency-stop arrangement before movement. Use the actual SDK's documented lifecycle rather than inventing endpoints. The first physical proof is standing plus a small supported body-pose change, observed with telemetry and stopping; route navigation and the push-up-like routine come later. If the available hardware cannot perform the proposed routine safely, leave its acceptance open and request an explicit scope decision.
 
 Technical references checked 2026-09-23: [Boston Dynamics QuickStart](https://dev.bostondynamics.com/docs/python/quickstart) for setup/first control and [E-Stop service](https://dev.bostondynamics.com/docs/concepts/estop_service) for independent stop arrangements. These references are not a pin to the lab robot's SDK version; inspect actual compatibility first.
+
+## P09 software implementation - 2026-10-25
+
+The full hardware trainer software is now implemented in the single Unity
+project through the common adapter-neutral trainer runtime and robot-specific
+physical provider. One explicit prepared startup and automated cleanup replace
+H1's manual sequence for normal trainer operation. See
+[implementation](../../../../../docs/architecture/P09_IMPLEMENTATION.md) and
+[software evidence](../../../../../docs/testing/P09_SOFTWARE.md). Actual robot
+calibration, acoustics and each participant action remain separate H1/H2 evidence.
+The earlier implementation-pending text above is historical.
+
+## Ethernet-first connection - 2026-10-25
+
+Explicit Connect/Start checks the selected robot on physical Ethernet before the
+saved host, including a direct cable with prepared compatible IPv4 endpoints.
+No robot is contacted by browsing/simulation and active sessions never switch
+to Wi-Fi or restart automatically. See the shared
+[network policy](../../../../../docs/architecture/ETHERNET_FIRST.md). Actual
+cable/identity/stop operation remains separate per-robot H1/H2 evidence.

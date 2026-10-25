@@ -8,7 +8,7 @@ namespace RobotHub.Robots.Reachy
         public IReadOnlyCollection<string> Capabilities => new[] { "simulation-preview" };
         public string UnavailableReason(Backend backend) => backend == Backend.Simulated
             ? ""
-            : "Operator connection and H1 preparation. Trainer hardware actions await physical qualification.";
+            : "Prepared hardware trainer / operator diagnostics. Participant actions require individual H2 qualification.";
         public string BridgeScript => "reachy_bridge.py";
         public bool RequiresCredentials => false;
         public bool RequiresControlAcquisition => false;

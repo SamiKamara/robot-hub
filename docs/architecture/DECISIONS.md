@@ -1,5 +1,40 @@
 # Decisions
 
+## 2026-10-25 — Spot defaults to CENTER placement and automatic side-station discovery
+
+The owner clarifies that Spot is physically placed at CENTER initially. Default
+startup captures that fresh pose and initial heading, then finds LEFT/RIGHT in
+available space on its initial left/right sides without manually entered points,
+distances, taught map or markers. Keep CENTER/session axes fixed when the robot
+turns; permit asymmetric side distances within default/qualified limits. A new
+intentional setup creates a fresh layout, not a repeated full-profile approval.
+If either side is infeasible, hold/refuse walking rather than invent a point.
+This further specifies the P09 default contract; it is not implemented by this
+documentation-only amendment.
+
+## 2026-10-25 — Streamlined P09 operation, Reachy progression and adaptive Spot stations
+
+The owner reports a controlled safe lab and an independent physical emergency
+shutdown throughout tests, and requests less repetitive operator preparation.
+The complete trainer will offer one explicit prepared start with automated
+connection/readiness/control/permitted preparation, voice and verified end/cleanup.
+Saved unchanged profiles are automatically checked, not repeatedly entered or
+approved per command. H1's manual tools remain optional diagnostic controls.
+
+The working Reachy reference supports proceeding directly with complete P09
+software and catalog/routine integration while actual new-Hub H1-R remains
+separate physical evidence. It is not a prerequisite to implementing that work.
+
+Spot retains its native obstacle avoidance and uses fresh sensed/navigation data
+to resolve/adapt logical LEFT/CENTER/RIGHT inside the qualified room/envelope.
+This explicitly supersedes immutable physical station wording. Permitted local
+adjustments/rerouting are automatic and announced; no feasible/known-clear layout
+holds/refuses instead of forcing a goal. H2 qualifies the adaptation policy, not
+every subsequent in-envelope occupancy update. LLM coordinates and unrestricted
+room exploration remain excluded. The detailed contract and official/pinned-SDK
+feasibility evidence are in P09_HARDWARE_TRAINER.md. No implementation or new
+physical acceptance is claimed by these planning changes.
+
 ## 2026-10-25 — Accept simulated microphone voice and defer guarded Spot physical regression
 
 The owner confirms both simulated voice interfaces work with a real microphone
@@ -530,3 +565,53 @@ checks. Full artifact `99c4773faed1c9b661c03dbc60717dc44feae5785cbf14247e9117206
 is promoted and its Desktop shortcut launch verified. Live failure cause/readback,
 actual profile/E-stop, H1/H2 and full P08-Z live/human acceptance remain open.
 See [preparation evidence](../testing/SPOT_READBACK_PREPARATION_2026-10-13.md).
+
+## 2026-10-25 - P09 runtime implementation
+
+Use ITrainerAdapter/ITrainerRuntime for common gateway/dialogue/routines/voice,
+with no hardware simulator fallback. Keep one explicit prepared trainer startup
+and automated verified cleanup, separate from read-only H1 diagnostics. Bind
+saved configuration and hardware identity/stop policy by SHA-256 review; bind
+per-action participant acceptance separately. Operator trial is not an H2 pass.
+
+Reachy uses an independent calibrated multi-joint physical catalog, measured
+completion/hold and separate STOP tolerance. Spot uses local odom SE2 commands,
+observed local grids, fixed initial CENTER/heading and automatic lateral endpoint
+search, bounded A* corridors and native avoidance. No mandatory taught GraphNav
+map, station-coordinate form or choreography service is introduced. Body routines
+use bounded supported stand trajectories. Actual service semantics/room/body
+feasibility remain H2. See P09_IMPLEMENTATION.md for values and source/license audit.
+
+Saved Local fixture and Voice Off persist. With an existing saved key, a new
+trainer provider scope can default live; hardware capture still requires the
+explicit trainer startup to reach measured readiness. Diagnostic Connect remains
+read-only/offline. No physical robot, study result or new human acoustic pass is
+inferred from software/SDK/transport tests.
+
+## 2026-10-25 - Ethernet-first connection policy
+
+Owner requested the newer direct Ethernet option from the Reachy reference for
+both robots, with Ethernet checked before the saved endpoint. Implemented as a
+startup-only read-only selection for explicit Connect/Start hardware trainer.
+Never scan from browsing/simulation; never auto-switch network or replay motion
+inside a session. Saved fallback host and per-robot priority/override persist.
+Compatible IPv4 preparation is independent; no OS/robot network reconfiguration
+is implicit. See ETHERNET_FIRST.md and ../testing/ETHERNET_FIRST_2026-10-25.md.
+
+## 2026-10-25 — Spot Manual Control is an auxiliary operator tool
+
+Owner explicitly requested a third catalog entry, Spot → Manual Control, in
+the same Unity executable. Target keyboard, Windows Xbox/XInput and touchscreen
+control, inspired by public Spot tablet/SDK controls and the owner's Revola
+multi-input patterns. Keep the auxiliary tool **outside the thesis research,
+trainer MVP and participant evaluation**. It does not change research questions,
+the two trainer scenarios, participant study conditions or physical approvals.
+
+Use an independent non-AI session/module and explicit manual bridge context;
+reuse the existing Spot identity/Ethernet/lease/safing lifecycle. Connect remains
+read-only, preparation and unlock are deliberate. Native obstacle avoidance
+stays enabled. Held drive permission, neutral input handover, focus/unplug lock,
+bounded velocities/delivery and robot-side expiry govern continuous control.
+No proprietary tablet source, SDK example code or Revola third-party packages
+are copied. New physical controller/touch/robot acceptance remains separate.
+See SPOT_MANUAL_CONTROL.md and ../testing/SPOT_MANUAL_CONTROL_2026-10-25.md.

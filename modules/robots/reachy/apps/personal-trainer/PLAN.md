@@ -1,5 +1,13 @@
 # Reachy → Personal Trainer Software
 
+P09 clarification 2026-10-25: the owner's working reference is a technical
+foundation for continuing the complete physical adapter/catalog/routine and
+streamlined startup/cleanup implementation now. Missing current-Hub H1-R does
+not block offline P09 software. At suitable access, compact basic verification
+and prepared full operator qualification can use the same integrated build/visit.
+Keep reference use and new Hub physical evidence distinct. Use
+[the shared P09 contract](../../../../../docs/architecture/P09_HARDWARE_TRAINER.md).
+
 Updated 2026-10-04. A module of the single Unity application, not an independent project/build. Read [hub plan](../../../../../PROJECT_PLAN.md) and [roadmap](../../../../../docs/status/ROADMAP.md). Stable catalog key: `reachy/personal-trainer`.
 
 The robot provider is shared by all future applications for this robot; trainer persona/session behavior belongs to this application module. Module-specific P02/P07/P08 and H1/H2 gates are tracked only in the unified roadmap. P01 registration and P02 local kinematic preview are implemented and tested. P08 session implementation is now under software/simulation acceptance; full hardware integration remains pending. See the shared simulation architecture/evidence for fidelity limits and source reuse.
@@ -60,3 +68,23 @@ On 2026-09-23 the GitHub tree and selected source files were inspected at revisi
 Relevant paths: `Packages/ReachySimulator`, `Assets/ReachyControlApp/Scripts/ReachyGrpcClient.cs`, `VoiceAgentBridge.cs`, `VoiceCommandRouter.cs`, `ReachyControlBootstrap.cs`, and `Assets/Scenes`. The inspected router accepts `move_joint` and `set_custom_pose`; do not expose that general-purpose interface to the trainer LLM. Audit component behavior, .meta/GUID dependencies and licenses before reuse. Original contributor attribution must be retained.
 
 Reference: [repository at inspected revision](https://github.com/SamiKamara/reachy1-unityproject/tree/40767e74639ccbd934e29bb0639c992bd068d310). The source's README describes simulation and robot modes; this does not establish their suitability or successful execution in the new application.
+
+## P09 software implementation - 2026-10-25
+
+The full hardware trainer software is now implemented in the single Unity
+project through the common adapter-neutral trainer runtime and robot-specific
+physical provider. One explicit prepared startup and automated cleanup replace
+H1's manual sequence for normal trainer operation. See
+[implementation](../../../../../docs/architecture/P09_IMPLEMENTATION.md) and
+[software evidence](../../../../../docs/testing/P09_SOFTWARE.md). Actual robot
+calibration, acoustics and each participant action remain separate H1/H2 evidence.
+The earlier implementation-pending text above is historical.
+
+## Ethernet-first connection - 2026-10-25
+
+Explicit Connect/Start checks the selected robot on physical Ethernet before the
+saved host, including a direct cable with prepared compatible IPv4 endpoints.
+No robot is contacted by browsing/simulation and active sessions never switch
+to Wi-Fi or restart automatically. See the shared
+[network policy](../../../../../docs/architecture/ETHERNET_FIRST.md). Actual
+cable/identity/stop operation remains separate per-robot H1/H2 evidence.

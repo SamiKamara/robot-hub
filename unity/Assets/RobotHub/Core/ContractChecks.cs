@@ -31,6 +31,8 @@ namespace RobotHub
         {
             HardwareGateChecks.Run();
             HardwareSessionChecks.Run();
+            HardwareTrainerChecks.Run();
+            ManualControlChecks.Run();
             SessionCoordinatorChecks.Run();
             CommandGatewayChecks.Run();
             ProposalChecks.Run();
@@ -50,13 +52,13 @@ namespace RobotHub
             RoutineVoiceChecks.Run();
             ProviderSettingsChecks.Run();
             var catalog = ProductionCatalog.Create();
-            Check(catalog.Robots.Count == 2 && catalog.Applications.Count == 2, "Production catalog changed unexpectedly.");
+            Check(catalog.Robots.Count == 2 && catalog.Applications.Count == 3, "Production catalog changed unexpectedly.");
             var nav = new CatalogNavigation(catalog);
             foreach (var robot in catalog.Robots)
             {
                 nav.SelectRobot(robot.Id);
                 Check(nav.Application == null, "Single-app library was skipped.");
-                nav.SelectApplication(catalog.ForRobot(robot.Id).Single().Id);
+                nav.SelectApplication(catalog.ForRobot(robot.Id).First().Id);
                 Check(nav.Backend == Backend.Simulated, "Simulation must be default.");
                 nav.SelectBackend(Backend.Hardware);
                 Check(!string.IsNullOrEmpty(nav.Readiness), "Hardware must remain unavailable.");

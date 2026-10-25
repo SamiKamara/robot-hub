@@ -26,7 +26,7 @@ namespace RobotHub
         public static string Prompt(SessionContext context)
         {
             PreviewActionProfiles.For(context);
-            var asset=Resources.Load<TextAsset>("TrainerProfiles/"+context.RobotId);
+            var asset=Resources.Load<TextAsset>("TrainerProfiles/"+context.RobotId+(context.Backend==Backend.Hardware ? "-hardware" : ""));
             if(asset==null) throw new InvalidOperationException("Trainer profile missing.");
             return asset.text;
         }
@@ -97,6 +97,8 @@ namespace RobotHub
                     if(input=="pushups "+n || input=="show "+n+" pushups" || input=="pushups-"+n)
                         result=new TrainerReply(TrainerReplyKind.Action,"I will show the requested body routine.","demonstrate_pushups",count:n);
             }
+            if(context.Backend==Backend.Hardware)
+                result=new TrainerReply(result.Kind,result.Text.Replace("in simulation","with the prepared robot").Replace("simulated preview","robot action").Replace("simulated exercise","robot exercise").Replace("simulated robot","robot"),result.Action,result.ExerciseId,result.RoutineId,result.Count);
             return Task.FromResult(result);
         }
     }

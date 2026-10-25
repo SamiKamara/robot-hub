@@ -47,6 +47,7 @@ namespace RobotHub
             {
                 // Snapshot: active physical bounds cannot change when settings are edited later.
                 var configuration=JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(hardwareConnection));
+                configuration.networkPlan=WiredNetwork.Capture(configuration);
                 var context=new SessionContext(hardwareRobot,navigation.Application.Id,configuration.instance,Backend.Hardware);
                 string script=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",provider.BridgeScript);
                 string evidence=Path.Combine(ProviderSettings.DefaultRoot,"H1",context.Generation.ToString("N")+".jsonl");
@@ -78,9 +79,14 @@ namespace RobotHub
             LoadHardwareSettings();
             var provider=SelectedHardwareProvider;
             if(provider==null) { GUILayout.Label("No operator hardware adapter registered.",body); return; }
-            GUILayout.Label("Operator preparation · H1 pending · Dialogue and voice disabled",body);
+            DrawTrainerPreparation();
+            GUILayout.Space(16);
+            GUILayout.Label("Diagnostic operator preparation · H1 pending · Dialogue and voice disabled",body);
             hardwareConnection.instance=HardwareField("Robot instance label",hardwareConnection.instance);
             hardwareConnection.host=HardwareField("Endpoint (observed lab address; editable)",hardwareConnection.host);
+            hardwareConnection.prefer_ethernet=GUILayout.Toggle(hardwareConnection.prefer_ethernet,"Check Ethernet first when connecting (recommended)");
+            hardwareConnection.ethernet_host=HardwareField("Optional Ethernet endpoint override (blank discovers automatically)",hardwareConnection.ethernet_host);
+            GUILayout.Label("Ethernet is verified before the saved endpoint. A direct cable needs compatible IPv4 settings on PC and robot. No connection switching happens during a session.",body);
             hardwareConnection.python=HardwareField("Bridge Python executable (see HardwareBridges/SETUP.md)",hardwareConnection.python);
             if(provider.RequiresCredentials)
             {
@@ -180,6 +186,7 @@ namespace RobotHub
             scroll=GUILayout.BeginScrollView(scroll);
             GUILayout.Label(owned.Feedback,body);
             GUILayout.Label(owned.Summary,body);
+            if(!string.IsNullOrEmpty(owned.NetworkStatus)) GUILayout.Label(owned.NetworkStatus,body);
             if(!string.IsNullOrEmpty(owned.EvidenceStatus)) GUILayout.Label(owned.EvidenceStatus,body);
             if(sessionError!=null) GUILayout.Label(sessionError,body);
             GUI.enabled=!coordinator.Closing && owned.CanAcquire;

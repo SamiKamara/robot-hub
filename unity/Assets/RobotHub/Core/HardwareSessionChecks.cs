@@ -96,6 +96,11 @@ namespace RobotHub
         { if (!passed) throw new Exception("Hardware session: " + message); }
         public static void Run()
         {
+            Require(WiredNetwork.IsPhysicalEthernet(System.Net.NetworkInformation.NetworkInterfaceType.Ethernet,"USB Gigabit Ethernet",true) &&
+                !WiredNetwork.IsPhysicalEthernet(System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211,"Wi-Fi",true) &&
+                !WiredNetwork.IsPhysicalEthernet(System.Net.NetworkInformation.NetworkInterfaceType.Ethernet,"Hyper-V Virtual",true) &&
+                !WiredNetwork.IsPhysicalEthernet(System.Net.NetworkInformation.NetworkInterfaceType.Ethernet,"Ethernet",false),
+                "Ethernet discovery admitted Wi-Fi, a virtual interface or an unplugged cable");
             foreach (string robot in new[] { "reachy", "spot" })
             {
                 var f = new Fixture(robot, false);
@@ -420,6 +425,8 @@ namespace RobotHub
                 bool editable = true;
                 var settings = new HardwareSettings(directory, () => editable);
                 var reachy = settings.Load("reachy"); var spot = settings.Load("spot");
+                Require(reachy.prefer_ethernet && spot.prefer_ethernet && reachy.networkPlan==null,
+                    "new hardware profiles must prefer Ethernet without auto-starting discovery");
                 Require(reachy.host == "192.168.1.118" && spot.host == "192.168.80.3" &&
                     !reachy.profile.IsReviewed(out _) && !spot.profile.IsReviewed(out _), "observed addresses enabled an unreviewed physical profile");
                 const string first = "offline-robot-password-one", second = "offline-robot-password-two";
@@ -427,6 +434,7 @@ namespace RobotHub
                 spot.profile.power_on_reviewed=true; spot.profile.emergency_mode="external";
                 spot.profile.external_stop_description="synthetic independent radio cutoff";
                 spot.username = "offline-operator"; spot.host = "editable-fixture-address";
+                spot.prefer_ethernet=false;spot.ethernet_host="10.0.0.3";
                 Require(settings.Save("spot", spot, first) && settings.Password("spot") == first &&
                     settings.Password("reachy") == "", "separate local hardware password persistence");
                 string profilePath = Path.Combine(directory, "Hardware", "spot-v1.json");
@@ -437,6 +445,15 @@ namespace RobotHub
                 Require(new HardwareSettings(directory, () => true).Load("spot").host == spot.host &&
                     new HardwareSettings(directory, () => true).Password("spot") == first, "hardware settings/password reload");
                 var restored = new HardwareSettings(directory, () => true).Load("spot").profile;
+                var savedNetwork=new HardwareSettings(directory,()=>true).Load("spot");
+                Require(!savedNetwork.prefer_ethernet && savedNetwork.ethernet_host=="10.0.0.3" &&
+                    new HardwareSettings(directory,()=>true).Load("reachy").prefer_ethernet && savedNetwork.networkPlan==null,
+                    "Ethernet preference/override did not persist independently or transient adapter inventory was saved");
+                string withPolicy=File.ReadAllText(profilePath);
+                File.WriteAllText(profilePath,withPolicy.Replace("\"prefer_ethernet\": false,","").Replace("\"prefer_ethernet\":false,",""));
+                Require(new HardwareSettings(directory,()=>true).Load("spot").prefer_ethernet,
+                    "legacy prepared profile did not migrate to Ethernet priority");
+                File.WriteAllText(profilePath,withPolicy);
                 Require(restored.power_on_reviewed && restored.emergency_mode=="external" &&
                     restored.external_stop_description==spot.profile.external_stop_description, "reviewed power and emergency-mode persistence");
                 Require(settings.Save("spot", spot, second) && settings.Password("spot") == second,

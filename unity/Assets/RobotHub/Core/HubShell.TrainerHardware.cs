@@ -1,0 +1,110 @@
+using System;
+using System.IO;
+using RobotHub.Hardware;
+using UnityEngine;
+
+namespace RobotHub
+{
+    public sealed partial class HubShell
+    {
+        HardwareTrainerSession hardwareTrainer => coordinator.Active as HardwareTrainerSession;
+        bool showTrainerPreparation;
+        void DrawTrainerPreparation()
+        {
+            if(hardwareConnection.trainer==null) hardwareConnection.trainer=new HardwareTrainerProfile();
+            var trainer=hardwareConnection.trainer;
+            GUILayout.Label("Hardware trainer · prepared operator trial / qualified actions",body);
+            if(lastHardwareFailureRobot==hardwareRobot && !string.IsNullOrEmpty(lastHardwareFailure))
+                GUILayout.Label("Previous hardware failure: "+lastHardwareFailure,body);
+            if(hardwareRobot=="spot") GUILayout.Label("Place Spot at CENTER facing the intended forward direction. LEFT and RIGHT are discovered automatically; no coordinate or map entry.",body);
+            if(trainer.Matches(hardwareRobot,hardwareConnection.profile,out var reason))
+                GUILayout.Label(trainer.operator_trial ? "Saved operator profile ready for automatic checks. Physical acceptance remains open." : "Participant profile: only actions accepted for this exact configuration are available.",body);
+            else GUILayout.Label(reason,body);
+            GUI.enabled=!Testing && !regressionMode && !isolatedSettings;
+            if(GUILayout.Button("Start hardware trainer",button)) StartHardwareTrainer();
+            GUI.enabled=true;
+            showTrainerPreparation=GUILayout.Toggle(showTrainerPreparation,"Prepare / repair saved trainer profile");
+            if(!showTrainerPreparation) return;
+            GUILayout.Label("Prepare once for this robot and operating context. Review calibrated values and the independent shutdown. Reusing unchanged settings requires no repeated approval. Review does not award H2 acceptance.",body);
+            if(GUILayout.Button("Load trainer configuration draft",button)) {
+                try {
+                    string path=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges","trainer-"+hardwareRobot+".example.json");
+                    trainer.configuration_json=File.ReadAllText(path).Replace("__EXPECTED_VERSION__",hardwareConnection.profile.expected_version)
+                        .Replace("__JOINT_FINGERPRINT__",hardwareConnection.profile.expected_joint_fingerprint);
+                } catch { sessionError="Trainer configuration draft is missing from this build."; }
+            }
+            GUILayout.Label(hardwareRobot=="reachy" ? "Reachy: fill measured joint bounds, rest, signed spans, rates and displacement. Zero draft values deliberately block actuation." :
+                "Spot: built-in station/body values are proposed operator-trial policies to qualify, not measured hardware limits. CENTER/side coordinates are never entered here.",body);
+            trainer.configuration_json=GUILayout.TextArea(trainer.configuration_json ?? "",20000,GUILayout.Height(240));
+            trainer.operator_trial=GUILayout.Toggle(trainer.operator_trial,"Operator trial (does not require prior H2 pass; no participant acceptance awarded)");
+            if(GUILayout.Button("Save reviewed trainer configuration on this device",button)) {
+                trainer.Review(hardwareConnection.profile);
+                if(hardwareSettings.Save(hardwareRobot,hardwareConnection,robotPassword)) robotPassword="";
+            }
+        }
+        void StartHardwareTrainer()
+        {
+            if(Testing || isolatedSettings || regressionMode || !EndSimulation()) return;
+            LoadHardwareSettings();
+            if(!hardwareConnection.trainer.Matches(hardwareRobot,hardwareConnection.profile,out var reason)) { sessionError=reason; return; }
+            var provider=SelectedHardwareProvider;
+            if(provider==null) { sessionError="Hardware provider unavailable."; return; }
+            try {
+                var config=JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(hardwareConnection));
+                config.networkPlan=WiredNetwork.Capture(config);
+                var context=new SessionContext(hardwareRobot,navigation.Application.Id,config.instance,Backend.Hardware);
+                var preference=providerSettings.For(context);
+                liveProvider=preference.live;
+                if(liveProvider && !providerSettings.HasKey) { sessionError="Save the OpenAI key or select Local fixture in Settings."; return; }
+                string script=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",provider.BridgeScript);
+                string evidence=Path.Combine(ProviderSettings.DefaultRoot,"Trainer",context.Generation.ToString("N")+".jsonl");
+                if(!coordinator.Start(()=>new HardwareTrainerSession(context,config,new HardwareProcessTransport(script),()=>Time.realtimeSinceStartupAsDouble,
+                    liveProvider ? new OpenAiTrainerProvider(providerSettings.Credential,preference.model) : null,evidence))) { sessionError=coordinator.Error; return; }
+                string secret=string.IsNullOrEmpty(robotPassword) ? hardwareSettings.Password(hardwareRobot) : robotPassword;
+                try { hardwareTrainer.Start(config.username,secret); }
+                finally { robotPassword=""; secret=null; }
+                sessionError=null;
+            } catch { sessionError="Trainer startup could not begin. Review the saved runtime/profile and complete cleanup."; }
+        }
+        void DrawHardwareTrainer()
+        {
+            var trainer=hardwareTrainer;
+            GUILayout.BeginArea(new Rect(36,24,Screen.width-72,Screen.height-48));
+            GUILayout.Label(navigation.Robot.Name+" hardware trainer",subtitle);
+            GUILayout.Label(navigation.Application.Name+" · "+trainer.Context.InstanceId+" · Hardware · "+(liveProvider ? "OpenAI" : "Local fixture")+
+                (hardwareConnection?.trainer.operator_trial==true ? " · Operator trial" : " · Per-action H2 qualification"),body);
+            GUI.backgroundColor=new Color(.8f,.2f,.18f);
+            if(GUILayout.Button(coordinator.Closing ? "STOP / Retry verified cleanup" : "STOP / End trainer",button)) {
+                if(coordinator.Closing) trainer.Adapter.RetryCleanup();
+                EndSimulation();
+            }
+            GUI.backgroundColor=new Color(.20f,.33f,.43f);
+            if(hardwareTrainer==null) { GUILayout.EndArea(); return; }
+            scroll=GUILayout.BeginScrollView(scroll);
+            GUILayout.Label(trainer.Adapter.Stage,subtitle);
+            GUILayout.Label(trainer.Adapter.Summary,body);
+            if(!string.IsNullOrEmpty(trainer.Adapter.NetworkStatus)) GUILayout.Label(trainer.Adapter.NetworkStatus,body);
+            GUILayout.Label(trainer.Adapter.Failure ?? trainer.Adapter.Feedback,body);
+            if(sessionError!=null) GUILayout.Label(sessionError,body);
+            if(trainer.Dialogue!=null) {
+                GUI.enabled=!coordinator.Closing && trainer.Adapter.Accepting;
+                GUILayout.BeginHorizontal();
+                if(GUILayout.Button("Pause",button)) trainer.Dialogue.Control("pause");
+                if(GUILayout.Button("Resume",button)) trainer.Dialogue.Control("resume");
+                if(GUILayout.Button("Skip",button)) trainer.Dialogue.Control("skip");
+                GUILayout.EndHorizontal();
+                if(GUILayout.Button("Just talk",button)) trainer.Dialogue.Submit("just talk");
+                GUILayout.Label(trainer.Dialogue.Message,body);
+                GUILayout.Label(trainer.Gateway.RoutineMessage,body);
+                fixtureInput=GUILayout.TextField(fixtureInput,512);
+                GUI.enabled=GUI.enabled && trainer.Dialogue.CanSubmit && trainer.Voice?.InputBusy!=true;
+                if(GUILayout.Button("Send",button)) { trainer.Dialogue.Submit(fixtureInput); fixtureInput=""; }
+                GUI.enabled=true;
+                if(!coordinator.Closing) DrawVoice(trainer);
+            }
+            if(GUILayout.Button("End trainer and return to library",button) && EndSimulation()) navigation.Back();
+            if(GUILayout.Button("End trainer and change robot",button) && EndSimulation()) navigation.ChangeRobot();
+            GUILayout.EndScrollView(); GUILayout.EndArea();
+        }
+    }
+}

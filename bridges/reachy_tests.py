@@ -61,7 +61,7 @@ def valid_profile():
         "joint": "r_elbow_pitch", "units": "rad", "preset": "synthetic-test",
         "minimum": -0.2, "maximum": 0.2, "target": 0.05, "rate": 0.02,
         "timeout": 2.0, "freshness": 0.5, "tolerance": 0.001,
-        "maximum_delta": 0.1, "stop_interval": 0.1, "stop_samples": 3}
+        "stop_tolerance": 0.001, "maximum_delta": 0.1, "stop_interval": 0.1, "stop_samples": 3}
 
 
 class SafetyTests(unittest.TestCase):
@@ -88,6 +88,13 @@ class SafetyTests(unittest.TestCase):
         state = self.connect()
         self.assertTrue(state["control_ready"])
         self.assertEqual(self.client.commands, [])
+    def test_stop_uses_its_own_tolerance_not_completion_tolerance(self):
+        p=valid_profile();p['tolerance']=.02;p['stop_tolerance']=.001
+        self.connect(p);self.move();self.client.position=.04;self.polls()
+        self.op('stop','stop');self.client.position=.045;self.polls()
+        self.assertFalse(self.bridge.stop_verified)
+        self.client.position=.04;self.polls()
+        self.assertTrue(self.bridge.stop_verified)
     def test_empty_profile_connects_read_only(self):
         self.assertFalse(self.connect({})["control_ready"])
         self.assertEqual(self.move()["result"], "Rejected")

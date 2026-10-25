@@ -54,7 +54,7 @@ namespace RobotHub.Simulation
         bool Stop();
     }
 
-    public abstract class SimulatedAdapter : IRobotSession
+    public abstract class SimulatedAdapter : ITrainerAdapter
     {
         public SessionContext Context { get; }
         public ActivityState State { get; protected set; } = ActivityState.Idle;

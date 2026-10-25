@@ -339,6 +339,29 @@ namespace RobotHub
                 }
             }
         }
+        internal static void CheckHardwareStartup(ITrainerRuntime session,bool ready)
+        {
+            string directory=Path.Combine(Path.GetTempPath(),"robot-hub-auto-start-"+Guid.NewGuid().ToString("N"));
+            try {
+                var settings=new ProviderSettings(directory,()=>true);
+                Require(settings.SaveKey("dummy-p09-voice"),"P09 dummy key setup");
+                var input=new Input(); var output=new Output(()=>0); var audio=new Audio(()=>input.Capturing); int factories=0;
+                bool started=AutomaticVoiceStartup.Start(session,settings,true,true,()=> { factories++; return audio; },output,input);
+                Require(started==ready && factories==(ready ? 1 : 0),"hardware voice did not obey measured trainer readiness");
+                if(ready) {
+                    session.Voice.TickAt(0);
+                    Require(input.Capturing && audio.Calls.Count==0,"hardware ready voice did not listen passively");
+                    settings.SaveVoiceEnabled(false);session.DisableVoice();
+                    Require(!input.Capturing && !AutomaticVoiceStartup.Start(session,settings,true,true,()=>audio,output,input),"hardware voice Off did not persist");
+                } else { input.Dispose();output.Dispose();audio.Dispose(); }
+            }
+            finally {
+                string absolute=Path.GetFullPath(directory);
+                Require(Path.GetDirectoryName(absolute)==Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar) &&
+                    Path.GetFileName(absolute).StartsWith("robot-hub-auto-start-"),"P09 voice cleanup escaped temporary directory");
+                if(Directory.Exists(absolute)) Directory.Delete(absolute,true);
+            }
+        }
         static void ReadyStartup()
         {
             string directory=Path.Combine(Path.GetTempPath(),"robot-hub-auto-start-"+Guid.NewGuid().ToString("N"));

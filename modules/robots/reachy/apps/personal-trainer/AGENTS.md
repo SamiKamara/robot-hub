@@ -9,3 +9,9 @@ before hardware work. Own-Wi-Fi IP 192.168.1.118 is observed editable instance d
 the old locally changed app run is not Hub H1 evidence. Follow CURRENT's next-task
 order and existing managed lifecycle; readback precedes an explicit reviewed preset.
 P09 owns full physical catalog/trainer binding; H2 validates the actual motions.
+
+Owner clarification 2026-10-25: continue full Reachy P09 software from the working
+reference without waiting for current-Hub H1-R. Follow the shared P09 contract's
+one-action prepared startup and automated cleanup; H1's manual sequence is not
+the normal trainer workflow. Keep actual Hub physical evidence distinct from
+the already working legacy foundation.

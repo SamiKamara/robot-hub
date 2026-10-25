@@ -2,7 +2,7 @@
 
 Native imports occur only in the explicitly launched bridge process, before its
 stdin reader starts. Secrets enter through stdin only. SDK exception text and
-protobufs are deliberately never printed. This is not a trainer/navigation bridge.
+protobufs are deliberately never printed. The H1 base remains separate from the P09 trainer/navigation subclass selected by this entry point.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from wired_discovery import select, NetworkSelectionError
 
 PROTOCOL = 1
 SDK_VERSION = "5.2.0"
@@ -151,6 +152,7 @@ class SpotSDK:
         self.startup_deadline = None
         self.startup_stage = "runtime"
         self.startup_progress = None
+        self.network_guard=None
 
     def stage(self, stage):
         if self.startup_deadline is None:
@@ -303,6 +305,22 @@ class SpotSDK:
     def check_stop_pending(self):
         if self.stop_requested.is_set():
             raise PollInterrupted()
+        if self.network_guard:self.network_guard()
+
+    @staticmethod
+    def ethernet_probe(host,port,profile=None):
+        # RobotId is public. No username/password, token, time sync, lease or power
+        # is used while checking candidate peers on an active Ethernet segment.
+        import bosdyn.client
+        from bosdyn.client.robot_id import RobotIdClient
+        for package in ('bosdyn-client','bosdyn-api','bosdyn-core'):
+            if importlib.metadata.version(package)!=SDK_VERSION:return False
+        robot=bosdyn.client.create_standard_sdk('RobotHub-Ethernet-Identity').create_robot(host)
+        try:
+            identity=robot.ensure_client(RobotIdClient.default_service_name).get_id(timeout=.75)
+            return bool(identity.serial_number and (not profile or identity.serial_number==profile.expected_serial))
+        finally:
+            robot.__exit__(None,None,None);robot.shutdown()
 
     def acquire(self):
         from bosdyn.client.lease import LeaseKeepAlive
@@ -389,6 +407,7 @@ class SpotSDK:
         from bosdyn.client.robot_command import RobotCommandBuilder
         # This is a reviewed safing operation: safe position, then motor power off.
         # Freeze has no balancing control and is never used here.
+        if self.network_guard:self.network_guard()
         return self.command_client.robot_command(RobotCommandBuilder.safe_power_off_command(), timeout=RPC_TIMEOUT)
 
     def feedback(self, command_id, stopping=False):
@@ -409,6 +428,7 @@ class SpotSDK:
 
     def release(self):
         # Confirm ReturnLease RPC before stopping keepalive or disposing the session.
+        if self.network_guard:self.network_guard()
         self.lease_client.return_lease(self.robot.lease_wallet.get_lease(), timeout=RPC_TIMEOUT)
         self.lease = None
         if self.keepalive is not None:
@@ -434,6 +454,7 @@ class SpotSDK:
 
 
 class SpotBridge:
+    application_id = "exercise-trainer"
     def __init__(self, sdk_factory=SpotSDK, clock=time.monotonic):
         self.sdk_factory = sdk_factory
         self.clock = clock
@@ -464,6 +485,12 @@ class SpotBridge:
         self.startup_progress = None
         self.pending_stop_generations = set()
         self.stop_lock = threading.Lock()
+        self.network_selection=None
+        self.network_events=[]
+
+    def network_notice(self,result,endpoint=''):
+        self.network_events.append(self.event('network',result=result,network_endpoint=endpoint))
+        if self.startup_progress is not None:self.startup_progress(self.network_events[-1])
 
     def event(self, kind, **fields):
         return dict(protocol=PROTOCOL, generation=self.generation, kind=kind, **fields)
@@ -511,7 +538,7 @@ class SpotBridge:
             # Unity's shared DTO emits unused nullable/empty fields. Ignore only
             # those known empty fields; supplied arbitrary motion data is rejected.
             known = {"protocol", "op", "generation", "request", "preset", "robot", "application",
-                     "instance", "host", "username", "password", "profile"}
+                     "instance", "host", "username", "password", "profile", "trainer_json", "network"}
             msg = {k: v for k, v in msg.items() if k not in known or v not in (None, "")}
             request = msg.get("request", "")
             if not isinstance(request, str) or len(request) > 256:
@@ -520,11 +547,11 @@ class SpotBridge:
             if op == "connect" and not self.generation:
                 generation = msg.get("generation", "")
                 if (isinstance(generation, str) and re.fullmatch(r"[a-fA-F0-9]{32}", generation)
-                        and msg.get("robot") == "spot" and msg.get("application") == "exercise-trainer"):
+                        and msg.get("robot") == "spot" and msg.get("application") == self.application_id):
                     # Even failed read-only startup has a matching, cleanable generation.
                     self.bind_generation(generation)
                     self.instance = msg.get("instance", "")
-            allowed = {"connect": {"protocol", "op", "generation", "robot", "application", "instance", "host", "username", "password", "profile"},
+            allowed = {"connect": {"protocol", "op", "generation", "robot", "application", "instance", "host", "username", "password", "profile", "trainer_json", "network"},
                        "poll": {"protocol", "op", "generation"},
                        "acquire": {"protocol", "op", "generation", "request"},
                        "power_on": {"protocol", "op", "generation", "request"},
@@ -557,6 +584,9 @@ class SpotBridge:
             if op in ("release", "disconnect"):
                 return self.release(request)
             raise BridgeError("Unsupported bridge operation.")
+        except NetworkSelectionError as error:
+            self.faulted=True
+            return self.network_events+[self.event('error',request=request,result='Failed',message=str(error))]
         except StartupError as error:
             return [self.startup_event(error.stage, error.code)]
         except BridgeError as error:
@@ -583,7 +613,7 @@ class SpotBridge:
         if self.sdk is not None:
             raise BridgeError("Release the previous session before connecting.")
         generation, instance, host = (msg.get(k) for k in ("generation", "instance", "host"))
-        if msg.get("robot") != "spot" or msg.get("application") != "exercise-trainer":
+        if msg.get("robot") != "spot" or msg.get("application") != self.application_id:
             raise BridgeError("Spot application context is required.")
         if not isinstance(generation, str) or not re.fullmatch(r"[a-fA-F0-9]{32}", generation):
             raise BridgeError("A GUID session generation is required.")
@@ -610,7 +640,11 @@ class SpotBridge:
         sdk.startup_progress = self.report_startup
         self.sdk = sdk  # A priority stop can close an interrupted read-only startup.
         try:
-            sdk.connect(host, msg["username"], msg["password"])
+            self.network_selection=select('spot',host,msg.get('network'),lambda h,p:sdk.ethernet_probe(h,p,self.profile),
+                stop=self.incoming_stop,notify=self.network_notice if (msg.get('network') or {}).get('ethernet_first') is not None else None)
+            self.network_selection.ensure()
+            sdk.network_guard=self.network_selection.ensure if self.network_selection.source else None
+            sdk.connect(self.network_selection.endpoint, msg["username"], msg["password"])
             if self.incoming_stop.is_set():
                 raise PollInterrupted()
             if self.clock() >= deadline:
@@ -631,7 +665,7 @@ class SpotBridge:
             event = self.state_event(sample)
             sdk.startup_deadline = None
             sdk.startup_progress = None
-            return [event]
+            return ([] if self.startup_progress is not None else self.network_events)+[event]
         except Exception:
             # Partial authentication/time-sync failures have never acquired control.
             try:
@@ -664,6 +698,7 @@ class SpotBridge:
                 and number(sample["stamp"]) and number(sample["position"]) and number(sample["velocity"]))
 
     def read_sample(self):
+        if self.network_selection:self.network_selection.ensure()
         sample = self.sdk.sample()
         sample["received_at"] = self.clock()
         return sample
@@ -1039,7 +1074,8 @@ def run(input_stream=None, output_stream=None, bridge=None):
                 raise StartupError("runtime", "sdk_failure")
             bridge = SpotBridge(sdk_factory=unavailable_sdk)
         else:
-            bridge = SpotBridge()
+            from spot_trainer import SpotTrainerBridge
+            bridge = SpotTrainerBridge()
     normal, priority = queue.Queue(maxsize=64), queue.Queue(maxsize=8)
     parent_eof = threading.Event()
 

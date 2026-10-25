@@ -5,7 +5,12 @@ namespace RobotHub
     public sealed partial class HubShell
     {
         bool headphonesConfirmed, showAudioOptions;
-        void DrawVoice()
+        void DrawVoice(ITrainerRuntime trainer=null)
+        {
+            var session=trainer ?? (ITrainerRuntime)this.session;
+            DrawVoiceControls(session);
+        }
+        void DrawVoiceControls(ITrainerRuntime session)
         {
             GUILayout.Space(10);
             // Off remains usable during recording, requests, instructions and movement.
@@ -18,7 +23,7 @@ namespace RobotHub
                     try { session.DisableVoice(); }
                     catch { sessionError="Audio cleanup unresolved. Use STOP / retry shutdown before another session."; }
                 }
-                else if(saved && liveProvider && !regressionMode && !isolatedSettings && session.Adapter.Accepting && !session.Dialogue.Busy)
+                else if(saved && liveProvider && !regressionMode && !isolatedSettings && session.TrainerAdapter.Accepting && !session.Dialogue.Busy)
                     session.EnableVoice(new OpenAiAudioProvider(providerSettings.Credential),true);
             }
             GUILayout.Label(providerSettings.VoiceStatus,body);
@@ -27,7 +32,7 @@ namespace RobotHub
                 if(!liveProvider) GUILayout.Label("Voice needs the saved OpenAI key and OpenAI live provider. Local fixture stays offline.",body);
                 else if(providerSettings.VoiceEnabled)
                 {
-                    GUI.enabled=session.Adapter.Accepting && !session.Dialogue.Busy && !regressionMode && !isolatedSettings;
+                    GUI.enabled=session.TrainerAdapter.Accepting && !session.Dialogue.Busy && !regressionMode && !isolatedSettings;
                     if(GUILayout.Button("Start automatic voice",button)) session.EnableVoice(new OpenAiAudioProvider(providerSettings.Credential),true);
                     GUI.enabled=true;
                 }
@@ -40,7 +45,7 @@ namespace RobotHub
             if(!string.IsNullOrEmpty(voice.Transcript)) GUILayout.Label("Heard: "+voice.Transcript,body);
             showAudioOptions=GUILayout.Toggle(showAudioOptions,"Audio options / manual recording");
             if(!showAudioOptions) return;
-            GUI.enabled=session.Adapter.Accepting && !voice.InputBusy && !voice.OutputBusy && !session.Dialogue.Busy;
+            GUI.enabled=session.TrainerAdapter.Accepting && !voice.InputBusy && !voice.OutputBusy && !session.Dialogue.Busy;
             bool automatic=GUILayout.Toggle(voice.AutomaticEnabled,"Automatic listening");
             if(automatic!=voice.AutomaticEnabled) voice.SetAutomaticListening(automatic);
             if(GUILayout.Button("Refresh / retry microphones",button)) voice.RefreshDevices();
@@ -62,12 +67,12 @@ namespace RobotHub
             GUI.enabled=true;
             GUILayout.Label("Endpoints stay selected for this session. A missing input suspends listening; a missing or muted output stops the session.",body);
             GUILayout.Label(voice.InputStatus,body);
-            GUI.enabled=session.Adapter.Accepting && session.Dialogue.CanSubmit && !voice.InputBusy && !voice.OutputBusy;
+            GUI.enabled=session.TrainerAdapter.Accepting && session.Dialogue.CanSubmit && !voice.InputBusy && !voice.OutputBusy;
             if(GUILayout.Button("Record a turn manually",button)) voice.StartRecording();
             GUI.enabled=voice.Recording;
             if(GUILayout.Button("Finish & send audio",button)) voice.FinishRecording();
             if(GUILayout.Button("Discard recording",button)) voice.DiscardRecording();
-            GUI.enabled=session.Adapter.Accepting && !voice.InputBusy && !voice.OutputBusy && !session.Dialogue.Busy;
+            GUI.enabled=session.TrainerAdapter.Accepting && !voice.InputBusy && !voice.OutputBusy && !session.Dialogue.Busy;
             headphonesConfirmed=GUILayout.Toggle(headphonesConfirmed,"Headphones for optional local STOP listening");
             if(!headphonesConfirmed && voice.StopListening) voice.DisableStopListening();
             GUI.enabled=GUI.enabled && headphonesConfirmed && !voice.StopListening;

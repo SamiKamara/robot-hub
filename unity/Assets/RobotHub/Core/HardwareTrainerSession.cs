@@ -1,0 +1,337 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using RobotHub.Simulation;
+
+namespace RobotHub.Hardware
+{
+    // Owns startup, adapter and transport before connection. Polling continues while
+    // Closing; a failure never discards unresolved physical ownership.
+    public sealed class HardwareTrainerSession : IManagedSession, ITrainerRuntime
+    {
+        public SessionContext Context => Adapter.Context;
+        public HardwareTrainerAdapter Adapter { get; }
+        public ITrainerAdapter TrainerAdapter => Adapter;
+        public CommandGateway Gateway { get; private set; }
+        public ProposalInbox Inbox { get; private set; }
+        public FixtureDialogue Dialogue { get; private set; }
+        public SessionVoice Voice { get; private set; }
+        readonly ITrainerProvider provider;
+        readonly GameObject root;
+        double previous;
+        bool disposed;
+        public HardwareTrainerSession(SessionContext context,HardwareConnection connection,IHardwareTransport transport,Func<double> clock,ITrainerProvider provider=null,string evidence=null)
+        {
+            this.provider=provider;
+            try {
+                Adapter=context.RobotId=="reachy" ? (HardwareTrainerAdapter)new ReachyTrainerAdapter(context,connection,transport,clock,evidence) : new SpotTrainerAdapter(context,connection,transport,clock,evidence);
+                root=new GameObject("Hardware trainer "+context.Generation);
+                previous=clock();
+            } catch { (provider as IDisposable)?.Dispose(); if(transport.Exited) transport.Dispose(); throw; }
+        }
+        public void Start(string username,string password) => Adapter.Start(username,password);
+        public void Update()
+        {
+            Adapter.Poll();
+            double now=Adapter.Clock,elapsed=Math.Max(0,Math.Min(.2,now-previous)); previous=now;
+            if(Adapter.Ready && Gateway==null) {
+                Gateway=new CommandGateway(Adapter); Inbox=new ProposalInbox(Gateway);
+                Dialogue=new FixtureDialogue(Adapter,Gateway,Inbox,provider);
+            }
+            if(Gateway!=null) {
+                if(!Adapter.Accepting) { Gateway.Stop(); Voice?.Dispose(); Voice=null; }
+                else { Voice?.Tick(); Gateway.Poll(); Dialogue.Tick(elapsed); Inbox.DrainOne(); }
+            }
+        }
+        public void EnableVoice(IAudioProvider audio,bool automatic=false,ISpeechOutput outputDevice=null,IAudioInput inputDevice=null)
+        {
+            if(disposed || Voice!=null || Dialogue==null || Dialogue.Busy || !Adapter.Accepting) { audio.Dispose(); return; }
+            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform,outputDevice,inputDevice);
+            Voice.SetAutomaticListening(automatic);
+        }
+        public void DisableVoice()
+        {
+            if(Voice==null) return;
+            if(!Voice.Closed) { Dialogue.Control("skip"); Dialogue.AttachSpeech(null); }
+            Voice.Dispose(); Voice=null;
+        }
+        public void CancelPending() { Gateway?.Stop(); Adapter.Stop(); Voice?.Dispose(); Voice=null; }
+        public bool TryStop() => Adapter.Stop();
+        public bool TryCleanup()
+        {
+            if(!Adapter.Cleanup()) return false;
+            if(!disposed) { (provider as IDisposable)?.Dispose(); UnityEngine.Object.Destroy(root); disposed=true; }
+            return true;
+        }
+    }
+
+    public abstract class HardwareTrainerAdapter : ITrainerAdapter
+    {
+        readonly IHardwareTransport transport;
+        protected readonly HardwareConnection connection;
+        readonly Func<double> clock;
+        readonly string evidence;
+        readonly Dictionary<string,string> terminal=new Dictionary<string,string>();
+        Guid stageRequest,active,pauseRequest,stopRequest,releaseRequest;
+        long sequence=-1;
+        double stageStarted,lastState=double.NegativeInfinity,lastPoll=double.NegativeInfinity,actionStarted;
+        readonly double freshness,timeout;
+        int segmentSerial;
+        bool started,ending,stopVerified,released,disposed,pollOutstanding,actuationPossible,skipPending,ownershipObserved,passiveStop;
+        string stage="Not started",segmentToken,stepAnnouncement;
+        public SessionContext Context { get; }
+        public ActivityState State { get; private set; }=ActivityState.Idle;
+        public ActionPhase Phase { get; private set; }
+        public string Feedback { get; private set; }="Trainer has not started.";
+        public string Failure { get; private set; }
+        public string Summary { get; private set; }="";
+        public string NetworkStatus { get; private set; }="";
+        public string Stage => stage;
+        public bool Ready { get; private set; }
+        public bool Accepting => Ready && !ending && Failure==null && Fresh;
+        public double Clock { get; private set; }
+        bool Fresh => Clock-lastState<=freshness;
+        public bool Held { get; private set; }
+        protected string LastExercise { get; private set; }
+        protected bool Waiting => segmentToken!=null && State!=ActivityState.Paused;
+        protected string Announcement => stepAnnouncement ?? "";
+        public IReadOnlyList<SimulationCommand> Commands { get; }
+        protected HardwareTrainerAdapter(SessionContext context,HardwareConnection configuration,IHardwareTransport transport,Func<double> clock,string evidence)
+        {
+            if(context?.Backend!=Backend.Hardware || configuration?.trainer==null || transport==null || clock==null ||
+                !configuration.trainer.Matches(context.RobotId,configuration.profile,out _)) throw new ArgumentException("A matching reviewed trainer configuration is required.");
+            Context=context; this.transport=transport; this.clock=clock; this.evidence=evidence;
+            connection=JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(configuration));
+            connection.networkPlan=configuration.networkPlan;
+            connection.trainerWire=JsonUtility.ToJson(connection.trainer);
+            freshness=connection.trainer.Freshness; timeout=connection.trainer.Timeout;
+            if(!HardwareProfile.Finite(freshness) || freshness<.1 || freshness>5 || !HardwareProfile.Finite(timeout) || timeout<1 || timeout>120)
+                throw new ArgumentException("Review bounded trainer freshness and action deadlines.");
+            Clock=clock();
+            var actions=PreviewActionProfiles.For(context).Where(a=>a!="pause" && a!="resume" && a!="stop" && a!="demonstrate_exercise" && a!="run_micro_break" && a!="go_to_station" && a!="run_walk_round" && a!="demonstrate_pushups" && a!="set_pace" && !a.StartsWith("pace-"));
+            Commands=Array.AsReadOnly(actions.Select(a=>new SimulationCommand(a,a)).ToArray());
+        }
+        [Serializable] sealed class Trace { public string utc,robot,application,generation,kind,operation,request,result,stage; public long sequence; public double age_seconds; }
+        void TraceEvent(string kind,HardwareEvent data=null,HardwareRequest command=null)
+        {
+            if(string.IsNullOrEmpty(evidence)) return;
+            try {
+                Directory.CreateDirectory(Path.GetDirectoryName(evidence));
+                File.AppendAllText(evidence,JsonUtility.ToJson(new Trace { utc=DateTime.UtcNow.ToString("O"),robot=Context.RobotId,application=Context.ApplicationId,
+                    generation=Context.Generation.ToString("N"),kind=kind,operation=command?.op,request=command?.request ?? data?.request,
+                    result=data?.result,stage=stage,sequence=data?.sequence ?? 0,age_seconds=data!=null && HardwareProfile.Finite(data.age_seconds) ? data.age_seconds : 0 })+Environment.NewLine,new UTF8Encoding(false));
+            } catch { /* Fixed codes only; evidence failure never alters control state. */ }
+        }
+        public void Start(string username,string password)
+        {
+            if(started) throw new InvalidOperationException("Trainer sessions cannot restart.");
+            started=true; stage="Connect and verify"; stageStarted=Clock;
+            try { transport.Start(Context,connection,username,password); }
+            catch { Fail("Bridge startup failed; cleanup is required."); }
+        }
+        void Send(string op,Guid request,string preset=null)
+        {
+            var command=new HardwareRequest { op=op,generation=Context.Generation.ToString("N"),request=request==Guid.Empty ? null : request.ToString("N"),preset=preset };
+            TraceEvent("request",command:command);
+            transport.Send(command);
+        }
+        void BeginStage(string text,string op,string preset=null)
+        {
+            stage=text; stageStarted=Clock; stageRequest=Guid.NewGuid();
+            // Once a preparation/acquisition request might have been delivered, a
+            // process exit alone is never sufficient cleanup evidence.
+            actuationPossible=true; Send(op,stageRequest,preset);
+        }
+        void Fail(string reason)
+        {
+            if(Failure==null) Failure=reason;
+            Ready=false; State=ActivityState.Fault; Phase=ActionPhase.Failed; Feedback=Failure;
+            Stop();
+        }
+        public void Poll()
+        {
+            if(!started || disposed) return;
+            try {
+                double now=clock();
+                if(!HardwareProfile.Finite(now) || now<Clock) { Fail("Monotonic clock failed; verified stop required."); return; }
+                Clock=now;
+                for(int i=0;i<128 && transport.TryRead(out var data);i++) Receive(data);
+                if(!released && transport.Failure!=null) Fail("Hardware service exited or transport failed; stop/ownership are unresolved.");
+                if(!ending && !Ready && Clock-stageStarted>(stage=="Power preparation" ? 40 : 30)) Fail("Trainer startup timed out at "+stage+".");
+                if(!ending && Ready && !Fresh) Fail("Fresh hardware telemetry expired; no automatic restart.");
+                if(!ending && active!=Guid.Empty && State==ActivityState.Executing && Clock-actionStarted>timeout+45)
+                    Fail("Trainer command feedback timed out; no automatic retry.");
+                if(!released && !transport.Exited && !pollOutstanding && Clock-lastPoll>=.2) {
+                    pollOutstanding=true; lastPoll=Clock; Send("poll",Guid.Empty);
+                }
+            } catch { Fail("Hardware delivery or feedback is invalid; retain STOP and ownership controls."); }
+        }
+        void Receive(HardwareEvent data)
+        {
+            if(data==null || data.protocol!=1) { Fail("Invalid hardware protocol."); return; }
+            if(data.generation!=Context.Generation.ToString("N")) return;
+            TraceEvent(data.kind,data);
+            if(data.kind=="network") { NetworkStatus=WiredNetwork.Display(data); return; }
+            if(data.kind=="state") {
+                if(data.sequence<=sequence) return;
+                sequence=data.sequence; pollOutstanding=false;
+                if(!HardwareProfile.Finite(data.age_seconds) || data.age_seconds<0 || data.age_seconds>freshness) { Fail("Invalid or expired hardware state."); return; }
+                lastState=Clock-data.age_seconds; Summary=data.summary ?? "Measured hardware state received.";
+                if(Context.RobotId=="spot" && data.control_owned) {
+                    ownershipObserved=true; actuationPossible=true;
+                    if(passiveStop) { stopVerified=false; passiveStop=false; Failure="Late ownership contradicted read-only cleanup. Retry verified stop."; }
+                }
+                if(data.instance!=Context.InstanceId || data.version!=connection.trainer.ExpectedVersion) { Fail("Robot identity/version changed. Review the affected profile."); return; }
+                Held=data.held;
+                if(ending) return;
+                if(stage=="Connect and verify") {
+                    if(Context.RobotId=="reachy") BeginStage("Prepare reviewed joints","trainer_prepare");
+                    else if(data.acquire_allowed) BeginStage("Acquire without takeover","acquire");
+                    else Fail("Saved Spot profile/readiness did not admit control. Repair the reported diagnostic check.");
+                }
+                else if(stage=="Acquire without takeover" && data.control_owned) {
+                    if(data.motors_on) BeginStage("Standard stand","move","stand");
+                    else if(data.power_on_allowed) BeginStage("Power preparation","power_on");
+                    else Fail("Prepared startup cannot power this robot in its current state.");
+                }
+                else if(Ready && !data.trainer_ready) Fail("Hardware trainer readiness was lost. Stop and start a new session.");
+                return;
+            }
+            if(data.kind=="startup") {
+                if(data.result=="Failed" || data.result=="Rejected") Fail("Read-only connection failed at "+data.stage+" ["+data.code+"].");
+                return;
+            }
+            if(data.kind=="error") { Fail("Robot adapter reports failed or uncertain state. Verified STOP is required. "+NetworkStatus); return; }
+            if(data.kind=="segment" && !ending && active!=Guid.Empty && data.request==active.ToString("N")) {
+                if(!int.TryParse(data.preset,out var serial) || serial<=segmentSerial) return;
+                segmentSerial=serial;
+                segmentToken=data.preset;
+                stepAnnouncement=data.message;
+                return;
+            }
+            if(data.kind=="held" && !ending) { State=ActivityState.Paused; Feedback=data.message; return; }
+            if(!Guid.TryParseExact(data.request,"N",out var id)) return;
+            if(data.kind=="released" && id==releaseRequest && data.result=="Completed") { released=true; return; }
+            if(id==stopRequest && (data.result=="StopVerified" || data.result=="ReadOnlyClosed" || data.result=="ControlNotAcquired")) {
+                if(data.result!="StopVerified" && ownershipObserved) { stopVerified=false; return; }
+                passiveStop=data.result!="StopVerified";
+                stopVerified=true; if(Failure==null) State=ActivityState.Stopped; return;
+            }
+            if(ending) return;
+            if(terminal.ContainsKey(data.request)) return;
+            bool complete=data.result=="Completed" || data.result=="Prepared" || data.result=="Held";
+            if(complete) terminal[data.request]=data.result;
+            if(data.result=="Rejected" || data.result=="Failed") {
+                string detail=data.message!=null && data.message.Length<=600 ? " "+data.message : "";
+                Fail("Robot operation refused/failed at "+stage+"."+detail+" No automatic retry."); return;
+            }
+            if(id==stageRequest && complete) {
+                if(stage=="Power preparation") BeginStage("Standard stand","move","stand");
+                else if(stage=="Standard stand") BeginStage("Capture CENTER and discover stations","trainer_prepare");
+                else if(data.result=="Prepared") { stage="Trainer ready"; Ready=true; Feedback="Prepared trainer ready. Physical acceptance remains per action."; }
+                return;
+            }
+            if(id==pauseRequest && data.result=="Held") {
+                Held=true; if(skipPending) { skipPending=false; State=ActivityState.Idle; } else State=ActivityState.Paused;
+                return;
+            }
+            if(id==active && State!=ActivityState.Paused) {
+                if(data.result=="Completed") { Phase=ActionPhase.Completed; State=ActivityState.Idle; LastExercise=data.last_exercise ?? LastExercise; active=Guid.Empty; }
+                else if(data.result=="Running") Phase=ActionPhase.Running;
+            }
+            if(!string.IsNullOrEmpty(data.last_exercise)) LastExercise=data.last_exercise;
+        }
+        public bool Execute(SessionContext context,string command)
+        {
+            if(!Accepting || !Context.Matches(context) || State!=ActivityState.Idle || active!=Guid.Empty || !Commands.Any(c=>c.Id==command)) return false;
+            active=Guid.NewGuid(); Phase=ActionPhase.Accepted; State=ActivityState.Executing; actionStarted=Clock;
+            try { actuationPossible=true; Send("trainer_action",active,command); return true; }
+            catch { Fail("Action delivery is uncertain; it will never be replayed."); return false; }
+        }
+        public bool Pause()
+        {
+            if(!Accepting || State!=ActivityState.Executing) return false;
+            State=ActivityState.Paused; pauseRequest=Guid.NewGuid(); Held=false; segmentToken=null;
+            try { Send("trainer_pause",pauseRequest); return true; } catch { Fail("Pause delivery is uncertain."); return false; }
+        }
+        public bool Resume()
+        {
+            if(!Accepting || State!=ActivityState.Paused || !Held || active==Guid.Empty) return false;
+            try { Send("trainer_resume",Guid.NewGuid()); State=ActivityState.Executing; Held=false; actionStarted=Clock; return true; }
+            catch { Fail("Resume delivery is uncertain."); return false; }
+        }
+        public bool Skip()
+        {
+            if(!Accepting) return false;
+            if(State==ActivityState.Idle && active==Guid.Empty) return true;
+            active=Guid.Empty; segmentToken=null; pauseRequest=Guid.NewGuid(); skipPending=true; Held=false;
+            Phase=ActionPhase.Interrupted; State=ActivityState.Paused;
+            try { Send("trainer_skip",pauseRequest); return true; } catch { Fail("Skip hold delivery is uncertain."); return false; }
+        }
+        protected bool ReleaseStep()
+        {
+            if(!Accepting || !Waiting || active==Guid.Empty) return false;
+            string token=segmentToken; segmentToken=null;
+            try { Send("trainer_release_step",Guid.NewGuid(),token); return true; }
+            catch { Fail("Segment release delivery is uncertain."); return false; }
+        }
+        protected bool Pace(string value)
+        {
+            if(!Accepting || (value!="slow" && value!="normal")) return false;
+            try { Send("trainer_pace",Guid.NewGuid(),value); return true; }
+            catch { Fail("Pace request delivery failed."); return false; }
+        }
+        public bool Stop()
+        {
+            if(!started) { ending=true; stopVerified=true; return true; }
+            if(!ending) {
+                ending=true; Ready=false; segmentToken=null; active=Guid.Empty; Phase=ActionPhase.Interrupted;
+                stage="Stopping and cleanup";
+                if(Failure==null) Feedback="Waiting for verified robot stop and ownership release.";
+                stopRequest=Guid.NewGuid();
+                try { Send("stop",stopRequest); } catch { }
+            }
+            return stopVerified || !actuationPossible && transport.Exited;
+        }
+        public void RetryStop()
+        {
+            Stop();
+            if(stopVerified || transport.Exited) return;
+            try { Send("stop",stopRequest); } catch { }
+        }
+        public void RetryCleanup()
+        {
+            RetryStop();
+            if(stopVerified && !released) releaseRequest=Guid.Empty;
+        }
+        public bool Cleanup()
+        {
+            if(disposed) return true;
+            if(!Stop()) return false;
+            if(!released && !transport.Exited && releaseRequest==Guid.Empty) {
+                releaseRequest=Guid.NewGuid();
+                try { Send("release",releaseRequest); } catch { return false; }
+            }
+            if(!transport.Exited || !released && actuationPossible) return false;
+            transport.Dispose(); disposed=true; return true;
+        }
+        public void Dispose() { Stop(); Cleanup(); }
+    }
+    sealed class ReachyTrainerAdapter : HardwareTrainerAdapter, IExerciseSession
+    {
+        public string LastCompletedExerciseId => LastExercise;
+        public ReachyTrainerAdapter(SessionContext c,HardwareConnection p,IHardwareTransport t,Func<double> clock,string evidence):base(c,p,t,clock,evidence) { }
+    }
+    sealed class SpotTrainerAdapter : HardwareTrainerAdapter, IWalkingSession, IPaceControl, ISequencedSimulation
+    {
+        public SpotTrainerAdapter(SessionContext c,HardwareConnection p,IHardwareTransport t,Func<double> clock,string evidence):base(c,p,t,clock,evidence) { }
+        public bool SetPace(string level) => Pace(level);
+        public string StepAnnouncement => Announcement;
+        public bool WaitingForAnnouncement => Waiting;
+        public void EnableStepAnnouncements() { }
+        public bool ReleaseAnnouncedStep() => ReleaseStep();
+    }
+}

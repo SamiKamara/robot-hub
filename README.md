@@ -13,8 +13,11 @@ One Unity application, managed from the Gradu repository. Startup: **robot → a
 
 - Reachy → Personal Trainer Software
 - Spot → Exercise Trainer Software
+- Spot → Manual Control — auxiliary operator utility, outside thesis research,
+  trainer MVP and participant evaluation. Xbox, keyboard and touchscreen controls;
+  no AI/voice. See [operation and scope](modules/robots/spot/apps/manual-control/PLAN.md).
 
-Start with [AGENTS.md](AGENTS.md), [PROJECT_PLAN.md](PROJECT_PLAN.md), [CURRENT.md](docs/status/CURRENT.md) and [ROADMAP.md](docs/status/ROADMAP.md). Module specifications are under `modules/robots/`. Additional robots and applications can be registered later; no extra implementation is included now.
+Start with [AGENTS.md](AGENTS.md), [PROJECT_PLAN.md](PROJECT_PLAN.md), [CURRENT.md](docs/status/CURRENT.md) and [ROADMAP.md](docs/status/ROADMAP.md). Module specifications are under `modules/robots/`. Further robots and applications can be registered later.
 
 Choose a robot and its application, keep Simulation selected, then Start local simulation. Reachy offers five named exercises, a three-movement desk break, completed-exercise repeat and celebration. Spot offers configured station travel, one to three walking rounds, one to three robot push-up-like demonstrations, pace and celebration. P08 adds application-authored step narration, pause/resume, skip and explicit recovery in both simulated trainer sessions; see [session behavior and evidence](docs/testing/P08_SESSIONS.md). STOP holds the current pose and ends the session; New simulation starts fresh. Failure injection controls are below the motion controls. The Hardware view provides operator connection/readback and reviewed H1 controls; trainer hardware actions remain disabled. P09 implements the full hardware trainer path, while H1/H2 physical qualification remains pending. P08-Z changes English voice to automatic half-duplex turns in ready live simulations; the Desktop build includes those changes and the tested Spot startup repair. See [pre-lab acceptance](docs/testing/SPOT_READBACK_PREPARATION_2026-10-13.md); P08-Z's basic simulation microphone acceptance is now complete; see the 2026-10-25 acceptance record.
 
@@ -50,6 +53,7 @@ python tools/task.py build windows
 python tools/task.py test credentials
 python tools/task.py test integration
 python tools/task.py test hardware
+python tools/task.py test manual
 python tools/task.py smoke
 python tools/task.py test simulation --robot reachy --app personal-trainer
 python tools/task.py test simulation --robot spot --app exercise-trainer

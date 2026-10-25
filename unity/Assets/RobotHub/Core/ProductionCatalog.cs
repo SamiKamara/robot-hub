@@ -9,7 +9,9 @@ namespace RobotHub
             new ApplicationDescriptor("reachy", "personal-trainer", "Personal Trainer Software",
                 () => new Applications.Reachy.PersonalTrainer.PersonalTrainerModule()),
             new ApplicationDescriptor("spot", "exercise-trainer", "Exercise Trainer Software",
-                () => new Applications.Spot.ExerciseTrainer.ExerciseTrainerModule())
+                () => new Applications.Spot.ExerciseTrainer.ExerciseTrainerModule()),
+            new ApplicationDescriptor("spot", "manual-control", "Manual Control",
+                () => new Applications.Spot.ManualControl.ManualControlModule())
         });
     }
 }

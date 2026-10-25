@@ -29,7 +29,11 @@ namespace RobotHub
                 Check(store.SavePreference(reachy,true,"test-model"),"scoped preference save");
                 var loaded=new ProviderSettings(root,()=>idle);
                 Check(loaded.For(reachy).live && loaded.For(reachy).model=="test-model" && !loaded.For(spot).live,"preferences isolated by module");
-                Check(!loaded.For(new SessionContext("reachy","personal-trainer","test",Backend.Hardware)).live,"backend scope");
+                Check(loaded.For(new SessionContext("reachy","personal-trainer","test",Backend.Hardware)).live,"prepared hardware trainer defaults live with a saved key; capture still requires readiness");
+                var hardwareContext=new SessionContext("reachy","personal-trainer","test",Backend.Hardware);
+                Check(loaded.SavePreference(hardwareContext,false,"test-model") &&
+                    !new ProviderSettings(root,()=>idle).For(hardwareContext).live && loaded.For(reachy).live,
+                    "explicit hardware Local fixture survives reload without changing simulation preference");
                 Check(loaded.Credential==first,"same hub credential for both scopes");
                 idle=false;
                 Check(store.SaveVoiceEnabled(false) && !new ProviderSettings(root,()=>false).VoiceEnabled,"voice off persists and is available during requests");

@@ -29,7 +29,7 @@ namespace RobotHub
         string credential;
         bool preferenceReadFailed;
         public bool VoiceEnabled { get; private set; }=true;
-        public string VoiceStatus { get; private set; }="Voice starts automatically in ready OpenAI simulation sessions.";
+        public string VoiceStatus { get; private set; }="Voice starts automatically in ready OpenAI trainer sessions.";
         public string Status { get; private set; }
         public string PreferenceStatus { get; private set; }
         public bool HasKey => !string.IsNullOrEmpty(credential);
@@ -45,7 +45,7 @@ namespace RobotHub
         public Preference For(SessionContext context)
         {
             var entry = preferences.entries.Find(p=>p.scope==Scope(context));
-            return new Preference { scope=Scope(context), live=entry?.live ?? (HasKey && !preferenceReadFailed && context.Backend==Backend.Simulated), model=entry?.model ?? "gpt-4o-mini" };
+            return new Preference { scope=Scope(context), live=entry?.live ?? (HasKey && !preferenceReadFailed), model=entry?.model ?? "gpt-4o-mini" };
         }
         public static bool ValidModel(string model) => !string.IsNullOrWhiteSpace(model) && model.Length<=120 &&
             model.All(c=>char.IsLetterOrDigit(c) || c=='-' || c=='_' || c=='.');

@@ -112,17 +112,20 @@ namespace RobotHub.Editor
             Directory.CreateDirectory(services);
             File.Copy("../services/bridge_fixture.py", Path.Combine(services,"bridge_fixture.py"),true);
             File.Copy("../services/hardware_fixture.py", Path.Combine(services,"hardware_fixture.py"),true);
+            File.Copy("../services/trainer_fixture.py",Path.Combine(services,"trainer_fixture.py"),true);
+            File.Copy("../services/ethernet_fixture.py",Path.Combine(services,"ethernet_fixture.py"),true);
+            File.Copy("../services/manual_fixture.py",Path.Combine(services,"manual_fixture.py"),true);
             var hardware=Path.Combine(Path.GetDirectoryName(output),"HardwareBridges");
             Directory.CreateDirectory(hardware);
             foreach(var file in Directory.GetFiles("../bridges"))
-                if(Path.GetExtension(file)==".py" || Path.GetExtension(file)==".txt" || Path.GetExtension(file)==".md")
+                if(Path.GetExtension(file)==".py" || Path.GetExtension(file)==".txt" || Path.GetExtension(file)==".md" || Path.GetExtension(file)==".json")
                 {
                     string destination=Path.Combine(hardware,Path.GetFileName(file));
-                    if(Path.GetExtension(file)==".md") File.WriteAllText(destination,
+                    if(Path.GetExtension(file)==".md" || Path.GetExtension(file)==".json") File.WriteAllText(destination,
                         File.ReadAllText(file).Replace("../docs/testing/", ""));
                     else File.Copy(file,destination,true);
                 }
-            foreach(string procedure in new[]{"H1_PREPARATION.md","H1_REACHY_OPERATOR.md","H1_SPOT_OPERATOR.md"})
+            foreach(string procedure in new[]{"H1_PREPARATION.md","H1_REACHY_OPERATOR.md","H1_SPOT_OPERATOR.md","H2_TRAINER_OPERATOR.md"})
                 File.WriteAllText(Path.Combine(hardware,procedure),
                     File.ReadAllText("../docs/testing/"+procedure).Replace("../../bridges/", ""));
             File.Copy("Assets/RobotHub/ThirdParty/ReachySimulator/LICENSE.txt", Path.Combine(notices, "Reachy-LICENSE.txt"), true);

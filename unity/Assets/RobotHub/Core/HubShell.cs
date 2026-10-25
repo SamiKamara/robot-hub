@@ -78,16 +78,20 @@ namespace RobotHub
             FinishConnectionTest();
             // Hardware stop/release callbacks must still drain while Closing.
             hardwareSession?.Poll();
+            UpdateManualControl();
+            hardwareTrainer?.Update();
+            if(hardwareTrainer!=null && (coordinator.Closing || hardwareTrainer.Adapter.Failure!=null)) EndSimulation();
             if(hardwareSession!=null && coordinator.Closing) EndSimulation();
             coordinator.PollServices();
             if(coordinator.Error != null) sessionError=coordinator.Error;
             if (!scriptedSmoke && !coordinator.Closing) session?.Update(Time.unscaledDeltaTime);
-            if(session?.Voice?.Closed==true && !providerSettings.VoiceEnabled)
+            var voiceSession=(ITrainerRuntime)hardwareTrainer ?? session;
+            if(voiceSession?.Voice?.Closed==true && !providerSettings.VoiceEnabled)
             {
-                try { session.DisableVoice(); sessionError=null; }
+                try { voiceSession.DisableVoice(); sessionError=null; }
                 catch { sessionError="Audio cleanup unresolved. Use STOP / retry shutdown before another session."; }
             }
-            AutomaticVoiceStartup.Start(session,providerSettings,liveProvider,!coordinator.Closing && !regressionMode && !isolatedSettings && !liveAcceptance);
+            AutomaticVoiceStartup.Start((ITrainerRuntime)hardwareTrainer ?? session,providerSettings,liveProvider,!coordinator.Closing && !regressionMode && !isolatedSettings && !liveAcceptance);
         }
         void OnDestroy() { connectionCancellation?.Cancel(); connectionProvider?.Dispose(); EndSimulation(); }
         bool WantsToQuit()
@@ -101,6 +105,10 @@ namespace RobotHub
         bool EndSimulation()
         {
             RetainHardwareFailure(hardwareSession);
+            if(hardwareTrainer?.Adapter.Failure!=null) {
+                lastHardwareFailure=hardwareTrainer.Adapter.Failure;
+                lastHardwareFailureRobot=hardwareTrainer.Context.RobotId;
+            }
             bool ended = coordinator.End(); sessionError = coordinator.Error; return ended;
         }
         void StartSimulation()
@@ -113,6 +121,7 @@ namespace RobotHub
             try
             {
                 if (navigation.Backend != Backend.Simulated) throw new InvalidOperationException("Hardware is unavailable.");
+                if(navigation.Application.Id=="manual-control") { StartManualSimulation();return; }
                 var provider = navigation.Robot.Factory() as Simulation.ISimulationProvider
                     ?? throw new InvalidOperationException("Simulation provider is unavailable.");
                 var preference=providerSettings.For(SelectedContext);
@@ -126,7 +135,7 @@ namespace RobotHub
                 if (!coordinator.Closing && session?.Adapter is Simulation.IPaceControl pace)
                     pace.SetPace(settings.Pace(session.Context));
                 if(!coordinator.Closing)
-                    AutomaticVoiceStartup.Start(session,providerSettings,liveProvider,!regressionMode && !isolatedSettings && !liveAcceptance);
+                    AutomaticVoiceStartup.Start((ITrainerRuntime)hardwareTrainer ?? session,providerSettings,liveProvider,!regressionMode && !isolatedSettings && !liveAcceptance);
             }
             catch(Exception e) { sessionError = e.Message; Debug.LogException(e); }
         }
@@ -164,6 +173,14 @@ namespace RobotHub
         }
         IEnumerator Start()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--manual-smoke")>=0) {
+                var routine=ManualSmoke();
+                while(true) { bool next;try { next=routine.MoveNext(); }
+                    catch(Exception e) { Debug.LogException(e);coordinator=new SessionCoordinator();Application.Quit(1);yield break; }
+                    if(!next)break;yield return routine.Current;
+                }
+                Application.Quit(0);yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"--input-smoke")>=0)
             {
                 var routine=InputSmoke();
@@ -223,6 +240,30 @@ namespace RobotHub
                 try { CredentialsSmoke(); }
                 catch(Exception e) { Debug.LogException(e); exit=1; }
                 Application.Quit(exit); yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--ethernet-smoke")>=0)
+            {
+                var routine=EthernetSmoke();
+                while(true) {
+                    bool next;
+                    try { next=routine.MoveNext(); }
+                    catch(Exception e) { Debug.LogException(e); EndSimulation(); Application.Quit(1); yield break; }
+                    if(!next) break;
+                    yield return routine.Current;
+                }
+                Application.Quit(0);yield break;
+            }
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"--trainer-smoke")>=0)
+            {
+                var routine=TrainerSmoke();
+                while(true) {
+                    bool next;
+                    try { next=routine.MoveNext(); }
+                    catch(Exception e) { Debug.LogException(e); EndSimulation(); Application.Quit(1); yield break; }
+                    if(!next) break;
+                    yield return routine.Current;
+                }
+                Application.Quit(0);yield break;
             }
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--bridge-smoke") >= 0)
             {
@@ -601,12 +642,14 @@ namespace RobotHub
                 button = new GUIStyle(GUI.skin.button) { fontSize = 19, padding = new RectOffset(20,20,14,14) };
             }
             GUI.backgroundColor = new Color(.20f, .33f, .43f);
+            if (hardwareTrainer != null) { DrawHardwareTrainer(); return; }
+            if (manualSession != null) { DrawManualControl(); return; }
             if (hardwareSession != null) { DrawHardwareSession(); return; }
             if (session != null) { DrawSimulation(); return; }
             GUILayout.BeginArea(new Rect(36, 24, Screen.width - 72, Screen.height - 48));
             scroll = GUILayout.BeginScrollView(scroll);
             GUILayout.Label("Robot Hub", title);
-            GUILayout.Label("Physical activity applications", subtitle);
+            GUILayout.Label("Robot applications and operator tools", subtitle);
             if(showSettings)
             {
                 DrawSettings();
@@ -641,8 +684,9 @@ namespace RobotHub
                         new[] { "Simulation", "Hardware" }, 2, button);
                     if (selected != (int)navigation.Backend) navigation.SelectBackend((Backend)selected);
                     GUILayout.Space(18);
-                    GUILayout.Label(navigation.Readiness, body);
-                    if(navigation.Backend==Backend.Hardware) DrawHardwareSettings();
+                    GUILayout.Label(navigation.Application.Id=="manual-control" ? "Manual operator utility. Prepare and qualify this control separately from trainer use." : navigation.Readiness, body);
+                    if(navigation.Application.Id=="manual-control") DrawManualSetup();
+                    else if(navigation.Backend==Backend.Hardware) DrawHardwareSettings();
                     else
                     {
                         var preference=providerSettings.For(SelectedContext);
@@ -666,7 +710,7 @@ namespace RobotHub
             }
             GUILayout.Space(30);
             GUILayout.Label("Development preview · No active robot session", body);
-            GUILayout.Label("Simulation trainer and operator hardware preparation. Physical qualification is pending.", body);
+            GUILayout.Label("Trainer simulations and prepared hardware trials. Physical qualification is per action.", body);
             GUILayout.EndScrollView();
             GUILayout.EndArea();
         }

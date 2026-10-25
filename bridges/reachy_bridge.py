@@ -1,8 +1,9 @@
 """Robot Hub's narrow Reachy 1 operator bridge; JSONL stdio, no auto-connect.
 
-The production client only reads ConfigService/JointService and sends one reviewed
+The H1 base client reads ConfigService/JointService and sends one reviewed
 joint target. It never imports the high-level ReachySDK, restarts services, toggles
 compliance, runs trajectories, or treats process exit as physical stop evidence.
+The P09 subclass adds separately reviewed multi-joint trainer preparation/sequences.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from wired_discovery import select, CheckedClient, NetworkSelectionError
 
 PROTOCOL = 1
 RPC_TIMEOUT = 1.0
@@ -151,6 +153,29 @@ class ReachyBridge:
         self.disarmed = False
         self.stop_pending = threading.Event()
         self.released = False
+        self.pending_stops=set()
+        self.network_selection=None
+        self.network_events=[]
+
+    def network_notice(self,result,endpoint=''):
+        self.network_events.append(dict(self.output('network'),result=result,network_endpoint=endpoint))
+
+    def notice_stop(self,msg):
+        generation=msg.get('generation')
+        if isinstance(generation,str) and re.fullmatch(r'[a-fA-F0-9]{32}',generation):
+            if len(self.pending_stops)<8:self.pending_stops.add(generation)
+            if generation==self.generation:self.stop_pending.set()
+
+    def ethernet_probe(self,host,port):
+        # Only audited public joint/config discovery, never stiffness or motion.
+        client=self.client_factory(host+':'+str(port))
+        try:
+            joints,version=client.discover()
+            if not any(name in joints for name in ('neck_yaw','head_yaw','l_shoulder_pitch','r_shoulder_pitch','r_elbow_pitch')):return False
+            profile=getattr(self,'trainer',None) or self.profile
+            expected=profile.get('joint_fingerprint') or profile.get('expected_joint_fingerprint')
+            return (not expected or expected==fingerprint(joints)) and (not profile.get('expected_version') or profile['expected_version']==version)
+        finally:client.close()
 
     def output(self, kind, request="", result="", message=""):
         self.sequence += 1
@@ -180,11 +205,11 @@ class ReachyBridge:
         if p.get("units") != "rad" or p.get("joint") not in self.joints:
             raise Refusal("A discovered joint and radian units must be reviewed")
         identifier(p.get("preset"), "preset")
-        for key in ("minimum", "maximum", "target", "rate", "timeout", "freshness", "tolerance", "maximum_delta", "stop_interval"):
+        for key in ("minimum", "maximum", "target", "rate", "timeout", "freshness", "tolerance", "maximum_delta", "stop_interval", "stop_tolerance"):
             p[key] = number(p.get(key), key)
         if not p["minimum"] < p["maximum"] or not p["minimum"] <= p["target"] <= p["maximum"]:
             raise Refusal("Reviewed target is outside the physical joint bounds")
-        if not all(p[k] > 0 for k in ("rate", "timeout", "freshness", "tolerance", "maximum_delta", "stop_interval")):
+        if not all(p[k] > 0 for k in ("rate", "timeout", "freshness", "tolerance", "maximum_delta", "stop_interval", "stop_tolerance")):
             raise Refusal("Reviewed rates, deadlines, tolerances and displacement must be positive")
         # These are software protocol ceilings, not safe hardware motion defaults.
         if not 1 <= p["timeout"] <= 60 or not 0.1 <= p["freshness"] <= 5 or not 0.05 <= p["stop_interval"] <= 1:
@@ -231,11 +256,16 @@ class ReachyBridge:
                 if not isinstance(msg.get("generation"), str) or not re.fullmatch(r"[a-fA-F0-9]{32}", msg["generation"]):
                     raise Refusal("Invalid session generation")
                 self.generation = msg["generation"]
+                if self.generation in self.pending_stops:self.stop_pending.set()
                 self.instance = identifier(msg.get("instance"), "robot instance")
                 if not isinstance(msg.get("profile", {}), dict):
                     raise Refusal("Invalid reviewed profile")
                 self.profile = dict(msg.get("profile", {}))
-                self.client = self.client_factory(msg.get("host"))
+                self.network_selection=select('reachy',msg.get('host'),msg.get('network'),self.ethernet_probe,
+                    stop=self.stop_pending,notify=self.network_notice if (msg.get('network') or {}).get('ethernet_first') is not None else None)
+                self.network_selection.ensure()
+                raw_client=self.client_factory(self.network_selection.endpoint)
+                self.client=CheckedClient(raw_client,self.network_selection) if self.network_selection.source else raw_client
                 self.joints, self.version = self.client.discover()
                 self.samples = self.client.read()
                 try:
@@ -243,7 +273,7 @@ class ReachyBridge:
                     self.profile_error = ""
                 except Refusal as exc:
                     self.profile_error = str(exc)
-                return [self.output("state", message=self.profile_error or "Read-only connected; reviewed operator test available")]
+                return self.network_events+[self.output("state", message=self.profile_error or "Read-only connected; reviewed operator test available")]
             if msg.get("generation") != self.generation:
                 raise Refusal("Stale session generation rejected")
             if not self.client and msg.get("op") in ("stop", "release") and not self.ever_commanded:
@@ -316,6 +346,10 @@ class ReachyBridge:
                 reply = self.output("released", request, "Completed", "Local channel released; compliance unchanged")
             self.request_cache[request] = (op, reply)
             return [reply]
+
+        except NetworkSelectionError as exc:
+            self.disarmed=True
+            return self.network_events+[self.output('error',request,'Failed',str(exc))]
         except Refusal as exc:
             reply = self.output("result", request, "Rejected", str(exc))
             if request and isinstance(msg, dict) and msg.get("op") == "move" and request not in self.request_cache:
@@ -342,13 +376,14 @@ class ReachyBridge:
             p = self.profile
             s = self.samples[p["joint"]]
             target = tracking.get("target", p["target"])
-            within = self.fresh(s, tracking["last_time"]) and s.compliant is False and s.goal is not None and abs(s.goal - target) <= p["tolerance"] and abs(s.position - target) <= p["tolerance"]
+            tolerance = p["stop_tolerance"] if self.stopping else p["tolerance"]
+            within = self.fresh(s, tracking["last_time"]) and s.compliant is False and s.goal is not None and abs(s.goal - target) <= tolerance and abs(s.position - target) <= tolerance
             tracking["last_time"] = max(tracking["last_time"], s.source_time)
             if within:
                 stable = tracking["stable"]
                 if not stable or self.clock() - stable[-1][0] >= p["stop_interval"]:
                     stable.append((self.clock(), s.position))
-                if stable and max(pos for _, pos in stable) - min(pos for _, pos in stable) > p["tolerance"]:
+                if stable and max(pos for _, pos in stable) - min(pos for _, pos in stable) > tolerance:
                     stable[:] = []
             else:
                 tracking["stable"][:] = []
@@ -380,8 +415,8 @@ class ReachyBridge:
             return False
         s = self.samples.get(self.profile["joint"])
         valid = bool(s and self.fresh(s) and (s.source_time > hold["stamp"] if require_advance else s.source_time >= hold["stamp"]) and s.compliant is False and
-            s.goal is not None and abs(s.goal - hold["target"]) <= self.profile["tolerance"] and
-            abs(s.position - hold["target"]) <= self.profile["tolerance"])
+            s.goal is not None and abs(s.goal - hold["target"]) <= self.profile["stop_tolerance"] and
+            abs(s.position - hold["target"]) <= self.profile["stop_tolerance"])
         if valid and s.source_time > hold["stamp"]:
             hold.update(verified=self.clock(), stamp=s.source_time)
         return valid
@@ -393,7 +428,8 @@ def emit(replies):
 
 
 def main():
-    bridge = ReachyBridge()
+    from reachy_trainer import ReachyTrainerBridge
+    bridge = ReachyTrainerBridge()
     inbox = queue.PriorityQueue()
     serial = 0
 
@@ -409,6 +445,7 @@ def main():
                 if len(line) > 65536 or not line.endswith("\n"):
                     raise ValueError()
                 msg = json.loads(line, parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+                if isinstance(msg,dict) and msg.get('op')=='stop':bridge.notice_stop(msg)
                 stop = isinstance(msg, dict) and msg.get("op") == "stop" and msg.get("generation") == bridge.generation
                 if stop:
                     bridge.stop_pending.set()

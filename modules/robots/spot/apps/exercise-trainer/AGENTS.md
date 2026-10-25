@@ -11,3 +11,13 @@ may operate a prepared test under lab rules; do not reimpose the old missing-gui
 assumption. Follow CURRENT's next-task order, explicit lease handover and verified
 independent emergency arrangement. P09 implements actual routes/body actions; H2-S
 calibrates and validates them, rather than assuming simulator or tablet equivalence.
+
+Owner clarification 2026-10-25: preserve native obstacle avoidance and adapt the
+logical station layout within the approved room/envelope from fresh perception.
+Do not force an occupied fixed target or let the LLM select coordinates. Use the
+shared P09 contract's streamlined prepared startup and automatic profile reuse;
+ordinary qualified layout updates are not new manual approval gates.
+Default setup is CENTER placement only: capture the initial pose/heading, resolve
+LEFT/RIGHT automatically from the two sides' free space, and freeze the session
+axes. No manual station coordinates, taught map or markers are prerequisites.
+Unavailable side space holds/refuses walking; CENTER is not silently moved.

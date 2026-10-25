@@ -18,7 +18,7 @@ namespace RobotHub
             public string requestId, generation, robot, application, instance, backend="simulated", action;
             public Parameters parameters=new Parameters();
         }
-        readonly SimulatedAdapter adapter;
+        readonly ITrainerAdapter adapter;
         readonly CommandGateway gateway;
         readonly ProposalInbox inbox;
         readonly ITrainerProvider provider;
@@ -64,16 +64,16 @@ namespace RobotHub
         internal bool ProviderPending => response!=null && !response.IsCompleted;
         public string Message { get; private set; } = "Local phrase fixture: try hello, demo, just talk, easier or stop. No AI or audio.";
         public bool Busy => Speaking || Stage==FixtureStage.Processing || Stage==FixtureStage.Announcing || Stage==FixtureStage.AwaitingResult || Stage==FixtureStage.Acting;
-        public FixtureDialogue(SimulatedAdapter adapter,CommandGateway gateway,ProposalInbox inbox,ITrainerProvider provider=null)
+        public FixtureDialogue(ITrainerAdapter adapter,CommandGateway gateway,ProposalInbox inbox,ITrainerProvider provider=null)
         {
             this.adapter=adapter; this.gateway=gateway; this.inbox=inbox;
             gateway.EnableSegmentNarration();
             Conversation=new TrainerConversation(adapter.Context);
             this.provider=provider ?? new LocalTrainerProvider();
             providerTimeout=this.provider is OpenAiTrainerProvider ? 25 : 5;
-            if(this.provider is OpenAiTrainerProvider) Message="Live OpenAI: sends current text and recent session turns. Simulation only; STOP clears memory.";
+            if(this.provider is OpenAiTrainerProvider) Message="Live OpenAI: sends current text and recent session turns. STOP clears session memory.";
             LocalTrainerProvider.Prompt(adapter.Context); // Fail explicitly if the packaged app profile is missing.
-            gateway.Token.Register(()=> { Revision++; Conversation.Close(); pendingUser=null; pendingReply=null; announcement=null; CancelRequest(); CancelSpeech(); pending=null; response=null; Stage=FixtureStage.Cancelled; Message="Cancelled. Session memory cleared. Start a new simulation to continue."; });
+            gateway.Token.Register(()=> { Revision++; Conversation.Close(); pendingUser=null; pendingReply=null; announcement=null; CancelRequest(); CancelSpeech(); pending=null; response=null; Stage=FixtureStage.Cancelled; Message="Cancelled. Session memory cleared. Start a new session to continue."; });
         }
         void CancelSpeech()
         {
@@ -237,7 +237,7 @@ namespace RobotHub
                 }
                 var c=adapter.Context;
                 pending=JsonUtility.ToJson(new Proposal { requestId=request.ToString("D"),generation=c.Generation.ToString("D"),
-                    robot=c.RobotId,application=c.ApplicationId,instance=c.InstanceId,action=reply.Action });
+                    robot=c.RobotId,application=c.ApplicationId,instance=c.InstanceId,backend=c.Backend==Backend.Hardware ? "hardware" : "simulated",action=reply.Action });
                 if(reply.ExerciseId!=null) pending=pending.Replace("\"parameters\":{}","\"parameters\":{\"id\":"+OpenAiTrainerProvider.Quote(reply.ExerciseId)+"}");
                 if(reply.RoutineId!=null) pending=pending.Replace("\"parameters\":{}","\"parameters\":{\"id\":"+OpenAiTrainerProvider.Quote(reply.RoutineId)+"}");
                 if(reply.Count.HasValue) pending=pending.Replace("\"parameters\":{}","\"parameters\":{\"count\":"+reply.Count.Value+"}");
@@ -257,9 +257,9 @@ namespace RobotHub
             {
                 var result=gateway.FindResult(request);
                 if(result==null) return;
-                if(result.Phase==ActionPhase.Completed) { Remember(ConversationOutcome.Completed); Stage=FixtureStage.Completed; Message="The simulated preview completed."; Speak(Message); }
+                if(result.Phase==ActionPhase.Completed) { Remember(ConversationOutcome.Completed); Stage=FixtureStage.Completed; Message=adapter.Context.Backend==Backend.Hardware ? "Robot feedback confirmed completion." : "The simulated preview completed."; Speak(Message); }
                 else if(result.Phase==ActionPhase.Accepted || result.Phase==ActionPhase.Running)
-                { Stage=FixtureStage.Acting; Message=gateway.RoutineMessage.Length>0 ? gateway.RoutineMessage : "The simulated preview is active; completion is not yet confirmed. You can pause, skip, replace it or just talk."; }
+                { Stage=FixtureStage.Acting; Message=gateway.RoutineMessage.Length>0 ? gateway.RoutineMessage : "The requested action is active; completion is not yet confirmed. You can pause, skip, replace it or just talk."; }
                 else { Remember(result.Phase==ActionPhase.Rejected ? ConversationOutcome.Rejected : ConversationOutcome.Failed); Stage=FixtureStage.Refused; Message="The preview did not complete: "+result.Code; Speak(Message); }
             }
         }

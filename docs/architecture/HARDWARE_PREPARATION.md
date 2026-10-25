@@ -1,5 +1,14 @@
 # Hardware operator preparation
 
+Scope note 2026-10-25: this document describes the current narrow H1 diagnostic
+implementation. Its separate Acquire/Power/Stand controls and manual initial
+profile preparation are not the intended complete-trainer workflow. P09 uses
+[a one-action prepared startup and automated cleanup](P09_HARDWARE_TRAINER.md),
+with saved-profile reuse and automatic checks. Full Reachy development need not
+wait for current-Hub H1-R; Spot additionally requires native obstacle avoidance
+and bounded station adaptation. These are planned P09 behaviors, not implemented
+by this documentation update.
+
 2026-10-22 current: the owner reports successful physical Spot motor/stand/STOP/
 shutdown/release. The remaining pitch and failure trial controls are software-tested
 and promoted; [procedure/evidence](../testing/SPOT_H1_REMAINING_READY_2026-10-22.md).
@@ -96,3 +105,14 @@ robot-specific operator procedure, filling every device-only blank. Actual
 robot/version/endpoint changes require review. Keep Reachy and Spot evidence separate.
 P09 still implements the full hardware trainer/catalog/routes before H2; the
 operator view has no LLM, voice, participant actions or full trainer fallback.
+
+## P09 implementation (2026-10-25)
+
+The complete prepared trainer is now implemented separately from the retained H1
+diagnostic connection/buttons. One explicit Start hardware trainer performs the
+saved-profile sequence and normal End automates verified cleanup. The provider
+contains the Reachy catalog and Spot automatic CENTER/side discovery, bounded
+native-avoidance routes and supported body routines. See P09_IMPLEMENTATION.md
+and ../testing/P09_SOFTWARE.md. Preparation review is not per-action physical
+acceptance; operator trials are available before H2, participant actions remain
+gated by actual action acceptance. The earlier H1-only descriptions are history.

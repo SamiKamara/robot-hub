@@ -1,0 +1,85 @@
+# Prepared P09 operator trial — Reachy and Spot remain separate
+
+Use the single integrated Windows build with an on-site operator and the lab's
+independent physical emergency shutdown. This procedure prepares qualification;
+it does not record any successful physical trial. No participants before that
+robot's relevant action acceptance. Record build hash, actual identity/software,
+SDK, profile digest, operating context, command, telemetry and observed outcome.
+
+## Once per configuration
+
+1. Verify read-only diagnostic connection and actual identity. Reachy uses the
+   discovered joint-map fingerprint and API radians; Spot uses actual serial,
+   supported SDK/robot versions and the independent shutdown arrangement. Do not
+   overwrite an existing robot E-stop configuration or take another owner's lease.
+2. Open **Prepare / repair saved trainer profile**, load its configuration draft.
+   Reachy: record measured bounds, rest, signed exercise spans, displacement/rate
+   limits for all six joints. Zero draft values deliberately fail validation.
+   Permit stiffness only if reviewed for this robot's supported starting pose.
+   Cleanup keeps a verified stiff hold; assess that procedure on the actual robot.
+3. Spot: use the reviewed standard-stand/power/safe-power-off identity profile.
+   Review the built-in local station envelope/footprint/body clearance, pace,
+   freshness/arrival/stop criteria and body lowering/pitch policy for this room.
+   These are software trial settings, not measured mechanical limits. No taught
+   map, station coordinates, distances or markers are needed for default setup.
+4. Save the reviewed trainer configuration in **Operator trial** mode. Review
+   binds hardware and trainer settings; it never awards per-action H2 acceptance.
+   Keep participant mode disabled until accepted actions and the exact accepted
+   digest are recorded following physical qualification.
+
+## Each trial session
+
+1. Prepare normal starting pose and clear area. Spot starts at intended CENTER
+   facing forward. Check independent shutdown is available; normal startup does
+   not require repeating unchanged profile review.
+2. Select **Start hardware trainer** once. Observe connection, identity/readiness,
+   non-takeover acquisition (Spot), permitted power/stiffness, standard stand
+   (Spot), measured settled CENTER/initial heading and automatic side discovery.
+   Voice starts only after trainer readiness with saved OpenAI/live selection,
+   key and available host audio. Local fixture remains offline. Voice Off persists.
+3. Interrupt each startup stage with STOP in separate fresh sessions. No later
+   preparation/voice/motion may start after cancellation. A fault must retain
+   stop/cleanup controls and must never resume automatically after network repair.
+4. Request individual actions with spoken or text input. Observe pre-action and
+   segment announcements, actual measured completion, pause/explicit resume,
+   skip, repeated STOP and normal **End trainer** cleanup. Record accepted-stop
+   latency and observed cessation separately from speech recognition delay.
+
+## Reachy H2-R
+
+Qualify elbow-preset, shoulder_mobility, side_reach, alternating_elbows,
+front_reach and celebrate individually, then the three-movement desk break and
+repeat of the last completed exercise. Test interruption at each pose, new
+request after skip, held-joint stability and fresh hold verification before
+release. Missing/changed joints, compliance, stale timestamps, bounds violations
+or uncertain RPC delivery must lock motion. Compare reference operation with
+new integrated Hub results; the reference does not constitute an H2 pass.
+
+## Spot H2-S
+
+Qualify native local-grid service/units and SDK SE2 navigation before walking.
+Test rotated initial heading, asymmetric free space, blocked preferred endpoints,
+one missing side, unknown/stale grids, newly blocked corridor, valid detour,
+blocked fixed CENTER, footprint leaving the envelope, localization jumps and an
+explicit new-session recenter. LEFT/RIGHT remain on the initial sides when Spot
+turns; normal layout revisions need no repeated profile approval. Replanning
+requires terminal measured hold of the old goal and announcement of the new goal.
+SDK feedback plus measured settled pose must confirm arrival; elapsed time and
+command acceptance must not count as success. Native obstacle avoidance stays on.
+
+Qualify one to three walking rounds (CENTER–LEFT–CENTER–RIGHT–CENTER per round),
+slow/normal pace on future legs, body lowering/raising at CENTER and celebration.
+Test speech-onset pause, explicit resume, skip, ownership loss, failed/late power
+delivery and safe-power-off/release. Include the deferred H1 one-pitch diagnostic
+guard regression in its separate new diagnostic session; trainer repetitions
+use the separate calibrated catalog rather than that H1 test button.
+
+## Record and acceptance
+
+For every case record expected/actual result, robot-observed movement and stop,
+source timestamps, failures, changes and retest. Keep H1-R/H2-R and H1-S/H2-S
+separate. Failed or untested required actions remain unavailable to participants.
+Changed identity/software/context/control limits invalidate affected acceptance.
+Software/SDK/transport doubles close no physical gate. An unavailable required
+primitive remains a visible gap requiring a scope decision, never a fabricated
+success or simulator fallback.

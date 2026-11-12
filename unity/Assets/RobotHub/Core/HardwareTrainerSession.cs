@@ -114,7 +114,8 @@ namespace RobotHub.Hardware
             var actions=PreviewActionProfiles.For(context).Where(a=>a!="pause" && a!="resume" && a!="stop" && a!="demonstrate_exercise" && a!="run_micro_break" && a!="go_to_station" && a!="run_walk_round" && a!="demonstrate_pushups" && a!="set_pace" && !a.StartsWith("pace-"));
             Commands=Array.AsReadOnly(actions.Select(a=>new SimulationCommand(a,a)).ToArray());
         }
-        [Serializable] sealed class Trace { public string utc,robot,application,generation,kind,operation,request,result,stage; public long sequence; public double age_seconds; }
+        [Serializable] sealed class Trace { public string utc,robot,application,generation,kind,operation,request,result,stage,preset,code,message; public long sequence; public double age_seconds; }
+        static string Diagnostic(string value) => !string.IsNullOrEmpty(value) && value.Length<=600 ? value : "";
         void TraceEvent(string kind,HardwareEvent data=null,HardwareRequest command=null)
         {
             if(string.IsNullOrEmpty(evidence)) return;
@@ -122,8 +123,10 @@ namespace RobotHub.Hardware
                 Directory.CreateDirectory(Path.GetDirectoryName(evidence));
                 File.AppendAllText(evidence,JsonUtility.ToJson(new Trace { utc=DateTime.UtcNow.ToString("O"),robot=Context.RobotId,application=Context.ApplicationId,
                     generation=Context.Generation.ToString("N"),kind=kind,operation=command?.op,request=command?.request ?? data?.request,
-                    result=data?.result,stage=stage,sequence=data?.sequence ?? 0,age_seconds=data!=null && HardwareProfile.Finite(data.age_seconds) ? data.age_seconds : 0 })+Environment.NewLine,new UTF8Encoding(false));
-            } catch { /* Fixed codes only; evidence failure never alters control state. */ }
+                    result=data?.result,stage=stage,preset=command?.preset ?? data?.preset,code=data?.code,
+                    message=Context.RobotId=="spot" && kind!="state" ? Diagnostic(data?.message) : "",
+                    sequence=data?.sequence ?? 0,age_seconds=data!=null && HardwareProfile.Finite(data.age_seconds) ? data.age_seconds : 0 })+Environment.NewLine,new UTF8Encoding(false));
+            } catch { /* Evidence failure never alters control state. */ }
         }
         public void Start(string username,string password)
         {
@@ -164,7 +167,10 @@ namespace RobotHub.Hardware
                 if(!ending && Ready && !Fresh) Fail("Fresh hardware telemetry expired; no automatic restart.");
                 if(!ending && active!=Guid.Empty && State==ActivityState.Executing && Clock-actionStarted>timeout+45)
                     Fail("Trainer command feedback timed out; no automatic retry.");
-                if(!released && !transport.Exited && !pollOutstanding && Clock-lastPoll>=.2) {
+                // A Spot snapshot involves four SDK RPCs. Avoid flooding the
+                // proxy while retaining the original state freshness watchdog.
+                double pollInterval=Context.RobotId=="spot" && !ending ? .4 : .2;
+                if(!released && !transport.Exited && !pollOutstanding && Clock-lastPoll>=pollInterval) {
                     pollOutstanding=true; lastPoll=Clock; Send("poll",Guid.Empty);
                 }
             } catch { Fail("Hardware delivery or feedback is invalid; retain STOP and ownership controls."); }
@@ -204,10 +210,15 @@ namespace RobotHub.Hardware
                 if(data.result=="Failed" || data.result=="Rejected") Fail("Read-only connection failed at "+data.stage+" ["+data.code+"].");
                 return;
             }
-            if(data.kind=="error") { Fail("Robot adapter reports failed or uncertain state. Verified STOP is required. "+NetworkStatus); return; }
+            if(data.kind=="error") {
+                if(ending) pollOutstanding=false;
+                string detail=data.message!=null && data.message.Length<=600 ? " "+data.message : "";
+                Fail("Robot adapter reports failed or uncertain state. Verified STOP is required."+detail+" "+NetworkStatus); return;
+            }
             if(data.kind=="segment" && !ending && active!=Guid.Empty && data.request==active.ToString("N")) {
                 if(!int.TryParse(data.preset,out var serial) || serial<=segmentSerial) return;
                 segmentSerial=serial;
+                actionStarted=Clock;
                 segmentToken=data.preset;
                 stepAnnouncement=data.message;
                 return;
@@ -215,6 +226,11 @@ namespace RobotHub.Hardware
             if(data.kind=="held" && !ending) { State=ActivityState.Paused; Feedback=data.message; return; }
             if(!Guid.TryParseExact(data.request,"N",out var id)) return;
             if(data.kind=="released" && id==releaseRequest && data.result=="Completed") { released=true; return; }
+            // A poll sent alongside priority STOP may itself be interrupted
+            // before the worker handles STOP. Its acknowledgement is the new
+            // boundary after which cleanup polling must be allowed to continue.
+            if(id==stopRequest && (data.result=="Accepted" || data.result=="Running" || data.result=="Failed"))
+                pollOutstanding=false;
             if(id==stopRequest && (data.result=="StopVerified" || data.result=="ReadOnlyClosed" || data.result=="ControlNotAcquired")) {
                 if(data.result!="StopVerified" && ownershipObserved) { stopVerified=false; return; }
                 passiveStop=data.result!="StopVerified";
@@ -222,6 +238,13 @@ namespace RobotHub.Hardware
             }
             if(ending) return;
             if(terminal.ContainsKey(data.request)) return;
+            if(Context.RobotId=="spot" && id==active && data.result=="Unavailable" &&
+                (data.code=="body_center" || data.code=="body_unsettled" || data.code=="body_clearance" || data.code=="body_grid_unavailable")) {
+                terminal[data.request]=data.result;
+                Feedback=Diagnostic(data.message);
+                Phase=ActionPhase.Failed; State=ActivityState.Idle; active=Guid.Empty; segmentToken=null;
+                return;
+            }
             bool complete=data.result=="Completed" || data.result=="Prepared" || data.result=="Held";
             if(complete) terminal[data.request]=data.result;
             if(data.result=="Rejected" || data.result=="Failed") {
@@ -230,7 +253,10 @@ namespace RobotHub.Hardware
             }
             if(id==stageRequest && complete) {
                 if(stage=="Power preparation") BeginStage("Standard stand","move","stand");
-                else if(stage=="Standard stand") BeginStage("Capture CENTER and discover stations","trainer_prepare");
+                else if(stage=="Standard stand") {
+                    lastPoll=Clock; // Prepare already obtains a fresh snapshot.
+                    BeginStage("Capture CENTER and set stations","trainer_prepare");
+                }
                 else if(data.result=="Prepared") { stage="Trainer ready"; Ready=true; Feedback="Prepared trainer ready. Physical acceptance remains per action."; }
                 return;
             }
@@ -239,6 +265,7 @@ namespace RobotHub.Hardware
                 return;
             }
             if(id==active && State!=ActivityState.Paused) {
+                if(Context.RobotId=="spot" && !string.IsNullOrEmpty(data.message)) Feedback=Diagnostic(data.message);
                 if(data.result=="Completed") { Phase=ActionPhase.Completed; State=ActivityState.Idle; LastExercise=data.last_exercise ?? LastExercise; active=Guid.Empty; }
                 else if(data.result=="Running") Phase=ActionPhase.Running;
             }
@@ -248,6 +275,7 @@ namespace RobotHub.Hardware
         {
             if(!Accepting || !Context.Matches(context) || State!=ActivityState.Idle || active!=Guid.Empty || !Commands.Any(c=>c.Id==command)) return false;
             active=Guid.NewGuid(); Phase=ActionPhase.Accepted; State=ActivityState.Executing; actionStarted=Clock;
+            Feedback="Waiting for the trainer action.";
             try { actuationPossible=true; Send("trainer_action",active,command); return true; }
             catch { Fail("Action delivery is uncertain; it will never be replayed."); return false; }
         }
@@ -292,6 +320,9 @@ namespace RobotHub.Hardware
                 stage="Stopping and cleanup";
                 if(Failure==null) Feedback="Waiting for verified robot stop and ownership release.";
                 stopRequest=Guid.NewGuid();
+                // Priority STOP can interrupt a poll without a state reply.
+                // Begin fresh cleanup polling; verification still requires the robot's ACK.
+                pollOutstanding=false; lastPoll=double.NegativeInfinity;
                 try { Send("stop",stopRequest); } catch { }
             }
             return stopVerified || !actuationPossible && transport.Exited;
@@ -300,6 +331,7 @@ namespace RobotHub.Hardware
         {
             Stop();
             if(stopVerified || transport.Exited) return;
+            pollOutstanding=false; lastPoll=double.NegativeInfinity;
             try { Send("stop",stopRequest); } catch { }
         }
         public void RetryCleanup()

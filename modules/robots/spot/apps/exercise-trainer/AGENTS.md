@@ -1,5 +1,19 @@
 # Spot Exercise Trainer Software module instructions
 
+Owner push-up update 2026-11-12: allow explicit unknown obstacle cells for
+stationary push-ups in the reviewed fixed-40cm operator profile. Require
+four-foot contact, settled CENTER before dispatch, and a fresh obstacle grid
+throughout. Detected obstacles and unusable maps still refuse. Keep the
+exception scoped to push-up presets and the equivalent body-demo.
+
+Owner update 2026-11-12 supersedes the default walking-layout choice below:
+selected `native_fixed_40cm` captures measured starting CENTER/heading and fixes
+LEFT/RIGHT at +/-0.40 m on the initial lateral axis. Rely on native avoidance for
+walking without the Hub local-grid gate or automatic station adaptation. Retain
+fresh localization, measured arrival, bounded speed/envelope/expiry and verified
+stop/release. Body clearance and H2 acceptance stay separate. Legacy observed
+profiles retain their previous behavior; do not silently convert them globally.
+
 Read the Gradu root instructions and [Robot Hub AGENTS.md](../../../../../AGENTS.md) first. This directory holds the module specification; runtime code lives in the single `robot-hub/unity/` project. Do not create an independent Unity project, executable, repository, runner or duplicate status tree here.
 
 Use [PLAN.md](PLAN.md) for the scenario. Robot connection, simulation and safety primitives belong to the Spot provider; trainer UI, persona and exercise flow belong to this application module. Keep catalog IDs and session context explicit; never dispatch another module's action. Update the unified plan/roadmap/current/work log and Gradu PROJECT_STATUS.md after meaningful work.

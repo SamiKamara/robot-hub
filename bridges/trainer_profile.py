@@ -67,6 +67,12 @@ def validate(raw, robot):
         if not (-.15<=body['lower_height']<0 and 0<body['celebration_pitch']<=.1 and 0<body['height_rate']<=.05 and
                 0<body['pitch_rate']<=.05 and 0<body['height_tolerance']<abs(body['lower_height'])/2):
             raise ProfileError('Body routine exceeds the bounded operator policy.')
+        allow_unknown=body.get('allow_unknown_pushups',False)
+        if type(allow_unknown) is not bool:
+            raise ProfileError('Unknown-cell policy for push-ups must be true or false.')
+        if allow_unknown and not (raw['operator_trial'] and raw['stations'].get('mode')=='native_fixed_40cm'
+                                  and body['lower_height']>=-.03 and body['height_rate']<=.01):
+            raise ProfileError('Push-ups with unknown cells require the fixed 40 cm operator profile, at most 3 cm of lowering and 1 cm/s.')
     return raw
 
 

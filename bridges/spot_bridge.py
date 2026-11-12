@@ -295,6 +295,8 @@ class SpotSDK:
                 "upright": pose.rot.transform_point(0, 0, 1)[2] > 0,
                 "age_seconds": age, "stamp": seconds(state.kinematic_state.acquisition_timestamp),
                 "velocity": max(abs(v) for v in velocity_values),
+                "feet_supported": len(state.foot_state)==4 and all(
+                    foot.contact==robot_state_pb2.FootState.CONTACT_MADE for foot in state.foot_state),
                 "powered": state.power_state.motor_power_state == robot_state_pb2.PowerState.STATE_ON,
                 "power_off": state.power_state.motor_power_state == robot_state_pb2.PowerState.STATE_OFF,
                 "faulted": bool(state.behavior_fault_state.faults or state.system_fault_state.faults),
@@ -422,9 +424,21 @@ class SpotSDK:
             mobility = response.feedback.synchronized_feedback.mobility_command_feedback
             status = mobility.status
             complete = mobility.stand_feedback.status == basic_command_pb2.StandCommand.Feedback.STATUS_IS_STANDING
-        age = self.robot.time_sec() - seconds(response.header.response_timestamp)
+        age = self.feedback_age(response.header.response_timestamp)
         processing = status == basic_command_pb2.RobotCommandFeedbackStatus.STATUS_PROCESSING
         return {"complete": complete and processing, "failed": not processing, "age_seconds": age}
+
+    def feedback_age(self, stamp):
+        # Time sync estimates can put a fresh reply a few milliseconds ahead.
+        # Wait for the SAME reply to age, accounting for actual monotonic time;
+        # never clamp ages or admit larger future offsets/stale feedback.
+        age=self.robot.time_sec()-seconds(stamp)
+        if -.010<=age<0:
+            started=self.clock()
+            self.stop_requested.wait(-age+.001)
+            self.check_stop_pending()
+            age+=self.clock()-started
+        return age
 
     def release(self):
         # Confirm ReturnLease RPC before stopping keepalive or disposing the session.

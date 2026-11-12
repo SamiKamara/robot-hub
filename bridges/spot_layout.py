@@ -1,8 +1,9 @@
-"""Fixed CENTER/initial heading, conservative observed-space layout and A* routing.
+"""Fixed session axes with explicit native-fixed or observed-space station policy.
 
-Only known cells inside the prepared envelope are usable. Signed obstacle distance
-already accounts for the surrounding obstacles; the required radius includes the
-robot footprint and clearance. No goal, map or coordinate comes from the model.
+Observed mode requires known cells and plans local corridors. Native-fixed mode
+sets LEFT/RIGHT at 0.40 m without querying grids and delegates walking feasibility
+to Spot's own avoidance. Both retain fixed axes and a geometric envelope; body
+routines retain their separate observed clearance. No coordinate comes from a model.
 """
 import heapq
 import math
@@ -13,6 +14,9 @@ class Layout:
     def __init__(self, pose, policy):
         self.center = tuple(pose)
         self.policy = policy
+        self.native_fixed = policy.get('mode','observed') == 'native_fixed_40cm'
+        if policy.get('mode','observed') not in ('observed','native_fixed_40cm'):
+            raise ProfileError('Unknown station policy.')
         for key in ('radius', 'half_width', 'half_depth', 'minimum_leg', 'preferred_leg', 'step', 'arrival', 'heading_tolerance', 'max_speed', 'slow_speed', 'body_clearance'):
             if not finite(policy.get(key)) or policy[key] <= 0:
                 raise ProfileError('Review positive station search, footprint, pace and arrival limits.')
@@ -21,6 +25,9 @@ class Layout:
                 policy['radius'] < min(policy['half_depth'], policy['half_width']) and
                 policy['slow_speed'] <= policy['max_speed'] <= .5):
             raise ProfileError('Station policy does not define a bounded usable envelope.')
+        if self.native_fixed and (policy['minimum_leg'] != .4 or policy['preferred_leg'] != .4 or
+                                  policy['max_speed'] > .05 or policy['arrival'] > .06):
+            raise ProfileError('Native fixed stations require 0.40 m sides, speed at most 0.05 m/s and arrival at most 0.06 m.')
         self.revision = 1
         self.stations = {'CENTER': (0., 0.)}
 
@@ -38,7 +45,11 @@ class Layout:
         return abs(p[0])+self.policy['radius'] <= self.policy['half_depth'] and abs(p[1])+self.policy['radius'] <= self.policy['half_width']
 
     def free(self, p, observed, body=False):
-        return self.inside(p) and observed(*self.world(p), max(self.policy['radius'], self.policy['body_clearance'] if body else 0))
+        if not self.inside(p):
+            return False
+        if self.native_fixed and not body:
+            return True  # Geometric envelope only; native avoidance owns walk feasibility.
+        return callable(observed) and observed(*self.world(p), max(self.policy['radius'], self.policy['body_clearance'] if body else 0))
 
     def segment(self, start, end, observed):
         distance = math.dist(start, end)
@@ -46,6 +57,8 @@ class Layout:
         return all(self.free((start[0]+(end[0]-start[0])*i/n, start[1]+(end[1]-start[1])*i/n), observed) for i in range(n+1))
 
     def route(self, start, goal, observed):
+        if self.native_fixed:
+            return [goal] if self.inside(start) and self.inside(goal) else None
         if not self.free(start, observed) or not self.free(goal, observed):
             return None
         if self.segment(start, goal, observed):
@@ -86,8 +99,17 @@ class Layout:
         return result
 
     def resolve(self, observed):
+        if self.native_fixed:
+            resolved={'CENTER':(0.,0.),'LEFT':(0.,.4),'RIGHT':(0.,-.4)}
+            if not all(self.inside(p) for p in resolved.values()):
+                raise ProfileError('Fixed 40 cm stations do not fit the reviewed envelope.')
+            if resolved != self.stations:
+                self.revision+=1;self.stations=resolved
+            return resolved
         if not self.free((0,0),observed,True):
-            raise ProfileError('Fixed CENTER is blocked, unobserved or lacks body-routine clearance.')
+            detail=getattr(observed,'reason','')
+            raise ProfileError('Fixed CENTER is blocked, unobserved or lacks body-routine clearance.'+
+                               (' '+detail if isinstance(detail,str) else ''))
         resolved = {'CENTER': (0.,0.)}
         p=self.policy
         for label, sign in (('LEFT',1),('RIGHT',-1)):
@@ -102,7 +124,9 @@ class Layout:
                 distance-=p['step']
             candidate=next((v for v in candidates if self.route((0,0),v,observed)),None)
             if candidate is None:
-                raise ProfileError('No feasible observed endpoint/corridor on both initial sides. Walking is held.')
+                detail=getattr(observed,'reason','')
+                raise ProfileError('No feasible observed endpoint/corridor for '+label+'. Walking is held.'+
+                                   (' '+detail if isinstance(detail,str) else ''))
             resolved[label]=candidate
         if resolved != self.stations:
             self.revision+=1; self.stations=resolved

@@ -1,5 +1,49 @@
 # Decisions
 
+## 2026-11-12 — Admit unknown obstacle cells for stationary operator push-ups
+
+The owner opted in to `body.allow_unknown_pushups` on this device's reviewed
+fixed-40cm operator profile. The stationary routine checks measured four-foot
+contact, CENTER and a fresh obstacle-distance grid. Detected obstacles, missing
+or invalid data and loss of support still prevent or stop the action. The
+profile limits lowering to 30 mm at 10 mm/s. Walking uses the separately selected
+native avoidance policy. Celebration and profiles without the opt-in retain the
+three-layer body clearance check. One physical repetition is recorded in the
+[visit checkpoint](../testing/SPOT_FIXED_40CM_2026-11-12.md#lab-visit-checkpoint).
+
+## 2026-11-12 — Select fixed 40 cm Spot trainer stations with native avoidance
+
+Owner explicitly replaces the adaptive walking default for the requested
+version with `native_fixed_40cm`. Capture measured CENTER/heading after startup
+stand, set LEFT/RIGHT +/-0.40 m on the original lateral axis and keep these axes
+fixed. No Hub walking grid gate, A* or station shifting; native avoidance remains
+on and degraded perception remains disallowed. Current prepared operator policy
+requests 0.05 m/s for both paces. Native refusal/deadline/localization/envelope
+failure cannot report arrival or replay a goal. Keep independent stop, measured
+settled arrival and verified release; body routines retain grid clearance.
+Legacy observed profiles are retained by an explicit/default-legacy mode and
+never silently migrated. Only this device's selected operator profile is updated
+under the owner's instruction; changed content clears per-action acceptance.
+This decision supersedes earlier adaptive-default/one-off-only wording for the
+selected version; no new participant or H2 acceptance is inferred.
+
+## 2026-11-12 — Use pinned SDK no-step semantics and preserve unknown-space refusal
+
+Correct the erroneous zero-is-safe no_step predicate using the actual v5.2.0
+vendor visualizer: scaled/offset decoded values >0 are steppable; values <=0
+are not. Apply the pinned unpacker's unscaled-data behavior and retain explicit
+unknown, terrain, obstacle, frame and freshness checks. This is a bug fix, not
+a new physical limit or firmware compatibility claim. Do not infer free cells
+under the current robot footprint to obtain a walking pass; initial support/
+obstacle observation coverage remains a separate unresolved integration question.
+
+Priority STOP can suppress an outstanding poll without a state reply, including
+a replacement poll queued before the worker acknowledges STOP. Resume cleanup
+polling at STOP/ACK/read-error boundaries without accepting an ACK as safing or
+releasing ownership without verified native evidence. Keep actual physical
+cleanup results separate from controlled regression evidence. See
+[repair and live attempts](../testing/SPOT_GRID_FIX_2026-11-12.md).
+
 ## 2026-10-25 — Spot defaults to CENTER placement and automatic side-station discovery
 
 The owner clarifies that Spot is physically placed at CENTER initially. Default
@@ -615,3 +659,37 @@ bounded velocities/delivery and robot-side expiry govern continuous control.
 No proprietary tablet source, SDK example code or Revola third-party packages
 are copied. New physical controller/touch/robot acceptance remains separate.
 See SPOT_MANUAL_CONTROL.md and ../testing/SPOT_MANUAL_CONTROL_2026-10-25.md.
+
+## 2026-11-10 — Persistent local runtimes for the next operator visit
+
+Following the owner's cancellation of today's lab visit and request to finish
+preparation, bind this C:/Users/samin device to separate local SDK environments
+under LocalAppData/RobotHub/Runtimes. Its Spot Python 3.12.14 core is copied to
+a persistent local base, retaining the Python license and file-hash provenance;
+the venv must not depend on a versioned Codex application installation. Keep the
+existing package pins and SDK validation. Save the managed runtime paths and
+prefill the existing trainer templates without granting review or H2 acceptance.
+Preserve the pre-existing Spot hardware identity/stop policy and protected
+credentials. Actual Reachy calibration and operating-room review still require
+the robot. The user is unsure whether another device has prepared trainer
+profiles, so no imported calibration is assumed. This is device preparation,
+not a new robot architecture, study condition or physical result.
+
+## 2026-11-12 — One-off short motion without the trainer grid gate
+
+Owner explicitly requested allowing unknown cells in a slow test of at most one
+metre, with cleared space and independent cutoff ready. Scope this exception to
+one separate local SDK diagnostic: 0.40 m left goal, nominal 0.05 m/s per-axis
+limit, 10 s robot-side expiry, measured envelope monitoring, no return/replanning/
+navigation retry. Retain native avoidance, no degraded perception, matching
+identity, fresh state, non-takeover lease and verified safe-power-off/release.
+Do not turn this into a normal trainer/participant admission change.
+
+One actual goal completed; measured lateral 0.366 m and sampled path 0.449 m,
+operator confirmed normal movement/lowering, cleanup verified. Unknown cells
+persisted in a fresh standing capture. Two earlier preparations sent no navigation;
+a tiny negative feedback age was isolated. A local wrapper waits for the same
+reply to age by actual elapsed time without changing freshness. Production clock
+handling and grid coverage remain open. No product code/build/profile changed;
+no station/H2-S or Unity managed-poll acceptance follows. See
+[exact evidence](../testing/SPOT_SHORT_MOTION_RESULT_2026-11-12.md).

@@ -7,6 +7,12 @@ from spot_layout import Layout
 from trainer_profile import validate, admitted, finite, ProfileError, load_wire
 
 
+class TrainerCondition(BridgeError):
+    def __init__(self, code, message):
+        self.code=code
+        super().__init__(message)
+
+
 class SpotTrainerBridge(SpotBridge):
     def __init__(self,sdk_factory=TrainerSDK,**kwargs):
         super().__init__(sdk_factory=sdk_factory,**kwargs)
@@ -68,7 +74,6 @@ class SpotTrainerBridge(SpotBridge):
             if op=='trainer_prepare':
                 if self.prepared or not self.standing_verified:
                     raise BridgeError('Fresh completed standard stand is required before CENTER capture.')
-                self.sample=self.read_sample()
                 self.check_pose(self.sample)
                 if self.sample['velocity']>self.profile.stop_velocity_tolerance:
                     raise BridgeError('Settle at the intended CENTER before startup.')
@@ -86,7 +91,9 @@ class SpotTrainerBridge(SpotBridge):
                 if not self.ready(self.sample):
                     raise BridgeError('Readiness expired during station discovery; no automatic preparation retry.')
                 self.prepared=True
-                return [self.result(request,'Prepared','CENTER/initial heading fixed; LEFT and RIGHT automatically resolved.'),self.state_event(self.sample)]
+                description=('CENTER/initial heading captured; LEFT/RIGHT fixed at 0.40 m; Spot native avoidance ON.'
+                             if self.layout.native_fixed else 'CENTER/initial heading fixed; LEFT and RIGHT automatically resolved.')
+                return [self.result(request,'Prepared',description),self.state_event(self.sample)]
             if not self.prepared or self.layout is None:
                 raise BridgeError('Trainer setup has not completed.')
             if op=='trainer_pace':
@@ -130,7 +137,9 @@ class SpotTrainerBridge(SpotBridge):
                         steps += [('body',target) for _ in range(count) for target in
                                   ((self.trainer['body']['lower_height'],0.),(0.,0.))]
                 self.work={'request':request,'steps':steps,'index':0,'started':self.clock(),
-                           'waiting':True,'nav_id':None,'revision':self.layout.revision}
+                           'waiting':True,'nav_id':None,'revision':self.layout.revision,
+                           'stationary_pushup': (action.startswith('pushups-') or action=='body-demo') and
+                                                self.trainer['body'].get('allow_unknown_pushups',False)}
                 self.holding=None; self.held=False; self.segment_token+=1
                 return [self.result(request,'Accepted','Bounded trainer action accepted; segment announcement is pending.'),self.step_event()]
             else:
@@ -138,12 +147,16 @@ class SpotTrainerBridge(SpotBridge):
             return [self.result(request,'Accepted','Waiting for measured balanced hold.')]
         except (BridgeError,ProfileError) as error:
             # An invalid dispatch never starts a new goal; active faults stay held.
-            return [self.result(request,'Rejected',str(error))]
+            return [self.event('result',request=request,result='Rejected',message=str(error),code=getattr(error,'code','trainer_rejected'))]
         except PollInterrupted:
             return []
-        except Exception:
+        except Exception as error:
             self.faulted=True; self.prepared=False; self.work=None
-            return [self.event('error',request=request,result='Failed',message='Spot trainer feedback/delivery is uncertain; verified STOP is required.')]
+            # Exception class names are runtime identifiers, never SDK response
+            # text (which may contain credentials). Preserve useful diagnostics.
+            name=type(error).__name__
+            if not name.replace('_','').isalnum() or len(name)>64:name='RuntimeError'
+            return [self.event('error',request=request,result='Failed',code=name,message='Spot trainer SDK/runtime failure ('+name+'); verified STOP is required.')]
 
     @staticmethod
     def pose(sample):
@@ -164,23 +177,48 @@ class SpotTrainerBridge(SpotBridge):
         return pose
 
     def refresh_space(self):
-        self.space=self.sdk.local_space(self.trainer['freshness'])
+        self.space=(None if self.layout and self.layout.native_fixed else
+                    self.sdk.local_space(self.trainer['freshness']))
+
+    def goal_error(self, sample, goal):
+        x,y,heading=self.pose(sample)
+        heading_delta=heading-self.layout.center[2]
+        return math.dist((x,y),goal),abs(math.atan2(math.sin(heading_delta),math.cos(heading_delta)))
 
     def at_center(self):
-        pose=self.pose(self.sample)
-        return math.dist(pose[:2],self.layout.center[:2])<=self.layout.policy['arrival'] and abs(
-            math.atan2(math.sin(pose[2]-self.layout.center[2]),math.cos(pose[2]-self.layout.center[2])))<=self.layout.policy['heading_tolerance']
+        distance,heading=self.goal_error(self.sample,self.layout.center[:2])
+        return distance<=self.layout.policy['arrival'] and heading<=self.layout.policy['heading_tolerance']
+
+    def require_body_clearance(self, *, settled=False):
+        stationary_pushup=self.work['stationary_pushup']
+        distance,heading=self.goal_error(self.sample,self.layout.center[:2])
+        if not self.at_center():
+            raise TrainerCondition('body_center',f'Body motion needs CENTER: position error {distance:.3f} m, heading error {heading:.3f} rad.')
+        if settled and self.sample['velocity']>self.profile.stop_velocity_tolerance:
+            raise TrainerCondition('body_unsettled','Body motion needs a settled standing pose at CENTER.')
+        if stationary_pushup and self.sample.get('feet_supported') is not True:
+            raise TrainerCondition('body_unsettled','Push-ups with unknown cells require measured contact on all four feet.')
+        try:
+            observed=self.sdk.local_space(self.trainer['freshness'],stationary_pushup=stationary_pushup)
+        except BridgeError as error:
+            raise TrainerCondition('body_grid_unavailable',f'Body clearance could not be read. {error}') from error
+        if not self.layout.free((0,0),observed,True):
+            reason=getattr(observed,'reason','') or 'Required footprint was not verified.'
+            raise TrainerCondition('body_clearance',f'Body clearance at CENTER failed. {reason}')
+        return getattr(observed,'unknown_cells',0)
 
     def step_event(self):
         w=self.work
         kind,target=w['steps'][w['index']]
         station=target if kind=='station' else 'CENTER body routine'
+        route=('the fixed 40 centimetre stations with Spot obstacle avoidance' if self.layout.native_fixed else
+               'the current verified free-space layout')
         return self.event('segment',request=w['request'],preset=str(self.segment_token),result='Waiting',
-            revision=self.layout.revision,message='I will move to '+station+' using the current verified free-space layout. You can pause or stop.')
+            revision=self.layout.revision,message='I will move to '+station+' using '+route+'. You can pause or stop.')
 
     def dispatch_step(self):
         w=self.work
-        self.sample=self.read_sample(); self.check_pose(self.sample)
+        self.check_pose(self.sample)
         if not self.ready(self.sample):
             raise BridgeError('Fresh physical control readiness is required at segment release.')
         self.refresh_space()
@@ -202,18 +240,38 @@ class SpotTrainerBridge(SpotBridge):
             w['path']=path; w['goal']=path[0]
             speed=self.layout.policy['slow_speed' if self.pace=='slow' else 'max_speed']
             goal=self.layout.world(path[0])
-            duration=min(self.trainer['timeout'],max(2,math.dist(self.pose(self.sample)[:2],goal)/speed*2+2))
+            distance,_=self.goal_error(self.sample,goal)
+            duration=min(self.trainer['timeout'],max(2,distance/speed*2+2))
+            if self.layout.native_fixed:
+                # Allow time for discrete stepping and three settled samples.
+                duration=min(self.trainer['timeout'],25,max(18,2*distance/speed+2))
+            started=self.clock()
             self.actuation_attempted=True
             w['nav_id']=self.sdk.navigate(goal,self.layout.center[2],speed,duration)
+            w.update(nav_deadline=started+duration,nav_duration=duration,nav_status='pending',nav_blocked=False)
+            description=f'Walking to {target}: {distance:.3f} m at {speed:.2f} m/s, deadline {duration:.1f} s.'
         else:
-            if not self.at_center() or not self.layout.free((0,0),self.space,True):
-                raise BridgeError('Body routine requires fresh verified fixed CENTER and clearance.')
+            try:
+                unknown=self.require_body_clearance(settled=True)
+            except TrainerCondition as error:
+                # A refused first body segment has sent no body trajectory.
+                # After lowering starts, refusal requires normal verified safing.
+                if w.get('body_started'):
+                    raise
+                self.work=None
+                return [self.event('result',request=w['request'],result='Unavailable',code=error.code,message=str(error))]
+            if not self.ready(self.sample):
+                raise TrainerCondition('body_state_expired','Fresh control state expired during the body clearance check.')
             height,pitch=target; body=self.trainer['body']
             self.actuation_attempted=True
             w['nav_id']=self.sdk.body(height,pitch,self.sample['pose'].z-self.baseline_z,
                 self.sample['position'],body['height_rate'],body['pitch_rate'])
+            w['body_started']=True
+            description=f'Body target: height offset {height:.3f} m, pitch {pitch:.3f} rad.'
+            if w['stationary_pushup']:
+                description+=f' Four-foot contact verified. Allowed {unknown} unknown obstacle cells.'
         w.update(waiting=False,revision=self.layout.revision,stamp=self.sample['stamp'],stable=0,last=self.clock(),started=self.clock())
-        return [self.result(w['request'],'Running','Actual SDK command dispatched; arrival is not yet confirmed.')]
+        return [self.result(w['request'],'Running',description)]
 
     def begin_hold(self,request,mode):
         self.actuation_attempted=True; self.held=False
@@ -263,10 +321,19 @@ class SpotTrainerBridge(SpotBridge):
                 raise BridgeError('Trainer action timed out; no automatic retry.')
             if w['waiting']:
                 return [self.state_event(sample)]
-            self.refresh_space()
             kind,target=w['steps'][w['index']]
             if kind=='station':
+                goal=self.layout.world(w['goal'])
+                distance,heading=self.goal_error(sample,goal)
+                def status():
+                    return (f'{target}: position error {distance:.3f} m, heading error {heading:.3f} rad, '
+                            f'max velocity component {sample["velocity"]:.3f}, SDK status {w["nav_status"]}.')
+                if self.clock()>=w['nav_deadline']:
+                    if w['nav_blocked']:
+                        raise TrainerCondition('nav_blocked',f'Spot still reported the target blocked at the {w["nav_duration"]:.1f} s deadline. {status()}')
+                    raise TrainerCondition('nav_deadline',f'Walking deadline {w["nav_duration"]:.1f} s expired. {status()}')
                 # The whole remaining leg must stay observed and inside the envelope.
+                self.refresh_space()
                 start=self.layout.local(self.pose(sample))
                 if not self.layout.segment(start,w['goal'],self.space):
                     # Do not silently replace an in-flight goal. Balanced hold must
@@ -274,36 +341,55 @@ class SpotTrainerBridge(SpotBridge):
                     self.begin_hold('obstacle-'+str(self.segment_token),'obstacle')
                     return [self.state_event(sample),self.event('held',result='Blocked',message='Route became blocked/unknown; waiting for verified hold. Resume explicitly to resolve a new route.')]
                 feedback=self.sdk.nav_feedback(w['nav_id'])
-                goal=self.layout.world(w['goal'])
-                measured=math.dist(self.pose(sample)[:2],goal)<=self.layout.policy['arrival'] and abs(math.atan2(
-                    math.sin(self.pose(sample)[2]-self.layout.center[2]),math.cos(self.pose(sample)[2]-self.layout.center[2])))<=self.layout.policy['heading_tolerance']
+                w['nav_status']=feedback.get('status','unknown')
+                description=status()
+                if not self.feedback_fresh(feedback):
+                    raise TrainerCondition('nav_feedback_age',f'Walking feedback is outside the freshness window ({feedback["age_seconds"]:.3f} s). {description}')
+                if feedback['failed']:
+                    raise TrainerCondition('nav_sdk_failure',f'Spot rejected or ended the walking command. {description}')
+                # Spot can report an unreachable goal transiently while moving
+                # or stopping, then continue its existing native trajectory.
+                w['nav_blocked']=feedback.get('blocked',False)
+                if w['nav_blocked']:
+                    description='Spot currently reports the target blocked. '+description
+                measured=distance<=self.layout.policy['arrival'] and heading<=self.layout.policy['heading_tolerance']
                 if measured and feedback['complete'] and len(w['path'])>1:
                     # Follow a newly announced observed waypoint, never a blind re-ID retry.
                     w['path']=w['path'][1:]; w['goal']=w['path'][0]
                     w['waiting']=True; w['nav_id']=None; self.segment_token+=1
                     return [self.state_event(sample),self.step_event()]
             else:
-                if not self.at_center() or not self.layout.free((0,0),self.space,True):
-                    raise BridgeError('Fixed CENTER is blocked or unverified during body motion.')
+                unknown=self.require_body_clearance()
                 feedback=self.sdk.feedback(w['nav_id'])
-                measured=(abs(sample['pose'].z-self.baseline_z-target[0])<=self.trainer['body']['height_tolerance'] and
-                          abs(sample['position']-target[1])<=self.trainer['tolerance'])
+                offset=sample['pose'].z-self.baseline_z
+                height_error=abs(offset-target[0])
+                pitch_error=abs(sample['position']-target[1])
+                measured=height_error<=self.trainer['body']['height_tolerance'] and pitch_error<=self.trainer['tolerance']
+                description=(f'Body height offset {offset:.3f} m, target {target[0]:.3f} m, '
+                             f'height error {height_error:.3f} m, pitch error {pitch_error:.3f} rad.')
+                if w['stationary_pushup'] and self.clock()-w['started']>=12:
+                    raise TrainerCondition('body_deadline','Push-up segment did not settle within 12 s. '+description)
+                if w['stationary_pushup']:
+                    description+=f' Four-foot contact verified. Allowed {unknown} unknown obstacle cells.'
             if feedback['failed'] or not self.feedback_fresh(feedback):
                 raise BridgeError('SDK feedback failed or expired; arrival cannot be inferred.')
             if sample['stamp']>w['stamp'] and self.clock()-w['last']>=self.trainer['stop_interval']:
-                w['stable']=w['stable']+1 if feedback['complete'] and measured and sample['velocity']<=self.profile.stop_velocity_tolerance else 0
+                arrived=feedback['complete'] and not feedback.get('blocked') and measured
+                w['stable']=w['stable']+1 if arrived and sample['velocity']<=self.profile.stop_velocity_tolerance else 0
                 w['stamp']=sample['stamp']; w['last']=self.clock()
             if w['stable']>=self.trainer['stop_samples']:
+                completed=self.result(w['request'],'SegmentCompleted',description)
                 w['index']+=1
                 if w['index']==len(w['steps']):
                     self.work=None
-                    return [self.state_event(sample),self.result(w['request'],'Completed','SDK feedback and measured settled pose confirm every segment.')]
+                    return [self.state_event(sample),completed,self.result(w['request'],'Completed','SDK feedback and measured settled pose confirm every segment.')]
                 w['waiting']=True; w['nav_id']=None; self.segment_token+=1
-                return [self.state_event(sample),self.step_event()]
-            return [self.state_event(sample),self.result(w['request'],'Running','Waiting for fresh SDK feedback and measured settled pose.')]
-        except (BridgeError,ProfileError):
+                return [self.state_event(sample),completed,self.step_event()]
+            return [self.state_event(sample),self.result(w['request'],'Running',description)]
+        except (BridgeError,ProfileError) as error:
+            request=self.work['request'] if self.work else ''
             self.faulted=True; self.prepared=False; self.work=None
-            return [self.event('error',result='Failed',message='Perception/frame/control/arrival could not be verified. No automatic resume; use STOP and a new setup.')]
+            return [self.event('error',request=request,result='Failed',code=getattr(error,'code','trainer_fault'),message=str(error)+' Verified STOP is required.')]
 
     def state_event(self,sample):
         row=super().state_event(sample)
@@ -313,4 +399,6 @@ class SpotTrainerBridge(SpotBridge):
             row['summary']=row['summary'].replace('trainer actions disabled','prepared operator trainer' if self.trainer['operator_trial'] else 'per-action H2 qualification enforced')
             row['summary']=row['summary'].replace('; scope: standard stand only, custom pitch disabled',
                 '; startup: standard stand; trainer body actions use their separate reviewed catalog')
+            if self.layout and self.layout.native_fixed:
+                row['summary']+='; fixed LEFT/RIGHT 0.40 m; native obstacle avoidance ON; no Hub grid gate for walking'
         return row

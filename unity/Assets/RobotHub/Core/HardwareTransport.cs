@@ -84,7 +84,7 @@ namespace RobotHub.Hardware
             if (process != null || context.Backend != Backend.Hardware || !File.Exists(connection.python) || !File.Exists(script))
                 throw new InvalidOperationException("Select an installed bridge Python runtime. See HardwareBridges/SETUP.md.");
             var candidate = new Process { StartInfo = new ProcessStartInfo {
-                FileName = connection.python, Arguments = "-u \"" + script + "\"",
+                FileName = connection.python, Arguments = "-B -u \"" + script + "\"",
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8,

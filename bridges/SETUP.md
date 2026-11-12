@@ -1,5 +1,15 @@
 # Robot Hub operator bridge setup
 
+Current-device preparation 2026-11-10: see
+[the preflight handoff](../docs/testing/LAB_PREFLIGHT_2026-11-10.md). The
+C:/Users/samin device has pinned Reachy/Spot environments under local
+`RobotHub/Runtimes/`, with their paths saved in the app. Its Spot venv uses a
+persistent local CPython 3.12.14 core at `RobotHub/Runtimes/python312-base/`
+rather than a versioned Codex installation. The core's license and file-hash
+provenance are retained locally outside Git. This preparation preserves existing
+credentials and physical policy; the prefilled trainer drafts still require
+their actual configuration review. Other devices retain their own setup.
+
 ## P09 prepared trainer (2026-10-25)
 
 The same executable now also contains **Start hardware trainer**. After one-time

@@ -4,13 +4,14 @@ import json
 import math
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from trainer_profile import digest, validate, admitted, load_wire, ProfileError
 from reachy_bridge import Sample, fingerprint
 from reachy_trainer import ReachyTrainerBridge, CATALOG
 from spot_layout import Layout
 from spot_trainer import SpotTrainerBridge
 from spot_trainer_sdk import TrainerSDK
+from spot_bridge import BridgeError
 from test_spot_bridge import FakeSDK, stand_only_profile
 
 GEN='12345678123456781234567812345678'
@@ -22,18 +23,39 @@ class Clock:
     def step(self): self.now+=.11
 
 
-def profile(robot):
+def profile(robot,mode='observed'):
     p=json.loads((Path(__file__).parent/('trainer-'+robot+'.example.json')).read_text())
     p.update(operator_trial=True,accepted_actions=[],expected_version='5.2.0' if robot=='spot' else 'reachy1-generation-2023')
     if robot=='reachy':
         for j in p['joints']:
             j.update(minimum=-.5,maximum=.5,rest=0.,span=.1,rate=.02,maximum_delta=.4)
         p.update(allow_stiffness=True,joint_fingerprint=fingerprint({j['name']:i for i,j in enumerate(p['joints'])}))
+    elif mode=='observed':
+        # Preserve coverage of the retained observed-layout policy independently
+        # from the new native-fixed hardware draft.
+        p['stations'].update(mode='observed',minimum_leg=.8,preferred_leg=1.2,
+                             half_width=2.,half_depth=1.5,arrival=.1,slow_speed=.12,max_speed=.2)
     p['review_digest']=digest(p)
     return p
 
 
 class Profiles(unittest.TestCase):
+    def test_unknown_pushups_require_bounded_fixed_operator_profile(self):
+        p=profile('spot','native_fixed_40cm')
+        p['body']['allow_unknown_pushups']=True
+        p['review_digest']=digest(p)
+        validate(p,'spot')
+        for section,key,value in (('body','allow_unknown_pushups',1),('body','lower_height',-.04),
+                                  ('body','height_rate',.02),('stations','mode','observed')):
+            bad=copy.deepcopy(p)
+            bad[section][key]=value
+            bad['review_digest']=digest(bad)
+            with self.subTest(key=key), self.assertRaises(ProfileError):
+                validate(bad,'spot')
+        p['operator_trial']=False
+        with self.assertRaises(ProfileError):
+            validate(p,'spot')
+
     def test_review_and_per_action_acceptance_are_separate(self):
         p=profile('reachy');validate(p,'reachy')
         p['operator_trial']=False
@@ -200,9 +222,10 @@ class SpotFake(FakeSDK):
         super().__init__()
         from bosdyn.client.math_helpers import SE3Pose,Quat
         self.data['pose']=SE3Pose(0,0,.5,Quat())
+        self.data['feet_supported']=True
         self.free=lambda x,y,r:True
         self.goals=[];self.bodies=[];self.held_calls=0;self.goal=None
-    def local_space(self,freshness):return self.free
+    def local_space(self,freshness,*,stationary_pushup=False):return self.free
     def navigate(self,goal,heading,speed,duration):
         self.goals.append((goal,heading,speed,duration));self.goal=goal
         return 500+len(self.goals)
@@ -309,6 +332,136 @@ class SpotTests(unittest.TestCase):
         self.assertEqual(len(self.sdk.goals),1)
 
 
+class NativeFixedTests(unittest.TestCase):
+    op=SpotTests.op
+    polls=SpotTests.polls
+    release_step=SpotTests.release_step
+    travel=SpotTests.travel
+    finish=SpotTests.finish
+
+    def setUp(self):
+        self.clock=Clock();self.sdk=SpotFake()
+        self.sdk.local_space=Mock(side_effect=BridgeError('Unknown local grid.'))
+        self.bridge=SpotTrainerBridge(lambda:self.sdk,clock=self.clock)
+        p=profile('spot','native_fixed_40cm')
+        self.bridge.handle(dict(protocol=1,op='connect',generation=GEN,robot='spot',application='exercise-trainer',instance='synthetic',
+            host='never-used',username='synthetic',password='synthetic',profile=stand_only_profile(),trainer_json=json.dumps(p)))
+        self.op('acquire','acquire');self.op('move','stand',preset='stand');self.sdk.command_complete=True
+        self.polls();self.op('trainer_prepare','prepare');self.assertTrue(self.bridge.prepared)
+
+    def test_draft_prepares_fixed_points_without_grid_service(self):
+        self.assertEqual(self.bridge.layout.stations,{'CENTER':(0.,0.),'LEFT':(0.,.4),'RIGHT':(0.,-.4)})
+        self.assertEqual(self.sdk.goals,[]);self.sdk.local_space.assert_not_called()
+        self.assertIn('native obstacle avoidance ON',self.bridge.state_event(self.bridge.sample)['summary'])
+
+    def test_full_walk_round_keeps_fixed_goals_and_native_speed(self):
+        self.op('trainer_action','walk',preset='walk-1');rows=self.finish()
+        self.assertTrue(any(r.get('result')=='Completed' for r in rows))
+        self.assertEqual([g[0] for g in self.sdk.goals],[(0.,.4),(0.,0.),(0.,-.4),(0.,0.)])
+        self.assertTrue(all(g[2]==.05 and 18<=g[3]<=25 for g in self.sdk.goals))
+        self.sdk.local_space.assert_not_called()
+
+    def test_fixed_axes_survive_heading_change_and_repeated_resolution(self):
+        p=profile('spot','native_fixed_40cm')['stations'];layout=Layout((10,20,math.pi/2),p)
+        layout.resolve(None);revision=layout.revision
+        self.assertEqual(layout.world(layout.stations['LEFT']),(9.6,20.))
+        self.assertEqual(layout.world(layout.stations['RIGHT']),(10.4,20.))
+        layout.local((10,20,-math.pi/2));layout.resolve(None)
+        self.assertEqual(layout.revision,revision);self.assertEqual(layout.center,(10,20,math.pi/2))
+        self.assertIsNone(layout.route((5,0),(0,.4),None))
+
+    def test_native_at_goal_without_measured_arrival_expires_without_retry(self):
+        self.op('trainer_action','left',preset='left');self.release_step()
+        rows=self.polls(12)
+        self.assertFalse(any(r.get('result')=='Completed' for r in rows))
+        self.clock.now+=10;rows=self.polls(1)
+        self.assertFalse(self.bridge.faulted)
+        self.clock.now+=8;rows=self.polls(1)
+        self.assertTrue(self.bridge.faulted);self.assertEqual(len(self.sdk.goals),1)
+        self.assertTrue(any(r.get('code')=='nav_deadline' and '0.400 m' in r['message'] for r in rows))
+
+    def test_native_failure_stops_and_cleanup_never_reissues_goal(self):
+        self.op('trainer_action','left',preset='left');self.release_step()
+        self.sdk.feedback_failed=True;self.polls(1);self.assertTrue(self.bridge.faulted)
+        self.op('stop','stop');self.sdk.feedback_failed=False;self.sdk.stop_complete=True
+        self.sdk.data.update(powered=False,power_off=True);self.polls()
+        self.assertTrue(self.bridge.stop_verified)
+        self.assertEqual(self.op('release','release')[-1]['kind'],'released')
+        self.assertEqual(len(self.sdk.goals),1)
+
+    def test_body_motion_still_requires_its_observed_clearance(self):
+        self.op('trainer_action','body',preset='body-demo')
+        rows=self.release_step()
+        self.assertEqual(rows[0]['result'],'Unavailable');self.assertEqual(self.sdk.bodies,[])
+        self.assertEqual(rows[0]['request'],'body')
+        self.assertEqual(rows[0]['code'],'body_grid_unavailable')
+        self.assertIsNone(self.bridge.work);self.assertTrue(self.bridge.prepared)
+        self.sdk.local_space.assert_called_once()
+
+    def test_body_refusal_reports_obstacle_grid_reason_without_actuation(self):
+        def unknown(*args): return False
+        unknown.reason='obstacle_distance: required footprint contains unknown cells.'
+        self.sdk.local_space.side_effect=None
+        self.sdk.local_space.return_value=unknown
+        self.op('trainer_action','body',preset='pushups-1')
+        row=self.release_step()[0]
+        self.assertEqual(row['code'],'body_clearance')
+        self.assertIn(unknown.reason,row['message'])
+        self.assertEqual(self.sdk.bodies,[])
+
+    def test_opted_in_pushup_keeps_four_feet_on_ground_and_uses_stationary_grid(self):
+        self.bridge.trainer['body']['allow_unknown_pushups']=True
+        self.sdk.local_space.side_effect=None
+        self.sdk.local_space.return_value=lambda *_:True
+        self.sdk.data['feet_supported']=False
+        self.polls(1)
+        self.op('trainer_action','unsupported',preset='pushups-1')
+        row=self.release_step()[0]
+        self.assertEqual(row['code'],'body_unsettled')
+        self.assertEqual(self.sdk.bodies,[])
+        self.sdk.local_space.assert_not_called()
+        self.sdk.data['feet_supported']=True
+        self.polls(1)
+        self.op('trainer_action','body',preset='pushups-1')
+        self.assertEqual(self.release_step()[0]['result'],'Running')
+        self.sdk.local_space.assert_called_once_with(self.bridge.trainer['freshness'],stationary_pushup=True)
+        self.assertEqual(self.sdk.bodies,[(-.03,0.)])
+        self.sdk.data['feet_supported']=False
+        self.assertTrue(any(r.get('code')=='body_unsettled' and r.get('result')=='Failed' for r in self.polls(1)))
+        self.assertTrue(self.bridge.faulted)
+
+    def test_unknown_pushups_opt_in_does_not_affect_celebration(self):
+        self.bridge.trainer['body']['allow_unknown_pushups']=True
+        self.op('trainer_action','celebration',preset='celebrate')
+        self.assertEqual(self.release_step()[0]['code'],'body_grid_unavailable')
+        self.sdk.local_space.assert_called_once_with(self.bridge.trainer['freshness'],stationary_pushup=False)
+
+    def test_transient_native_block_can_clear_without_new_command(self):
+        self.op('trainer_action','left',preset='left');self.release_step()
+        normal=self.sdk.nav_feedback
+        self.sdk.nav_feedback=lambda _:dict(complete=False,failed=False,blocked=True,status='1/1/1/3',age_seconds=.01)
+        rows=self.polls(3)
+        self.assertTrue(any('currently reports' in r.get('message','') for r in rows))
+        self.assertFalse(self.bridge.faulted)
+        self.sdk.nav_feedback=normal
+        self.assertTrue(any(r.get('result')=='Completed' for r in self.finish()))
+        self.assertEqual(len(self.sdk.goals),1)
+
+    def test_persistent_native_block_expires_without_replay(self):
+        self.op('trainer_action','left',preset='left');self.release_step()
+        self.sdk.nav_feedback=lambda _:dict(complete=False,failed=False,blocked=True,status='1/1/2/3',age_seconds=.01)
+        self.polls(3)
+        self.clock.now+=18
+        rows=self.polls(1)
+        self.assertTrue(any(r.get('code')=='nav_blocked' for r in rows))
+        self.assertTrue(self.bridge.faulted);self.assertEqual(len(self.sdk.goals),1)
+
+    def test_fixed_policy_rejects_longer_or_faster_goals(self):
+        for key,value in (('minimum_leg',.8),('preferred_leg',.8),('max_speed',.051),('arrival',.1),('mode','anything')):
+            p=profile('spot','native_fixed_40cm');p['stations'][key]=value;p['review_digest']=digest(p)
+            with self.subTest(key=key),self.assertRaises(ProfileError):validate(p,'spot')
+
+
 class ActualSdk(unittest.TestCase):
     def setUp(self):
         self.sdk=TrainerSDK();self.sdk.command_client=Mock();self.sdk.command_client.robot_command.return_value=123
@@ -323,6 +476,22 @@ class ActualSdk(unittest.TestCase):
             if f.name.startswith('disable_'):self.assertFalse(getattr(params.obstacle_params,f.name))
         self.assertAlmostEqual(params.vel_limit.max_vel.linear.x,.12)
         self.assertEqual(cmd.synchronized_command.mobility_command.se2_trajectory_request.se2_frame_name,'odom')
+
+    def test_sdk_stopped_trajectory_distinguishes_blocked_and_achievable(self):
+        from bosdyn.api import basic_command_pb2 as basic, robot_command_pb2 as robot
+        reply=robot.RobotCommandFeedbackResponse()
+        mobility=reply.feedback.synchronized_feedback.mobility_command_feedback
+        mobility.status=basic.RobotCommandFeedbackStatus.STATUS_PROCESSING
+        trajectory=basic.SE2TrajectoryCommand.Feedback
+        mobility.se2_trajectory_feedback.status=trajectory.STATUS_STOPPED
+        mobility.se2_trajectory_feedback.body_movement_status=trajectory.BODY_STATUS_SETTLED
+        self.sdk.command_client.robot_command_feedback.return_value=reply
+        self.sdk.feedback_age=lambda _: .01
+        for goal,complete,blocked in ((trajectory.FINAL_GOAL_STATUS_BLOCKED,False,True),
+                                      (trajectory.FINAL_GOAL_STATUS_ACHIEVABLE,True,False)):
+            mobility.se2_trajectory_feedback.final_goal_status=goal
+            result=self.sdk.nav_feedback(123)
+            self.assertEqual((result['complete'],result['blocked']),(complete,blocked))
     def test_body_wire_has_bounded_supported_trajectory(self):
         from bosdyn.api.spot import robot_command_pb2 as p
         self.sdk.body(-.03,.02,0,0,.01,.01)
@@ -340,7 +509,7 @@ class ActualSdk(unittest.TestCase):
         from bosdyn.api import local_grid_pb2 as p
         import numpy as np
         rows=[]
-        for name,value,cell_format,dtype in (('terrain_valid',1,4,'u1'),('no_step',0,4,'u1'),('obstacle_distance',200,5,'<i2')):
+        for name,value,cell_format,dtype in (('terrain_valid',1,4,'u1'),('no_step',1,4,'u1'),('obstacle_distance',200,5,'<i2')):
             row=p.LocalGridResponse(status=p.LocalGridResponse.STATUS_OK,local_grid_type_name=name)
             g=row.local_grid;g.local_grid_type_name=name;g.acquisition_time.seconds=1000
             g.extent.cell_size=.1;g.extent.num_cells_x=g.extent.num_cells_y=60
@@ -372,10 +541,80 @@ class ActualSdk(unittest.TestCase):
         rows=self.grids(True);rows[0].local_grid.rle_counts[0]=3601
         with self.assertRaises(Exception):self.sdk.local_space(1)
     def test_actual_grid_no_step_or_occupied_footprint_refuse(self):
-        rows=self.grids();rows[1].local_grid.data=bytes([1])*3600
+        rows=self.grids();rows[1].local_grid.data=bytes(3600)
         self.assertFalse(self.sdk.local_space(1)(0,0,.6))
         rows=self.grids();rows[2].local_grid.data=bytes(7200)
         self.assertFalse(self.sdk.local_space(1)(0,0,.6))
+
+    def test_stationary_grid_tolerates_unknown_but_rejects_known_obstacle_and_invalid_map(self):
+        rows=self.grids()
+        obstacle=rows[2].local_grid
+        client=self.sdk.robot.ensure_client.return_value
+        client.get_local_grids.return_value=[rows[2]]
+        obstacle.data=bytes(7200)
+        obstacle.unknown_cells=bytes([1])*3600
+        observed=self.sdk.local_space(1,stationary_pushup=True)
+        self.assertEqual(client.get_local_grids.call_args.args[0],('obstacle_distance',))
+        self.assertTrue(observed(0,0,.75))
+        self.assertGreater(observed.unknown_cells,0)
+        self.assertFalse(observed(2.8,0,.75))
+        mask=bytearray(obstacle.unknown_cells)
+        mask[30*60+30]=0
+        obstacle.unknown_cells=bytes(mask)
+        observed=self.sdk.local_space(1,stationary_pushup=True)
+        self.assertFalse(observed(0,0,.75))
+        self.assertIn('intersects an obstacle',observed.reason)
+        obstacle.acquisition_time.seconds=1
+        with self.assertRaisesRegex(BridgeError,'stale'):
+            self.sdk.local_space(1,stationary_pushup=True)
+
+    def test_scaled_signed_no_step_uses_decoded_positive_values(self):
+        # Robot 5.2.1 supplied signed INT16 RLE with nonzero scale and offset.
+        import numpy as np
+        for rle in (False,True):
+            for raw,offset,safe in ((-100,.271,True),(100,-.271,False),(0,0.,False)):
+                rows=self.grids(rle);g=rows[1].local_grid
+                g.cell_format=g.CELL_FORMAT_INT16;g.cell_value_scale=.001;g.cell_value_offset=offset
+                g.data=np.asarray([raw] if rle else [raw]*3600,dtype='<i2').tobytes()
+                observed=self.sdk.local_space(1)
+                self.assertEqual(observed(0,0,.6),safe)
+                if not safe:self.assertIn('no_step',observed.reason)
+
+    def test_unknown_occupied_and_invalid_terrain_still_block_positive_no_step(self):
+        for index,value,reason in ((0,0,'terrain_valid'),(2,0,'obstacle_distance')):
+            rows=self.grids();g=rows[index].local_grid
+            g.data=bytes(3600 if index==0 else 7200)
+            observed=self.sdk.local_space(1)
+            self.assertFalse(observed(0,0,.6));self.assertIn(reason,observed.reason)
+        rows=self.grids();rows[2].local_grid.unknown_cells=bytes([1])*3600
+        observed=self.sdk.local_space(1)
+        self.assertFalse(observed(0,0,.6));self.assertIn('unknown',observed.reason)
+        layout=Layout((0,0,0),profile('spot')['stations'])
+        with self.assertRaisesRegex(ProfileError,'obstacle_distance.*unknown'):layout.resolve(observed)
+
+    def test_grid_cache_expires_with_acquisition_age(self):
+        self.grids()
+        with patch('spot_trainer_sdk.time.monotonic',return_value=10.) as clock:
+            observed=self.sdk.local_space(1)
+            self.assertTrue(observed(0,0,.6))
+            clock.return_value=10.91
+            self.assertFalse(observed(0,0,.6));self.assertIn('expired',observed.reason)
+
+    def test_unscaled_grid_ignores_offset_like_pinned_sdk(self):
+        rows=self.grids();rows[1].local_grid.cell_value_offset=-10
+        self.assertTrue(self.sdk.local_space(1)(0,0,.6))
+
+    def test_grid_duplicate_name_and_nonfinite_metadata_rejected(self):
+        rows=self.grids();rows.append(rows[-1])
+        with self.assertRaisesRegex(BridgeError,'mismatched'):self.sdk.local_space(1)
+        for field in ('cell_value_scale','cell_value_offset'):
+            rows=self.grids();setattr(rows[1].local_grid,field,float('nan'))
+            with self.assertRaisesRegex(BridgeError,'scale or offset'):self.sdk.local_space(1)
+
+    def test_missing_left_reports_side_without_substituting_center(self):
+        layout=Layout((0,0,0),profile('spot')['stations'])
+        with self.assertRaisesRegex(ProfileError,'for LEFT'):layout.resolve(lambda x,y,r:y<.5)
+        self.assertEqual(layout.stations,{'CENTER':(0.,0.)})
 
 
 if __name__=='__main__':unittest.main()

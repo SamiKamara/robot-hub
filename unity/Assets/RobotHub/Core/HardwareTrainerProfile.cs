@@ -11,7 +11,15 @@ namespace RobotHub.Hardware
         public string configuration_json="",hardware_json="",review_digest="",accepted_digest="";
         public bool operator_trial=true;
         public string[] accepted_actions=Array.Empty<string>();
-        [Serializable] sealed class Header { public int schema; public string robot,expected_version; public double freshness,timeout; }
+        [Serializable] sealed class Stations { public string mode; }
+        [Serializable] sealed class Body { public bool allow_unknown_pushups; }
+        [Serializable] sealed class Header { public int schema; public string robot,expected_version; public double freshness,timeout; public Stations stations; public Body body; }
+        public bool FixedSpotStations {
+            get { try { var h=JsonUtility.FromJson<Header>(configuration_json); return h?.robot=="spot" && h.stations?.mode=="native_fixed_40cm"; } catch { return false; } }
+        }
+        public bool AllowsUnknownPushupCells {
+            get { try { return FixedSpotStations && operator_trial && JsonUtility.FromJson<Header>(configuration_json)?.body?.allow_unknown_pushups==true; } catch { return false; } }
+        }
         public string ExpectedVersion => JsonUtility.FromJson<Header>(configuration_json).expected_version;
         public double Freshness => JsonUtility.FromJson<Header>(configuration_json).freshness;
         public double Timeout => JsonUtility.FromJson<Header>(configuration_json).timeout;
@@ -26,6 +34,10 @@ namespace RobotHub.Hardware
             try {
                 var header=JsonUtility.FromJson<Header>(configuration_json);
                 if(header==null || header.schema!=1 || header.robot!=robot) return false;
+                if(robot=="spot" && header.body?.allow_unknown_pushups==true && !operator_trial) {
+                    reason="Turn off allow_unknown_pushups for participant mode.";
+                    return false;
+                }
             } catch { return false; }
             if(hardware_json!=JsonUtility.ToJson(hardware) || review_digest!=Hash(configuration_json+"\n"+hardware_json))
             { reason="Hardware identity, stop policy or trainer settings changed. Review the affected configuration."; return false; }

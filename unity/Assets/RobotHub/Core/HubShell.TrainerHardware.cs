@@ -16,7 +16,11 @@ namespace RobotHub
             GUILayout.Label("Hardware trainer · prepared operator trial / qualified actions",body);
             if(lastHardwareFailureRobot==hardwareRobot && !string.IsNullOrEmpty(lastHardwareFailure))
                 GUILayout.Label("Previous hardware failure: "+lastHardwareFailure,body);
-            if(hardwareRobot=="spot") GUILayout.Label("Place Spot at CENTER facing the intended forward direction. LEFT and RIGHT are discovered automatically; no coordinate or map entry.",body);
+            if(hardwareRobot=="spot") GUILayout.Label(trainer.FixedSpotStations ?
+                "Start here as CENTER. LEFT and RIGHT stay 40 cm on the initial sides. Spot obstacle avoidance is on. Walking uses no Hub grid check." :
+                "Place Spot at CENTER facing the intended forward direction. LEFT and RIGHT are discovered automatically; no coordinate or map entry.",body);
+            if(hardwareRobot=="spot" && trainer.AllowsUnknownPushupCells)
+                GUILayout.Label("Operator push-ups allow unknown obstacle cells. Spot must be at CENTER with four feet supported and no detected obstacle in the clearance area.",body);
             if(trainer.Matches(hardwareRobot,hardwareConnection.profile,out var reason))
                 GUILayout.Label(trainer.operator_trial ? "Saved operator profile ready for automatic checks. Physical acceptance remains open." : "Participant profile: only actions accepted for this exact configuration are available.",body);
             else GUILayout.Label(reason,body);
@@ -26,7 +30,7 @@ namespace RobotHub
             showTrainerPreparation=GUILayout.Toggle(showTrainerPreparation,"Prepare / repair saved trainer profile");
             if(!showTrainerPreparation) return;
             GUILayout.Label("Prepare once for this robot and operating context. Review calibrated values and the independent shutdown. Reusing unchanged settings requires no repeated approval. Review does not award H2 acceptance.",body);
-            if(GUILayout.Button("Load trainer configuration draft",button)) {
+            if(GUILayout.Button(hardwareRobot=="spot" ? "Load fixed 40 cm trainer configuration" : "Load trainer configuration draft",button)) {
                 try {
                     string path=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges","trainer-"+hardwareRobot+".example.json");
                     trainer.configuration_json=File.ReadAllText(path).Replace("__EXPECTED_VERSION__",hardwareConnection.profile.expected_version)

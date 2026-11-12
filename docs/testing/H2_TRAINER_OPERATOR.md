@@ -34,7 +34,7 @@ SDK, profile digest, operating context, command, telemetry and observed outcome.
    not require repeating unchanged profile review.
 2. Select **Start hardware trainer** once. Observe connection, identity/readiness,
    non-takeover acquisition (Spot), permitted power/stiffness, standard stand
-   (Spot), measured settled CENTER/initial heading and automatic side discovery.
+   (Spot), measured settled CENTER/initial heading and the selected station policy.
    Voice starts only after trainer readiness with saved OpenAI/live selection,
    key and available host audio. Local fixture remains offline. Voice Off persists.
 3. Interrupt each startup stage with STOP in separate fresh sessions. No later
@@ -57,6 +57,19 @@ new integrated Hub results; the reference does not constitute an H2 pass.
 
 ## Spot H2-S
 
+For `native_fixed_40cm`, verify CENTER capture, fixed +/-0.40 m side goals under
+rotated headings, nominal 0.05 m/s request and unchanged native avoidance. The
+Hub grid gate is not used for walking; unknown/missing grids must not prevent
+station setup. Test native refusal, stalled/expired goals, false early AT_GOAL
+feedback, measured arrival, localization loss and envelope escape. No automatic
+station shift, replan or goal retry. Body trajectories require a separate fresh
+clearance check. For the opt-in stationary operator push-up, test measured
+four-foot support, settled CENTER, known obstacles, unknown obstacle cells,
+unavailable observations and the 12 s segment deadline. Qualify the routine at
+up to 3 cm lowering and 1 cm/s. Celebration retains three-layer clearance.
+Qualification requires its own evidence.
+
+For the retained `observed` station policy:
 Qualify native local-grid service/units and SDK SE2 navigation before walking.
 Test rotated initial heading, asymmetric free space, blocked preferred endpoints,
 one missing side, unknown/stale grids, newly blocked corridor, valid detour,

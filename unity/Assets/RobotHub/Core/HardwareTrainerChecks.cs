@@ -45,10 +45,10 @@ namespace RobotHub
                     power_on_allowed=owned && !powered,trainer_ready=ready });
                 Session.Update();
             }
-            public void Reply(string op,string result,string kind="result",string generation=null)
+            public void Reply(string op,string result,string kind="result",string generation=null,string code=null,string message=null)
             {
                 var request=Wire.Last(op) ?? throw new Exception("No trainer request "+op);
-                Wire.Incoming.Enqueue(new HardwareEvent {protocol=1,kind=kind,generation=generation ?? Session.Context.Generation.ToString("N"),request=request.request,result=result});
+                Wire.Incoming.Enqueue(new HardwareEvent {protocol=1,kind=kind,generation=generation ?? Session.Context.Generation.ToString("N"),request=request.request,result=result,code=code,message=message});
                 Session.Update();
             }
             public void Ready()
@@ -70,7 +70,57 @@ namespace RobotHub
         static void Check(bool condition,string message) { if(!condition) throw new Exception("P09 trainer: "+message); }
         public static void Run()
         {
+            var fixedProfile=new HardwareTrainerProfile { configuration_json="{\"schema\":1,\"robot\":\"spot\",\"stations\":{\"mode\":\"native_fixed_40cm\"}}" };
+            var fixedHardware=new HardwareMotionProfile();fixedProfile.Review(fixedHardware);
+            Check(fixedProfile.FixedSpotStations && fixedProfile.Matches("spot",fixedHardware,out _),"fixed station profile not identified/reviewed");
+            fixedProfile.configuration_json=fixedProfile.configuration_json.Replace("native_fixed_40cm","observed");
+            Check(!fixedProfile.FixedSpotStations && !fixedProfile.Matches("spot",fixedHardware,out _),"changing navigation policy retained review");
+            var paced=new Trial("spot");
+            paced.Session.Start("",""); paced.State(); paced.State(true); paced.Reply("power_on","Completed");
+            paced.Time=.4; paced.Reply("move","Completed");
+            int beforePrepare= paced.Wire.Count("poll");
+            paced.Reply("trainer_prepare","Prepared"); paced.State(true,true,true);
+            paced.Time=.65; paced.Session.Update();
+            Check(paced.Wire.Count("poll")==beforePrepare,"Spot polled again immediately after the preparation snapshot");
+            paced.Time=.81; paced.Session.Update();
+            Check(paced.Wire.Count("poll")==beforePrepare+1,"paced Spot state polling did not resume");
+            paced.Close();
+            var refusal=new Trial("spot");refusal.Ready();
+            Check(refusal.Session.Adapter.Execute(refusal.Session.Context,"pushups-1"),"body action was not accepted for preflight");
+            refusal.Reply("trainer_action","Unavailable",code:"body_clearance",message:"Body clearance at CENTER failed.");
+            Check(refusal.Session.Adapter.Accepting && refusal.Session.Adapter.State==ActivityState.Idle &&
+                refusal.Session.Adapter.Phase==ActionPhase.Failed && refusal.Wire.Count("stop")==0 &&
+                refusal.Session.Adapter.Feedback.Contains("Body clearance"),"pre-motion body refusal discarded a usable trainer session");
+            Check(refusal.Session.Adapter.Execute(refusal.Session.Context,"left"),"body refusal blocked a new action");
+            refusal.Close();
             foreach(string robot in new[]{"reachy","spot"}) {
+                // Priority STOP may consume an in-flight poll without returning
+                // its state. Cleanup must keep polling without requiring a UI retry.
+                var interrupted=new Trial(robot);interrupted.Ready();
+                interrupted.Time=.25;interrupted.Session.Update();
+                int polls=interrupted.Wire.Count("poll");
+                interrupted.Session.CancelPending();
+                interrupted.Time=.5;interrupted.Session.Update();
+                Check(interrupted.Wire.Count("poll")>polls,"STOP waited forever for an interrupted poll");
+                Check(!interrupted.Session.TryStop() && interrupted.Wire.Count("release")==0,
+                    "restarting state polling fabricated verified stop or released ownership");
+                polls=interrupted.Wire.Count("poll");
+                interrupted.Reply("stop","Accepted"); // The replacement poll can also be preempted before this ACK.
+                interrupted.Time=.75;interrupted.Session.Update();
+                Check(interrupted.Wire.Count("poll")>polls,"STOP acknowledgement retained a pre-acknowledgement lost poll");
+                polls=interrupted.Wire.Count("poll");
+                interrupted.Wire.Incoming.Enqueue(new HardwareEvent {protocol=1,kind="error",result="Failed",
+                    generation=interrupted.Session.Context.Generation.ToString("N")});
+                interrupted.Time=1;interrupted.Session.Update();
+                Check(interrupted.Wire.Count("poll")>polls,"cleanup stopped polling after a read error without state");
+                Check(!interrupted.Session.TryStop() && interrupted.Wire.Count("release")==0,
+                    "stop ACK/error was mistaken for verified safing");
+                polls=interrupted.Wire.Count("poll");
+                interrupted.Session.Adapter.RetryCleanup();
+                interrupted.Time=1.25;interrupted.Session.Update();
+                Check(interrupted.Wire.Count("poll")>polls,"explicit cleanup retry retained a lost poll latch");
+                Check(interrupted.Wire.Count("trainer_action")==0,"cleanup polling dispatched exercise motion");
+                interrupted.Close();
                 var t=new Trial(robot);
                 Check(t.Wire.Sent.Count==0,"construction/browsing activated transport");
                 AutomaticVoiceSessionChecks.CheckHardwareStartup(t.Session,false);

@@ -1,5 +1,16 @@
 # P09 hardware trainer workflow and adaptive Spot stations
 
+Owner update 2026-11-12: the selected Spot version now uses explicit
+`native_fixed_40cm`. Capture initial measured CENTER/heading; LEFT/RIGHT are
+fixed +/-0.40 m on the original lateral axis. Walking delegates feasibility to
+Spot's native avoidance without Hub grid admission, A* or shifted stations.
+Retain fresh localization, native avoidance/degraded-perception policy, measured
+arrival and verified stop/release. Current operator draft uses nominal 0.05 m/s;
+body trajectories retain observed clearance. Missing progress expires the command
+and fails without blind retry. Legacy observed profiles keep the adaptive
+behavior described below. No new participant/H2 acceptance follows from this
+design decision or the earlier separate short SDK diagnostic.
+
 Planning update 2026-10-25, incorporating the owner's three clarifications.
 Implementation/acceptance remain in the single PROJECT_PLAN/ROADMAP. This is a
 P09 requirement and design contract, not a claim of completed hardware behavior.

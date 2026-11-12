@@ -1,5 +1,16 @@
 # Spot → Exercise Trainer Software
 
+2026-11-12 owner-selected version: `native_fixed_40cm` captures the starting
+CENTER and heading, with fixed LEFT/RIGHT 0.40 m on the initial sides. Walking
+uses native avoidance without Hub grid admission/adaptation; localization and
+measured completion remain required. The current operator draft requests
+0.05 m/s for both paces. Stationary push-ups in the reviewed operator profile
+can admit unknown obstacle cells with measured four-foot support at CENTER.
+The obstacle grid remains required and detected obstacles block the action.
+Celebration and legacy profiles retain three-layer clearance. This supersedes
+the adaptive default for this version; older observed profiles remain supported.
+Physical qualification is separate from the successful earlier one-goal SDK test.
+
 Owner extension 2026-10-25: the Spot application library also includes
 `spot/manual-control`, an auxiliary operator tool for moving/repositioning the
 robot. It is outside this trainer MVP, thesis research and participant evaluation.

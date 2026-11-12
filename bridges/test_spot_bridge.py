@@ -1040,6 +1040,32 @@ except ImportError:
 
 @unittest.skipUnless(HAS_SDK, "Install pinned requirements for the real-protobuf SDK-double checks.")
 class ActualSDKDoubleChecks(unittest.TestCase):
+    def test_small_future_feedback_wait_counts_actual_elapsed_without_clipping(self):
+        from unittest.mock import Mock
+        from google.protobuf.timestamp_pb2 import Timestamp
+        adapter=bridge.SpotSDK();adapter.robot=Mock();adapter.robot.time_sec.return_value=20.
+        clock=[100.];adapter.clock=lambda:clock[0]
+        def wait(delay):
+            self.assertAlmostEqual(delay,.001627)
+            clock[0]+=.016  # Include Windows scheduling overhead.
+        adapter.stop_requested.wait=Mock(side_effect=wait)
+        age=adapter.feedback_age(Timestamp(seconds=20,nanos=627000))
+        self.assertAlmostEqual(age,.015373)
+        adapter.stop_requested.wait.assert_called_once()
+
+    def test_feedback_wait_retains_large_future_stale_nonfinite_and_stop_failures(self):
+        from unittest.mock import Mock
+        from google.protobuf.timestamp_pb2 import Timestamp
+        adapter=bridge.SpotSDK();adapter.robot=Mock();adapter.stop_requested.wait=Mock()
+        for now in (19.98,22.,math.nan,math.inf):
+            adapter.robot.time_sec.return_value=now
+            age=adapter.feedback_age(Timestamp(seconds=20))
+            self.assertFalse(0<=age<=1.)
+        adapter.stop_requested.wait.assert_not_called()
+        adapter.robot.time_sec.return_value=19.999
+        adapter.stop_requested.wait.side_effect=lambda delay:adapter.stop_requested.set()
+        with self.assertRaises(bridge.PollInterrupted):adapter.feedback_age(Timestamp(seconds=20))
+
     def test_actual_motor_power_uses_nonblocking_sdk_commands_and_bounded_feedback(self):
         from unittest.mock import Mock
         from bosdyn.api import power_pb2

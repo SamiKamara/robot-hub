@@ -9,11 +9,33 @@ import sys
 import time
 import tempfile
 import shutil
+from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "unity"
 RESULTS = ROOT / "test-results"
 VERSION = "2022.3.62f3"
+
+
+@contextmanager
+def packaged_workspace(prefix):
+    """Allow Windows player child processes a bounded time to release files."""
+    directory = tempfile.TemporaryDirectory(prefix=prefix)
+    owned = Path(directory.name).resolve()
+    if owned.parent != Path(tempfile.gettempdir()).resolve():
+        raise RuntimeError("Packaged test directory is outside the expected temporary root.")
+    try:
+        yield directory.name
+    finally:
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                directory.cleanup()
+                break
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
 
 
 def editor_path():
@@ -132,7 +154,7 @@ def integration():
     log = RESULTS / "integration.log"
     log.unlink(missing_ok=True)
     # Run a copy outside the checkout, with neither source assets nor SDK services beside it.
-    with tempfile.TemporaryDirectory(prefix="robot-hub-integration-") as directory:
+    with packaged_workspace(prefix="robot-hub-integration-") as directory:
         copied = Path(directory) / "app"
         shutil.copytree(source, copied)
         command = [str(copied / "RobotHub.exe"), "--integration-smoke", "-logFile", str(log)]
@@ -171,7 +193,7 @@ def credentials():
     source = ROOT / "builds/windows"
     RESULTS.mkdir(exist_ok=True)
     records = []
-    with tempfile.TemporaryDirectory(prefix="robot-hub-credentials-") as directory:
+    with packaged_workspace(prefix="robot-hub-credentials-") as directory:
         storage = Path(directory)
         copied = storage / "copied-app"
         shutil.copytree(source, copied)
@@ -209,7 +231,7 @@ def hardware():
     RESULTS.mkdir(exist_ok=True)
     log = RESULTS / "hardware.log"
     log.unlink(missing_ok=True)
-    with tempfile.TemporaryDirectory(prefix="robot-hub-hardware-") as directory:
+    with packaged_workspace(prefix="robot-hub-hardware-") as directory:
         copied = Path(directory) / "app"
         shutil.copytree(source, copied)
         command = [str(copied / "RobotHub.exe"), "--hardware-smoke", "--bridge-python", sys.executable,
@@ -249,7 +271,7 @@ def ethernet(bridge_python):
     source = ROOT / "builds/windows"
     log = RESULTS / "ethernet.log"
     log.unlink(missing_ok=True)
-    with tempfile.TemporaryDirectory(prefix="robot-hub-ethernet-") as directory:
+    with packaged_workspace(prefix="robot-hub-ethernet-") as directory:
         copied = Path(directory) / "app"
         shutil.copytree(source, copied)
         command = [str(copied / "RobotHub.exe"), "--ethernet-smoke", "--bridge-python", str(runtime.resolve()), "-logFile", str(log)]
@@ -273,7 +295,7 @@ def manual(bridge_python):
     source=ROOT / "builds/windows"
     log=RESULTS / "manual.log"
     log.unlink(missing_ok=True)
-    with tempfile.TemporaryDirectory(prefix="robot-hub-manual-") as directory:
+    with packaged_workspace(prefix="robot-hub-manual-") as directory:
         copied=Path(directory)/"app"
         shutil.copytree(source,copied)
         command=[str(copied/"RobotHub.exe"),"--manual-smoke","--bridge-python",str(runtime.resolve()),"--capture-dir",str(RESULTS),"-logFile",str(log)]
@@ -298,7 +320,7 @@ def trainer(bridge_python):
     source = ROOT / "builds/windows"
     log = RESULTS / "trainer.log"
     log.unlink(missing_ok=True)
-    with tempfile.TemporaryDirectory(prefix="robot-hub-trainer-") as directory:
+    with packaged_workspace(prefix="robot-hub-trainer-") as directory:
         copied = Path(directory) / "app"
         shutil.copytree(source, copied)
         command = [str(copied / "RobotHub.exe"), "--trainer-smoke", "--bridge-python", str(runtime.resolve()),

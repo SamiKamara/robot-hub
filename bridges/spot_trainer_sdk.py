@@ -2,7 +2,8 @@
 
 Native avoidance is left enabled. Local A* supplies bounded observed corridors;
 the robot retains its own local avoidance. Feedback AND measured pose establish
-arrival. Unknown terrain, missing grids and frame changes never become free space.
+arrival. Stationary operator push-ups can explicitly tolerate unknown obstacle
+cells while still rejecting detected obstacles and invalid observations.
 """
 import math
 import time
@@ -10,25 +11,31 @@ from spot_bridge import SpotSDK, BridgeError, RPC_TIMEOUT, seconds
 
 
 class TrainerSDK(SpotSDK):
-    def local_space(self, freshness):
+    def local_space(self, freshness, *, stationary_pushup=False):
         import numpy as np
         from bosdyn.api import local_grid_pb2
         from bosdyn.client.local_grid import LocalGridClient
         from bosdyn.client.frame_helpers import get_a_tform_b
         self.check_stop_pending()
         client=self.robot.ensure_client(LocalGridClient.default_service_name)
-        names=('obstacle_distance','terrain_valid','no_step')
+        # Terrain validity and no-step classify ground for foot placement. A
+        # stationary push-up instead monitors measured four-foot contact.
+        names=('obstacle_distance',) if stationary_pushup else ('obstacle_distance','terrain_valid','no_step')
         rows=client.get_local_grids(names,timeout=RPC_TIMEOUT)
         grids={}
+        expires=float('inf')
         for row in rows:
             if row.status!=local_grid_pb2.LocalGridResponse.STATUS_OK:
                 raise BridgeError('Fresh local-grid service data is unavailable.')
             g=row.local_grid
             age=self.robot.time_sec()-seconds(g.acquisition_time)
-            if not 0<=age<=freshness or g.local_grid_type_name not in names:
+            if (not 0<=age<=freshness or g.local_grid_type_name not in names or
+                    row.local_grid_type_name!=g.local_grid_type_name or g.local_grid_type_name in grids):
                 raise BridgeError('Local-grid data is stale or mismatched.')
+            expires=min(expires,time.monotonic()+freshness-age)
             count=g.extent.num_cells_x*g.extent.num_cells_y
-            if not 0<count<=1000000 or not .01<=g.extent.cell_size<=.25:
+            if (g.extent.num_cells_x<=0 or g.extent.num_cells_y<=0 or
+                    not 0<count<=1000000 or not .01<=g.extent.cell_size<=.25):
                 raise BridgeError('Invalid local-grid dimensions.')
             dtype={1:'<f4',2:'<f8',3:'i1',4:'u1',5:'<i2',6:'<u2'}.get(g.cell_format)
             if dtype is None:
@@ -44,26 +51,33 @@ class TrainerSDK(SpotSDK):
             if len(data)!=count or len(g.unknown_cells) not in (0,count):
                 raise BridgeError('Incomplete local-grid cells.')
             data=data.astype(float)
+            if not math.isfinite(g.cell_value_scale) or not math.isfinite(g.cell_value_offset):
+                raise BridgeError('Invalid local-grid scale or offset.')
+            # The pinned SDK's unpack_grid leaves unscaled payloads unchanged.
             if g.cell_value_scale:
-                data*=g.cell_value_scale
-            data+=g.cell_value_offset
+                data=data*g.cell_value_scale+g.cell_value_offset
             transform=get_a_tform_b(g.transforms_snapshot,g.frame_name_local_grid_data,'odom')
             if transform is None:
                 raise BridgeError('Local grid cannot be transformed into the fixed odom frame.')
             unknown=np.frombuffer(g.unknown_cells,dtype='u1') if g.unknown_cells else np.zeros(count,dtype='u1')
+            if (unknown>1).any():
+                raise BridgeError('Invalid local-grid unknown-cell mask.')
             grids[g.local_grid_type_name]=(g,transform,data,unknown)
         if set(grids)!=set(names):
-            raise BridgeError('All three local-grid types are required.')
-        acquired=time.monotonic()
+            raise BridgeError('Required local-grid types are missing: '+', '.join(name for name in names if name not in grids)+'.')
         offsets={}
         cache={}
         def observed(x,y,radius):
             self.check_stop_pending()
-            if time.monotonic()-acquired>freshness:
+            observed.reason=''
+            observed.unknown_cells=0
+            if time.monotonic()>expires:
+                observed.reason='Local-grid observation expired; fresh perception is required.'
                 return False
             key=(round(x,5),round(y,5),radius)
             if key in cache:
-                return cache[key]
+                result,observed.reason,observed.unknown_cells=cache[key]
+                return result
             # Vectorized footprint coverage keeps startup/STOP deadlines bounded.
             # Half-cell spacing covers cell intersections; include a half-cell
             # diagonal beyond the radius so corner cells cannot be skipped.
@@ -80,16 +94,30 @@ class TrainerSDK(SpotSDK):
                 indices=np.floor(points[:,:2]/g.extent.cell_size).astype(int)
                 ix,iy=indices[:,0],indices[:,1]
                 if not ((ix>=0)&(ix<g.extent.num_cells_x)&(iy>=0)&(iy<g.extent.num_cells_y)).all():
+                    observed.reason=name+': required footprint extends beyond observed grid.'
                     result=False;break
                 index=ix+g.extent.num_cells_x*iy
-                values=data[index]
-                if unknown[index].any() or not np.isfinite(values).all() or (
-                    name=='terrain_valid' and not (values>0).all() or
-                    name=='no_step' and not (values==0).all() or
-                    name=='obstacle_distance' and not (values>=step).all()):
+                is_unknown=unknown[index]!=0
+                if stationary_pushup:
+                    observed.unknown_cells=int(np.unique(index[is_unknown]).size)
+                values=data[index[~is_unknown]] if stationary_pushup else data[index]
+                if not stationary_pushup and is_unknown.any():
+                    observed.reason=name+': required footprint contains unknown cells.'
+                elif not np.isfinite(values).all():
+                    observed.reason=name+': required footprint contains invalid values.'
+                elif name=='terrain_valid' and not (values>0).all():
+                    observed.reason='terrain_valid: required footprint contains invalid terrain.'
+                elif name=='no_step' and not (values>0).all():
+                    # SDK v5.2.0 create_vtk_no_step_grid marks <=0 unsafe, >0 safe.
+                    # Test the decoded values, including signed INT16 scale/offset.
+                    observed.reason='no_step: required footprint contains cells not safe to step.'
+                elif name=='obstacle_distance' and not (values>=step).all():
+                    observed.reason='obstacle_distance: required footprint intersects an obstacle or its boundary.'
+                if observed.reason:
                     result=False;break
-            cache[key]=bool(result)
+            cache[key]=(bool(result),observed.reason,observed.unknown_cells)
             return bool(result)
+        observed.reason=''
         return observed
 
     def navigate(self, goal, heading, speed, duration):
@@ -114,9 +142,18 @@ class TrainerSDK(SpotSDK):
         self.check_stop_pending()
         r=self.command_client.robot_command_feedback(command_id,timeout=RPC_TIMEOUT)
         f=r.feedback.synchronized_feedback.mobility_command_feedback
-        return {'complete':f.se2_trajectory_feedback.status==basic_command_pb2.SE2TrajectoryCommand.Feedback.STATUS_AT_GOAL,
-                'failed':f.status!=basic_command_pb2.RobotCommandFeedbackStatus.STATUS_PROCESSING,
-                'age_seconds':self.robot.time_sec()-seconds(r.header.response_timestamp)}
+        trajectory=basic_command_pb2.SE2TrajectoryCommand.Feedback
+        feedback=f.se2_trajectory_feedback
+        stopped=feedback.status==trajectory.STATUS_STOPPED
+        blocked=stopped and feedback.final_goal_status==trajectory.FINAL_GOAL_STATUS_BLOCKED
+        settled=feedback.body_movement_status==trajectory.BODY_STATUS_SETTLED
+        achievable=feedback.final_goal_status==trajectory.FINAL_GOAL_STATUS_ACHIEVABLE
+        legacy=(feedback.body_movement_status==trajectory.BODY_STATUS_UNKNOWN and
+                feedback.final_goal_status==trajectory.FINAL_GOAL_STATUS_UNKNOWN)
+        return {'complete':stopped and (settled and achievable or legacy),
+                'blocked':blocked, 'failed':f.status!=basic_command_pb2.RobotCommandFeedbackStatus.STATUS_PROCESSING,
+                'status':f'{f.status}/{feedback.status}/{feedback.body_movement_status}/{feedback.final_goal_status}',
+                'age_seconds':self.feedback_age(r.header.response_timestamp)}
 
     def body(self, height, pitch, measured_height, measured_pitch, rate, pitch_rate):
         from bosdyn.client.robot_command import RobotCommandBuilder

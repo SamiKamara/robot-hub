@@ -13,17 +13,31 @@ namespace RobotHub
             var args=Environment.GetCommandLineArgs();int python=Array.IndexOf(args,"--bridge-python");
             if(python<0) throw new Exception("Explicit SDK-double Python runtime required.");
             string root=Path.GetDirectoryName(Application.dataPath);
-            foreach(string robot in new[]{"reachy","spot"}) foreach(string mode in new[]{"wired","no-cable","no-match","ambiguous","route-loss"}) {
+            var modes=new[]{"wired","no-cable","no-match","ambiguous","route-loss","boot-retry","cancel-boot"};
+            foreach(string robot in new[]{"reachy","spot"}) foreach(string mode in modes) {
+                bool coldBoot=mode=="boot-retry" || mode=="cancel-boot";
+                if(coldBoot && robot!="reachy") continue;
                 navigation.ChangeRobot();navigation.SelectRobot(robot);navigation.SelectApplication(robot=="reachy" ? "personal-trainer":"exercise-trainer");navigation.SelectBackend(Backend.Hardware);
                 var config=new HardwareConnection {instance="synthetic",host=mode,python=args[python+1]};
-                config.networkPlan=new HardwareNetworkPlan {ethernet_first=true,interfaces=mode=="no-cable" ? Array.Empty<WiredInterface>() : new[]{new WiredInterface {
+                var addresses=new[]{new WiredInterface {
                     address=robot=="reachy" ? "169.254.42.2":"10.0.0.2",mask=robot=="reachy" ? "255.255.0.0":"255.255.255.0",index=3,
-                    neighbours=robot=="reachy" ? new[]{"169.254.42.3"}:new[]{"10.0.0.4"} }} };
+                    neighbours=robot=="reachy" ? new[]{"169.254.42.3"}:new[]{"10.0.0.4"} }};
+                config.networkPlan=new HardwareNetworkPlan {ethernet_first=true,physical_link=mode!="no-cable",
+                    interfaces=mode=="no-cable" || coldBoot ? Array.Empty<WiredInterface>() : addresses };
                 var context=new SessionContext(robot,navigation.Application.Id,config.instance,Backend.Hardware);
-                coordinator.Start(()=>new HardwareSession(context,config,new HardwareProcessTransport(Path.Combine(root,"TestServices/ethernet_fixture.py")),()=>Time.realtimeSinceStartupAsDouble));
+                var transport=new HardwareProcessTransport(Path.Combine(root,"TestServices/ethernet_fixture.py"));
+                coordinator.Start(()=>new HardwareSession(context,config,transport,()=>Time.realtimeSinceStartupAsDouble));
                 hardwareSession.Start("synthetic","synthetic");var owned=hardwareSession;
                 double deadline=Time.realtimeSinceStartupAsDouble+12;
-                while(string.IsNullOrEmpty(owned.Summary) && string.IsNullOrEmpty(owned.FailureDetail) && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
+                if(coldBoot) {
+                    while(!owned.NetworkStatus.Contains("Waiting up to two minutes") && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
+                    if(!owned.NetworkStatus.Contains("Waiting up to two minutes") || !string.IsNullOrEmpty(owned.Summary))
+                        throw new Exception("Reachy did not wait for wired IPv4 during boot.");
+                    if(mode=="boot-retry") transport.Send(new HardwareRequest { op="network_update",generation=context.Generation.ToString("N"),
+                        network=new HardwareNetworkPlan { ethernet_first=true,physical_link=true,interfaces=addresses } });
+                }
+                if(mode!="cancel-boot")
+                    while(string.IsNullOrEmpty(owned.Summary) && string.IsNullOrEmpty(owned.FailureDetail) && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
                 if(mode=="route-loss") {
                     while(string.IsNullOrEmpty(owned.FailureDetail) && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
                     if(string.IsNullOrEmpty(owned.FailureDetail)) throw new Exception("Route loss silently kept the connection ready.");
@@ -31,8 +45,8 @@ namespace RobotHub
                 else if(mode=="ambiguous") {
                     if(string.IsNullOrEmpty(owned.FailureDetail) || !owned.NetworkStatus.Contains("Multiple matching")) throw new Exception("Ambiguous Ethernet selected a robot.");
                 }
-                else {
-                    string expected=mode=="wired" ? "Ethernet robot verified":mode=="no-cable" ? "No active Ethernet":"no verified robot";
+                else if(mode!="cancel-boot") {
+                    string expected=mode=="wired" || mode=="boot-retry" ? "Ethernet robot verified":mode=="no-cable" ? "No active Ethernet":"no verified robot";
                     if(string.IsNullOrEmpty(owned.Summary) || !owned.NetworkStatus.Contains(expected)) throw new Exception("Ethernet selection/fallback failed: "+robot+"/"+mode+" "+owned.NetworkStatus+" "+owned.FailureDetail);
                 }
                 if(owned.CanMove || owned.CanAcquire) throw new Exception("Discovery alone admitted physical control.");
@@ -41,7 +55,7 @@ namespace RobotHub
                 if(!ended) throw new Exception("Ethernet diagnostic cleanup failed: "+robot+"/"+mode+" "+owned.Feedback);
                 Debug.Log("HUB_ETHERNET_CASE_PASS: "+robot+"/"+mode);
             }
-            Debug.Log("HUB_ETHERNET_PASS: both real bridges, endpoint priority/fallback/ambiguity/route-loss, managed JSON transport and verified read-only cleanup; sockets disabled.");
+            Debug.Log("HUB_ETHERNET_PASS: both bridges, endpoint priority/fallback/ambiguity/route-loss, Reachy cold boot and STOP, managed transport and read-only cleanup; sockets disabled.");
         }
     }
 }

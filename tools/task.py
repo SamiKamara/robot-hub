@@ -279,7 +279,7 @@ def ethernet(bridge_python):
         content = log.read_text(errors="replace") if log.exists() else ""
         cases = [line.split("HUB_ETHERNET_CASE_PASS: ",1)[1] for line in content.splitlines() if line.startswith("HUB_ETHERNET_CASE_PASS: ")]
         record = {"command":command,"exit_code":result.returncode,"cases":cases,
-                  "passed":result.returncode==0 and len(cases)==10 and "HUB_ETHERNET_PASS:" in content,
+                  "passed":result.returncode==0 and len(cases)==12 and "HUB_ETHERNET_PASS:" in content,
                   "artifact_sha256":json.loads((source / "artifact.json").read_text())["sha256"],
                   "scope":"real managed bridge transport with Ethernet/SDK doubles; sockets disabled; no physical cable/robot pass"}
         (RESULTS / "ethernet.json").write_text(json.dumps(record,indent=2))

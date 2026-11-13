@@ -47,6 +47,13 @@ SDK, profile digest, operating context, command, telemetry and observed outcome.
 
 ## Reachy H2-R
 
+For the wired connection check, start with a direct Ethernet cable and Wi-Fi
+still available. Use **Connect / Read state** while Reachy boots. Record when
+the wired IPv4 address and the first verified joint positions appear, which
+endpoint wins, and the result of STOP during the wait in a separate session.
+The optional robot-side link-local address is `169.254.42.1`. See
+[Ethernet setup](../architecture/ETHERNET_FIRST.md).
+
 Qualify elbow-preset, shoulder_mobility, side_reach, alternating_elbows,
 front_reach and celebrate individually, then the three-movement desk break and
 repeat of the last completed exercise. Test interruption at each pose, new

@@ -28,6 +28,7 @@ namespace RobotHub.Hardware
         string selectedPreset, statusFeedback = "Read-only hardware connection has not started.";
         public const double SpotStartupTimeout = 25;
         public const double OtherStartupTimeout = 15;
+        double nextNetworkRefresh;
         public const double SpotPowerTimeout = 35;
         public SessionContext Context { get; }
         public HardwareGate Gate { get; }
@@ -146,6 +147,7 @@ namespace RobotHub.Hardware
         {
             if (started || disposed) throw new InvalidOperationException("Hardware session cannot restart.");
             started = true; startedAt = lastClock; pollOutstanding = true;
+            nextNetworkRefresh = startedAt + 3;
             Trace("start");
             Feedback = "Connecting read-only. No control has been requested.";
             try { transport.Start(Context, connection, username, password); }
@@ -220,12 +222,15 @@ namespace RobotHub.Hardware
                 if (powering && time - powerStarted >= SpotPowerTimeout)
                     Fail("Motor startup timed out; stop and ownership remain unresolved.");
                 // Connection liveness is an application deadline, independent of physical motion bounds.
+                bool waitForReachy = WiredNetwork.WaitForReachy(Context.RobotId, connection.networkPlan);
                 if (!stopping && !receivedState && time - startedAt >=
-                    (Context.RobotId == "spot" ? SpotStartupTimeout : OtherStartupTimeout))
+                    (waitForReachy ? WiredNetwork.ReachyStartupTimeout : Context.RobotId == "spot" ? SpotStartupTimeout : OtherStartupTimeout))
                 {
                     if (Context.RobotId == "spot") StartupFailed(StartupStage, "startup_timeout");
                     else Fail("Hardware read-only connection timed out; cleanup is required.");
                 }
+                if (!stopping && !receivedState && waitForReachy)
+                    WiredNetwork.RefreshReachyStartup(connection, generation, transport, time, ref nextNetworkRefresh);
                 if (!stopping && receivedState && time - lastSample > (Gate == null ? 15 : connection.profile.freshness))
                     Fail("Hardware telemetry expired; stop and cleanup are required.");
                 string failure = transport.Failure;
@@ -319,7 +324,10 @@ namespace RobotHub.Hardware
                     capability ? "Read-only telemetry. Explicit control acquisition is required." : "Read-only telemetry. Reviewed motion capability is unavailable.";
                 return;
             }
-            if (data.kind == "error") { Fail("Hardware bridge reported a failure; retained session requires cleanup. "+NetworkStatus); return; }
+            if (data.kind == "error") {
+                string detail = Context.RobotId == "reachy" && data.message != null && data.message.Length <= 600 ? " " + data.message : "";
+                Fail("Hardware bridge reported a failure; retained session requires cleanup." + detail + " " + NetworkStatus); return;
+            }
             if (data.kind != "result" && data.kind != "released")
             { Fail("Hardware bridge returned an unknown event."); return; }
             // Older bridges reject connect before assigning a command GUID. Do not lose that failure.

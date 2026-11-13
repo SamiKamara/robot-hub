@@ -1,10 +1,11 @@
 """Read-only Ethernet priority/identity/route tests; all network calls injected."""
-import json
 import threading
 import time
 import unittest
 from unittest.mock import Mock,patch
 from wired_discovery import candidates,select,Selection,CheckedClient,NetworkSelectionError
+from reachy_bridge import ReachyBridge
+from reachy_tests import Clock, FakeClient, valid_profile
 
 
 def plan(address='169.254.42.2',mask='255.255.0.0',override=''):
@@ -105,6 +106,46 @@ class BridgeIntegration(unittest.TestCase):
         self.assertTrue(bridge.ethernet_probe('10.0.0.3',50055))
         bridge.profile['expected_joint_fingerprint']='different'
         self.assertFalse(bridge.ethernet_probe('10.0.0.3',50055));self.assertEqual(client.commands,[])
+    def test_reachy_discovery_checks_all_joint_positions_before_selecting(self):
+        clock=Clock(); client=FakeClient('unused',clock)
+        bridge=ReachyBridge(lambda _:client,clock=clock,wall=clock)
+        self.assertTrue(bridge.ethernet_probe('169.254.42.1',50055))
+        client.position=float('nan')
+        self.assertFalse(bridge.ethernet_probe('169.254.42.1',50055))
+        client.position=0
+        client.names['l_elbow_pitch']=8
+        self.assertFalse(bridge.ethernet_probe('169.254.42.1',50055))
+        self.assertTrue(client.closed)
+        self.assertFalse(client.commands)
+    def test_reachy_retries_with_new_ipv4_inventory_until_positions_are_ready(self):
+        clock=Clock(); bridge=ReachyBridge(clock=clock)
+        bridge.generation='1'*32
+        no_address=dict(plan(),physical_link=True,interfaces=[])
+        def wait_for_address(delay):
+            clock.advance(delay)
+            bridge.network_update=(bridge.generation,plan())
+        chosen=Selection('169.254.42.1:50055','169.254.42.2',50055)
+        with patch.object(bridge.stop_pending,'wait',side_effect=wait_for_address), \
+                patch('reachy_bridge.select',side_effect=[Selection('saved'),Selection('saved'),chosen]) as search:
+            self.assertEqual(bridge.select_network('saved',no_address),chosen)
+        self.assertEqual([call.args[2] for call in search.call_args_list],[no_address,plan(),plan()])
+        self.assertEqual([event['result'] for event in bridge.take_network_events()],
+                         ['CheckingEthernet','WaitingForReachyEthernet'])
+    def test_reachy_boot_wait_is_bounded_and_honors_stop(self):
+        clock=Clock(); bridge=ReachyBridge(clock=clock)
+        with patch.object(bridge.stop_pending,'wait',side_effect=clock.advance), \
+                patch('reachy_bridge.select',return_value=Selection('saved')):
+            self.assertEqual(bridge.select_network('saved',plan()),Selection('saved'))
+        self.assertGreater(clock.now,1100)
+        self.assertLessEqual(clock.now,1120)
+        self.assertEqual(bridge.take_network_events()[-1]['result'],'EthernetUnavailable')
+        def cancel(delay):
+            bridge.stop_pending.set()
+        with patch.object(bridge.stop_pending,'wait',side_effect=cancel), \
+                patch('reachy_bridge.select',return_value=Selection('saved')) as search:
+            with self.assertRaisesRegex(NetworkSelectionError,'cancelled by STOP'):
+                bridge.select_network('saved',plan())
+        search.assert_called_once()
     def test_reachy_selected_endpoint_is_used_and_saved_host_is_not_overwritten(self):
         from reachy_tests import Clock,FakeClient,valid_profile
         from reachy_bridge import ReachyBridge
@@ -116,6 +157,16 @@ class BridgeIntegration(unittest.TestCase):
         with patch('reachy_bridge.select',return_value=chosen):rows=bridge.process(msg)
         self.assertEqual(hosts,['169.254.42.1:50055']);self.assertEqual(msg['host'],'saved:50055')
         self.assertEqual(rows[-1]['kind'],'state');self.assertEqual(clients[0].commands,[])
+    def test_reachy_rejects_identity_change_after_wired_selection(self):
+        clock=Clock(); client=FakeClient('unused',clock); client.generation=2021
+        bridge=ReachyBridge(lambda _:client,clock=clock,wall=clock)
+        chosen=Selection('169.254.42.1:50055','169.254.42.2',50055,lambda *args:'169.254.42.2')
+        msg=dict(protocol=1,op='connect',generation='1'*32,robot='reachy',application='personal-trainer',instance='synthetic',host='saved:50055',profile=valid_profile(),network=plan())
+        with patch('reachy_bridge.select',return_value=chosen):
+            rows=bridge.process(msg)
+        self.assertEqual(rows[-1]['kind'],'error')
+        self.assertNotIn('EthernetSelected',[event['result'] for event in rows])
+        self.assertFalse(client.commands)
     def test_reachy_prebound_stop_cancels_discovery_and_no_client_starts(self):
         from reachy_bridge import ReachyBridge
         factory=Mock();bridge=ReachyBridge(factory);bridge.notice_stop({'generation':'1'*32})

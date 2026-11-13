@@ -17,13 +17,28 @@ namespace RobotHub.Hardware
     [Serializable] public sealed class HardwareNetworkPlan
     {
         public bool ethernet_first;
+        public bool physical_link;
         public string ethernet_host="";
         public WiredInterface[] interfaces=Array.Empty<WiredInterface>();
+        [NonSerialized] internal bool refreshInventory;
     }
     // Local inventory only. The selected bridge performs bounded read-only robot
     // verification on explicit Connect/Start, never from a menu or ordinary test.
     public static class WiredNetwork
     {
+        // The bridge waits up to 120 seconds, then may still read the saved endpoint.
+        internal const double ReachyStartupTimeout = 130;
+
+        internal static bool WaitForReachy(string robot, HardwareNetworkPlan plan) =>
+            robot == "reachy" && plan?.ethernet_first == true && (plan.physical_link || plan.interfaces.Length > 0);
+
+        internal static void RefreshReachyStartup(HardwareConnection connection, string generation, IHardwareTransport transport, double now, ref double nextRefresh)
+        {
+            if (connection.networkPlan?.refreshInventory != true || now < nextRefresh) return;
+            nextRefresh = now + 3;
+            transport.Send(new HardwareRequest { op="network_update", generation=generation, network=Capture(connection) });
+        }
+
         public static bool IsPhysicalEthernet(NetworkInterfaceType type,string description,bool up)
         {
             bool wired=type==NetworkInterfaceType.Ethernet || type==NetworkInterfaceType.GigabitEthernet ||
@@ -33,12 +48,13 @@ namespace RobotHub.Hardware
         }
         public static HardwareNetworkPlan Capture(HardwareConnection connection)
         {
-            var plan=new HardwareNetworkPlan { ethernet_first=connection.prefer_ethernet,ethernet_host=connection.ethernet_host ?? "" };
+            var plan=new HardwareNetworkPlan { ethernet_first=connection.prefer_ethernet,ethernet_host=connection.ethernet_host ?? "",refreshInventory=true };
             if(!plan.ethernet_first) return plan;
             var interfaces=new List<WiredInterface>();
             try {
                 foreach(var adapter in NetworkInterface.GetAllNetworkInterfaces()) {
                     if(!IsPhysicalEthernet(adapter.NetworkInterfaceType,adapter.Name+" "+adapter.Description,adapter.OperationalStatus==OperationalStatus.Up)) continue;
+                    plan.physical_link=true;
                     try {
                         var ip=adapter.GetIPProperties();var v4=ip.GetIPv4Properties();
                         if(v4==null) continue;
@@ -79,6 +95,7 @@ namespace RobotHub.Hardware
         {
             switch(data.result) {
                 case "CheckingEthernet": return "Checking active Ethernet for the selected robot before the saved endpoint.";
+                case "WaitingForReachyEthernet": return "Waiting up to two minutes for Reachy's wired IPv4 address and joint positions. STOP cancels the connection.";
                 case "EthernetSelected": return "Ethernet robot verified: "+SafeEndpoint(data.network_endpoint)+". This session stays on the selected wired route.";
                 case "EthernetUnavailable": return "Ethernet has no verified robot; using the saved endpoint. Check cable, robot power and matching Ethernet IPv4 settings.";
                 case "NoEthernet": return "No active Ethernet IPv4 link; using the saved endpoint.";

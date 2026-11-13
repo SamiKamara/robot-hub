@@ -21,6 +21,9 @@ from wired_discovery import select, CheckedClient, NetworkSelectionError
 
 PROTOCOL = 1
 RPC_TIMEOUT = 1.0
+ETHERNET_BOOT_SECONDS = 120.0
+ETHERNET_RETRY_SECONDS = 5.0
+ETHERNET_SEARCH_SECONDS = 6.0
 PINNED = {"reachy-sdk-api": "0.7.3", "grpcio": "1.76.0", "protobuf": "6.33.5"}
 
 
@@ -69,7 +72,8 @@ class ReachyRpcClient:
         from reachy_sdk_api import joint_pb2, joint_pb2_grpc, config_pb2_grpc
         self.grpc, self.pb, self.empty, self.wrappers = grpc, joint_pb2, empty_pb2, wrappers_pb2
         self.channel = grpc.insecure_channel(endpoint, options=(
-            ("grpc.enable_retries", 0), ("grpc.max_receive_message_length", 1048576),
+            ("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0),
+            ("grpc.max_receive_message_length", 1048576),
         ))
         self.stub = joint_pb2_grpc.JointServiceStub(self.channel)
         self.config = config_pb2_grpc.ConfigServiceStub(self.channel)
@@ -106,7 +110,8 @@ class ReachyRpcClient:
         by_uid = {uid: name for name, uid in self.joints.items()}
         samples = {}
         for joint_id, state in zip(response.ids, response.states):
-            name = joint_id.name if joint_id.WhichOneof("id") == "name" else by_uid.get(joint_id.uid)
+            identity = joint_id.WhichOneof("id")
+            name = joint_id.name if identity == "name" else by_uid.get(joint_id.uid) if identity == "uid" else None
             if name not in self.joints or name in samples or not state.HasField("present_position"):
                 raise Refusal("Incomplete or duplicate joint-state response")
             position = number(state.present_position.value, "physical position")
@@ -133,7 +138,7 @@ class ReachyRpcClient:
 
 
 class ReachyBridge:
-    def __init__(self, client_factory=ReachyRpcClient, clock=time.monotonic, wall=time.time):
+    def __init__(self, client_factory=ReachyRpcClient, clock=time.monotonic, wall=time.time, network_sink=None):
         self.client_factory, self.clock, self.wall = client_factory, clock, wall
         self.client = None
         self.generation = ""
@@ -156,9 +161,16 @@ class ReachyBridge:
         self.pending_stops=set()
         self.network_selection=None
         self.network_events=[]
+        self.network_sink = network_sink or self.network_events.extend
+        self.network_update = None
 
     def network_notice(self,result,endpoint=''):
-        self.network_events.append(dict(self.output('network'),result=result,network_endpoint=endpoint))
+        self.network_sink([dict(self.output('network'),result=result,network_endpoint=endpoint)])
+
+    def take_network_events(self):
+        events = self.network_events[:]
+        self.network_events.clear()
+        return events
 
     def notice_stop(self,msg):
         generation=msg.get('generation')
@@ -166,16 +178,72 @@ class ReachyBridge:
             if len(self.pending_stops)<8:self.pending_stops.add(generation)
             if generation==self.generation:self.stop_pending.set()
 
-    def ethernet_probe(self,host,port):
-        # Only audited public joint/config discovery, never stiffness or motion.
-        client=self.client_factory(host+':'+str(port))
+    def matches_ethernet_identity(self, joints, version):
+        if not any(name in joints for name in ('neck_yaw','head_yaw','l_shoulder_pitch','r_shoulder_pitch','r_elbow_pitch')):
+            return False
+        profile = getattr(self, 'trainer', None) or self.profile
+        expected = profile.get('joint_fingerprint') or profile.get('expected_joint_fingerprint')
+        return (not expected or expected == fingerprint(joints)) and (not profile.get('expected_version') or profile['expected_version'] == version)
+
+    @staticmethod
+    def has_ethernet_positions(joints, samples):
+        return bool(joints) and samples.keys() == joints.keys() and all(math.isfinite(sample.position) for sample in samples.values())
+
+    def ethernet_probe(self, host, port):
+        # Only audited public joint/config reads, with no stiffness or motion writes.
+        client = self.client_factory(f'{host}:{port}')
         try:
-            joints,version=client.discover()
-            if not any(name in joints for name in ('neck_yaw','head_yaw','l_shoulder_pitch','r_shoulder_pitch','r_elbow_pitch')):return False
-            profile=getattr(self,'trainer',None) or self.profile
-            expected=profile.get('joint_fingerprint') or profile.get('expected_joint_fingerprint')
-            return (not expected or expected==fingerprint(joints)) and (not profile.get('expected_version') or profile['expected_version']==version)
-        finally:client.close()
+            joints, version = client.discover()
+            if not self.matches_ethernet_identity(joints, version) or self.stop_pending.is_set():
+                return False
+            return self.has_ethernet_positions(joints, client.read())
+        finally:
+            client.close()
+
+    def check_startup_stop(self):
+        if self.stop_pending.is_set():
+            raise NetworkSelectionError('Reachy connection cancelled by STOP.')
+
+    def select_network(self, saved, plan):
+        # Keep the saved endpoint as a fallback, but give a wired Reachy time to
+        # obtain IPv4 and publish positions after a cold boot. Each search still
+        # has to finish before any wired endpoint may be selected.
+        self.check_startup_stop()
+        wired = isinstance(plan, dict) and plan.get('ethernet_first') is True and (
+            plan.get('physical_link') is True or bool(plan.get('interfaces')))
+        if not wired:
+            return select('reachy', saved, plan, self.ethernet_probe, stop=self.stop_pending,
+                notify=self.network_notice if isinstance(plan, dict) and 'ethernet_first' in plan else None)
+
+        self.network_notice('CheckingEthernet')
+        deadline = self.clock() + ETHERNET_BOOT_SECONDS
+        waiting = False
+
+        def report(result, endpoint=''):
+            if result in ('EthernetTimeout', 'AmbiguousEthernet'):
+                self.network_notice(result, endpoint)
+
+        while True:
+            result = select('reachy', saved, plan, self.ethernet_probe, stop=self.stop_pending,
+                notify=report, budget=ETHERNET_SEARCH_SECONDS)
+            self.check_startup_stop()
+            if result.source:
+                return result
+            remaining = deadline - self.clock() - ETHERNET_SEARCH_SECONDS
+            if remaining <= 0:
+                self.network_notice('EthernetUnavailable')
+                return result
+            if not waiting:
+                self.network_notice('WaitingForReachyEthernet')
+                waiting = True
+            self.stop_pending.wait(min(ETHERNET_RETRY_SECONDS, remaining))
+            self.check_startup_stop()
+            update = self.network_update
+            if update is not None and update[0] == self.generation:
+                plan = update[1]
+                if not plan.get('physical_link') and not plan.get('interfaces'):
+                    self.network_notice('NoEthernet')
+                    return result
 
     def output(self, kind, request="", result="", message=""):
         self.sequence += 1
@@ -261,19 +329,26 @@ class ReachyBridge:
                 if not isinstance(msg.get("profile", {}), dict):
                     raise Refusal("Invalid reviewed profile")
                 self.profile = dict(msg.get("profile", {}))
-                self.network_selection=select('reachy',msg.get('host'),msg.get('network'),self.ethernet_probe,
-                    stop=self.stop_pending,notify=self.network_notice if (msg.get('network') or {}).get('ethernet_first') is not None else None)
+                self.network_selection = self.select_network(msg.get('host'), msg.get('network'))
+                self.check_startup_stop()
                 self.network_selection.ensure()
                 raw_client=self.client_factory(self.network_selection.endpoint)
                 self.client=CheckedClient(raw_client,self.network_selection) if self.network_selection.source else raw_client
                 self.joints, self.version = self.client.discover()
+                self.check_startup_stop()
                 self.samples = self.client.read()
+                self.check_startup_stop()
+                if self.network_selection.source:
+                    self.network_selection.ensure()
+                    if not self.matches_ethernet_identity(self.joints, self.version) or not self.has_ethernet_positions(self.joints, self.samples):
+                        raise NetworkSelectionError('Reachy identity or joint positions changed during Ethernet startup.')
+                    self.network_notice('EthernetSelected', self.network_selection.endpoint)
                 try:
                     self.validate_profile()
                     self.profile_error = ""
                 except Refusal as exc:
                     self.profile_error = str(exc)
-                return self.network_events+[self.output("state", message=self.profile_error or "Read-only connected; reviewed operator test available")]
+                return self.take_network_events()+[self.output("state", message=self.profile_error or "Read-only connected; reviewed operator test available")]
             if msg.get("generation") != self.generation:
                 raise Refusal("Stale session generation rejected")
             if not self.client and msg.get("op") in ("stop", "release") and not self.ever_commanded:
@@ -349,12 +424,12 @@ class ReachyBridge:
 
         except NetworkSelectionError as exc:
             self.disarmed=True
-            return self.network_events+[self.output('error',request,'Failed',str(exc))]
+            return self.take_network_events()+[self.output('error',request,'Failed',str(exc))]
         except Refusal as exc:
             reply = self.output("result", request, "Rejected", str(exc))
             if request and isinstance(msg, dict) and msg.get("op") == "move" and request not in self.request_cache:
                 self.request_cache[request] = ("move", reply)
-            return [reply]
+            return self.take_network_events()+[reply]
         except Exception:
             # Never serialize a raw RPC/import exception, remote detail, path or input.
             self.disarmed = True
@@ -363,7 +438,7 @@ class ReachyBridge:
             reply = self.output("error", request, "Failed", "Reachy API operation failed; verify connection/runtime and independent stop")
             if request and isinstance(msg, dict) and msg.get("op") in ("move", "stop"):
                 self.request_cache[request] = (msg["op"], reply)
-            return [reply]
+            return self.take_network_events()+[reply]
 
     def poll(self):
         self.samples = self.client.read()
@@ -427,17 +502,19 @@ def emit(replies):
         print(json.dumps(reply, separators=(",", ":"), allow_nan=False), flush=True)
 
 
-def main():
+def main(bridge_factory=None, input_stream=None):
     from reachy_trainer import ReachyTrainerBridge
-    bridge = ReachyTrainerBridge()
+    bridge = (bridge_factory or ReachyTrainerBridge)(network_sink=emit)
+    input_stream = input_stream or sys.stdin
     inbox = queue.PriorityQueue()
     serial = 0
 
     def reader():
         nonlocal serial
         while True:
-            line = sys.stdin.readline(65537)
+            line = input_stream.readline(65537)
             if not line:
+                bridge.stop_pending.set()
                 serial += 1
                 inbox.put((0, serial, None))
                 return
@@ -445,6 +522,14 @@ def main():
                 if len(line) > 65536 or not line.endswith("\n"):
                     raise ValueError()
                 msg = json.loads(line, parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+                if isinstance(msg, dict) and msg.get('op') == 'network_update':
+                    plan = msg.get('network')
+                    generation = msg.get('generation')
+                    if (msg.get('protocol') == PROTOCOL and isinstance(generation, str) and
+                            re.fullmatch(r'[a-fA-F0-9]{32}', generation) and isinstance(plan, dict) and
+                            plan.get('ethernet_first') is True and isinstance(plan.get('interfaces'), list)):
+                        bridge.network_update = (generation, plan)
+                    continue
                 if isinstance(msg,dict) and msg.get('op')=='stop':bridge.notice_stop(msg)
                 stop = isinstance(msg, dict) and msg.get("op") == "stop" and msg.get("generation") == bridge.generation
                 if stop:

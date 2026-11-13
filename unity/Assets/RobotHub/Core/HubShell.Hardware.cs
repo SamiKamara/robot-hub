@@ -87,6 +87,8 @@ namespace RobotHub
             hardwareConnection.prefer_ethernet=GUILayout.Toggle(hardwareConnection.prefer_ethernet,"Check Ethernet first when connecting (recommended)");
             hardwareConnection.ethernet_host=HardwareField("Optional Ethernet endpoint override (blank discovers automatically)",hardwareConnection.ethernet_host);
             GUILayout.Label("Ethernet is verified before the saved endpoint. A direct cable needs compatible IPv4 settings on PC and robot. No connection switching happens during a session.",body);
+            if(hardwareRobot=="reachy" && hardwareConnection.prefer_ethernet)
+                GUILayout.Label("With Ethernet connected, Reachy can take up to two minutes to publish joint positions after power-on.",body);
             hardwareConnection.python=HardwareField("Bridge Python executable (see HardwareBridges/SETUP.md)",hardwareConnection.python);
             if(provider.RequiresCredentials)
             {

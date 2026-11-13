@@ -693,3 +693,13 @@ reply to age by actual elapsed time without changing freshness. Production clock
 handling and grid coverage remain open. No product code/build/profile changed;
 no station/H2-S or Unity managed-poll acceptance follows. See
 [exact evidence](../testing/SPOT_SHORT_MOTION_RESULT_2026-11-12.md).
+
+## 2026-11-13 — Reachy Ethernet cold boot
+
+Use the reference's boot grace period and complete joint-position readback on
+explicit Hub Connect/Start. While physical Ethernet is up, refresh the local
+IPv4 inventory and retry read-only discovery for up to two minutes. A verified
+wired endpoint gets priority over the saved address. STOP cancels startup.
+Reachy uses the public SDK; the robot-side service configuration described by
+the reference is independent of the Hub client. See
+[workflow and provenance](ETHERNET_FIRST.md).

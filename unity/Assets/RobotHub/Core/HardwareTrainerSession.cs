@@ -91,6 +91,7 @@ namespace RobotHub.Hardware
         public string NetworkStatus { get; private set; }="";
         public string Stage => stage;
         public bool Ready { get; private set; }
+        double nextNetworkRefresh;
         public bool Accepting => Ready && !ending && Failure==null && Fresh;
         public double Clock { get; private set; }
         bool Fresh => Clock-lastState<=freshness;
@@ -132,6 +133,7 @@ namespace RobotHub.Hardware
         {
             if(started) throw new InvalidOperationException("Trainer sessions cannot restart.");
             started=true; stage="Connect and verify"; stageStarted=Clock;
+            nextNetworkRefresh = stageStarted + 3;
             try { transport.Start(Context,connection,username,password); }
             catch { Fail("Bridge startup failed; cleanup is required."); }
         }
@@ -163,14 +165,19 @@ namespace RobotHub.Hardware
                 Clock=now;
                 for(int i=0;i<128 && transport.TryRead(out var data);i++) Receive(data);
                 if(!released && transport.Failure!=null) Fail("Hardware service exited or transport failed; stop/ownership are unresolved.");
-                if(!ending && !Ready && Clock-stageStarted>(stage=="Power preparation" ? 40 : 30)) Fail("Trainer startup timed out at "+stage+".");
+                bool waitForReachy = stage == "Connect and verify" && WiredNetwork.WaitForReachy(Context.RobotId, connection.networkPlan);
+                double startupTimeout = waitForReachy ? WiredNetwork.ReachyStartupTimeout : stage == "Power preparation" ? 40 : 30;
+                if(!ending && !Ready && Clock-stageStarted>startupTimeout) Fail("Trainer startup timed out at "+stage+".");
+                if(!ending && waitForReachy)
+                    WiredNetwork.RefreshReachyStartup(connection, Context.Generation.ToString("N"), transport, Clock, ref nextNetworkRefresh);
                 if(!ending && Ready && !Fresh) Fail("Fresh hardware telemetry expired; no automatic restart.");
                 if(!ending && active!=Guid.Empty && State==ActivityState.Executing && Clock-actionStarted>timeout+45)
                     Fail("Trainer command feedback timed out; no automatic retry.");
                 // A Spot snapshot involves four SDK RPCs. Avoid flooding the
                 // proxy while retaining the original state freshness watchdog.
                 double pollInterval=Context.RobotId=="spot" && !ending ? .4 : .2;
-                if(!released && !transport.Exited && !pollOutstanding && Clock-lastPoll>=pollInterval) {
+                if(!released && !transport.Exited && !pollOutstanding && Clock-lastPoll>=pollInterval &&
+                    (Context.RobotId!="reachy" || ending || stage!="Connect and verify")) {
                     pollOutstanding=true; lastPoll=Clock; Send("poll",Guid.Empty);
                 }
             } catch { Fail("Hardware delivery or feedback is invalid; retain STOP and ownership controls."); }

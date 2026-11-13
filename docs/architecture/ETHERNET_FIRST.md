@@ -19,9 +19,16 @@ catalog browsing or a simulator. It does not change motion/lease acceptance.
    verifies the candidate. A responding TCP port alone never establishes a robot.
    Spot uses unauthenticated public RobotId before credentials, matching the
    reviewed serial when present. Reachy verifies known joint names and the
-   reviewed generation/joint fingerprint when available.
-4. A unique verified wired endpoint wins over the saved host. No Ethernet link
-   or no matching robot falls back to the saved host. Multiple matching robots or
+   reviewed generation/joint fingerprint when available, then reads a complete
+   set of finite positions. The selected Reachy passes both checks again on the
+   actual session channel. Reachy's local robot gRPC connections bypass HTTP proxies.
+4. A unique verified wired endpoint wins over the saved host. Reachy with an
+   active physical Ethernet link gets up to two minutes to obtain IPv4 and publish
+   joint positions, with fresh adapter inventory and repeated read-only probes.
+   STOP cancels the wait. No cable uses the saved endpoint immediately. If the
+   cable is unplugged during the wait or no verified robot appears within the
+   startup window, the saved endpoint is used. Spot falls back after its first
+   completed search with no match. Multiple matching robots or
    incomplete/timed-out discovery stops with an endpoint-selection reason.
    The saved host is not overwritten by a transient discovery result.
 5. The connection uses normal identity/readiness/control checks after selection.
@@ -48,6 +55,11 @@ DHCP, DNS, gateway, metric, firewall, robot network or service setting is change
   service-port candidates are the configured port plus 50055 and 3972; each must
   pass robot API verification. They are discovery candidates, not assumptions
   about every device. An explicit verified Ethernet `host:port` can override them.
+  The 2026-11-13 Reachy 1 reference describes an already configured robot-side
+  DHCP/link-local fallback and a NetworkManager dispatcher for the SDK service.
+  Those provisions apply independently of which client connects. Hub requires a
+  working SDK and uses its public gRPC readback. Service maintenance and direct
+  inspection of ROS `/joint_states` belong to the robot/operator setup.
 - Spot's documented factory Ethernet candidate is **10.0.0.3/24**. A separately
   prepared free PC Ethernet address such as **10.0.0.2/24** is an example of a
   compatible setup, subject to the lab's actual network configuration/address
@@ -94,6 +106,12 @@ this new adapter-neutral implementation. Its Unity gRPC code and background
 auto-connect/reconnect behavior were not imported. The existing reference author
 and CC-BY-NC-SA attribution stays in the source/license audit; no old project,
 native DLL, general restart path or second Unity application was added.
+
+The [2026-11-13 reference change](https://github.com/SamiKamara/reachy1-unityproject/commit/35bab2783c40ab704f93d99aac09914401ee7516)
+informed complete position verification and the cancellable cold-boot window.
+Hub implements both in its existing session-owned SDK bridge. Finite SDK
+positions verify API readiness. A fresh gRPC response timestamp alone cannot
+establish that the underlying ROS controller published a new sample.
 
 Spot's [official network configuration](https://support.bostondynamics.com/s/article/spot-network-configuration)
 and [official 5.2.0 payload network documentation](https://dev.bostondynamics.com/docs/payload/configuring_payload_software.html)

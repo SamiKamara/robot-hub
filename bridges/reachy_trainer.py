@@ -144,7 +144,9 @@ class ReachyTrainerBridge(ReachyBridge):
                     self.samples=self.client.read()
                     if not self.held or not self.hold_valid():
                         raise Refusal('Fresh verified multi-joint hold is required before release.')
-                self.client.close(); self.client=None; self.released=True
+                if self.client:
+                    self.client.close()
+                self.client=None; self.released=True
                 return [self.output('released',request,'Completed','Verified hold retained; local channel released.')]
             if self.disarmed or self.stop_pending.is_set() or self.profile_error:
                 raise Refusal('Trainer is stopped, faulted or unreviewed.')

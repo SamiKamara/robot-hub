@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import socket
 import sys
+import time
+from functools import partial
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'HardwareBridges'))
 import numpy
 from bosdyn.client.math_helpers import SE3Pose
@@ -21,14 +23,34 @@ def choose(robot_id,saved,plan,probe,**kwargs):
     primary='169.254.42.1' if robot_id=='reachy' else '10.0.0.3'
     second='169.254.42.3' if robot_id=='reachy' else '10.0.0.4'
     return wired_discovery.select(robot_id,saved,plan,
-        lambda h,p:False if mode=='no-match' else h in ((primary,second) if mode=='ambiguous' else (primary,)) and probe(h,p),
+        lambda h,p:False if mode in ('no-match','cancel-boot') else h in ((primary,second) if mode=='ambiguous' else (primary,)) and probe(h,p),
         route=route,tcp=lambda *args:True,**kwargs)
 reachy_bridge.select=choose;spot_bridge.select=choose
+reachy_bridge.ETHERNET_BOOT_SECONDS=6.0  # Collapse the wait for the no-match fallback fixture.
 for line in sys.stdin:
     msg=json.loads(line)
     if bridge is None:
         robot=msg['robot'];mode=msg['host']
         if robot=='reachy':
+            if mode in ('boot-retry','cancel-boot'):
+                # Exercise the production reader thread, network updates and STOP.
+                from reachy_trainer import ReachyTrainerBridge
+                reachy_bridge.ETHERNET_BOOT_SECONDS=120.0
+                reachy_bridge.ETHERNET_RETRY_SECONDS=.15
+                class WallClock:
+                    now=property(lambda _:time.time())
+                    def __call__(self):
+                        return self.now
+                factory=partial(ReachyTrainerBridge,client_factory=lambda _:FakeClient('unused',WallClock()),wall=time.time)
+                class ReplayInput:
+                    first = line
+                    stream = sys.stdin
+                    def readline(self, size):
+                        if self.first:
+                            initial,self.first=self.first,None
+                            return initial
+                        return self.stream.readline(size)
+                raise SystemExit(reachy_bridge.main(factory,ReplayInput()))
             bridge=reachy_bridge.ReachyBridge(lambda _:FakeClient('unused',clock),clock=clock,wall=clock)
         else:
             sdk=FakeSDK();sdk.ethernet_probe=lambda h,p,profile:True

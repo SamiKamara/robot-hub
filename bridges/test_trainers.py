@@ -1,5 +1,6 @@
 """P09 behavioral/SDK tests. No robot endpoints, credentials or physical passes."""
 import copy
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -131,9 +132,11 @@ class ReachyTests(unittest.TestCase):
     def setUp(self):
         self.clock=Clock();self.client=ReachyFake(self.clock)
         self.bridge=ReachyTrainerBridge(lambda _:self.client,clock=self.clock,wall=self.clock)
-        p=profile('reachy')
+        self.connect_profile(profile('reachy'))
+    def connect_profile(self,p):
+        hardware=json.loads(p['hardware_json']) if 'hardware_json' in p else {}
         self.connect=self.bridge.process(dict(protocol=1,op='connect',generation=GEN,robot='reachy',application='personal-trainer',
-            instance='synthetic',host='never-used:1',profile={},trainer_json=json.dumps(p)))
+            instance='synthetic',host='never-used:1',profile=hardware,trainer_json=json.dumps(p)))
     def op(self,op,request='req',**extra):
         return self.bridge.process(dict(protocol=1,op=op,generation=GEN,**({} if op=='poll' else {'request':request}),**extra))
     def polls(self,n=4):
@@ -142,6 +145,99 @@ class ReachyTests(unittest.TestCase):
         return replies
     def prepare(self):
         self.op('trainer_prepare','prepare');self.polls();self.assertTrue(self.bridge.prepared)
+    def use_reference_profile(self, *, operator_trial=True):
+        self.client=ReachyFake(self.clock)
+        self.bridge=ReachyTrainerBridge(lambda _:self.client,clock=self.clock,wall=self.clock)
+        source=Path(__file__).with_name('trainer-reachy.reference.json').read_text(encoding='utf-8')
+        self.reference_wire=dict(configuration_json=source,hardware_json='{}',operator_trial=operator_trial,
+                                 review_digest=hashlib.sha256((source+'\n{}').encode()).hexdigest())
+    def test_reference_profile_prepares_neutral_and_enables_gesture_without_saved_mapping(self):
+        self.use_reference_profile()
+        self.client.goals['l_elbow_pitch']=-.16
+        self.connect_profile(self.reference_wire)
+        self.assertEqual(self.connect[-1]['kind'],'state')
+        self.assertEqual(self.client.commands,[])
+        self.op('trainer_prepare','prepare')
+        self.assertAlmostEqual(self.client.commands[0]['l_elbow_pitch'],-.16)
+        self.polls(12)
+        self.assertTrue(self.bridge.prepared)
+        self.assertEqual(self.client.commands[-1]['l_elbow_pitch'],0)
+        self.assertEqual(self.gesture('start')[0]['result'],'GestureStarted')
+        self.assertAlmostEqual(self.client.commands[-1]['l_elbow_pitch'],-.12)
+    def test_reference_profile_does_not_start_on_unsupported_mapping_or_generation(self):
+        for mismatch in ('generation','joint'):
+            with self.subTest(mismatch=mismatch):
+                self.use_reference_profile()
+                if mismatch=='generation':
+                    self.client.version='reachy1-generation-2021'
+                else:
+                    self.client.names.pop('l_elbow_pitch')
+                self.connect_profile(self.reference_wire)
+                self.assertEqual(self.connect[-1]['kind'],'error')
+                self.assertEqual(self.op('trainer_prepare','prepare')[0]['result'],'Rejected')
+                self.assertEqual(self.client.commands,[])
+    def test_modified_reference_and_participant_use_are_rejected(self):
+        for changed in (True,False):
+            with self.subTest(changed=changed):
+                self.use_reference_profile(operator_trial=changed)
+                wire=self.reference_wire
+                if changed:
+                    wire['configuration_json']=wire['configuration_json'].replace('0.30','0.31')
+                    wire['review_digest']=hashlib.sha256((wire['configuration_json']+'\n{}').encode()).hexdigest()
+                self.connect_profile(wire)
+                self.assertEqual(self.connect[-1]['kind'],'error')
+                self.assertEqual(self.client.commands,[])
+    def test_reference_fingerprint_is_pinned_for_session(self):
+        self.use_reference_profile();self.connect_profile(self.reference_wire)
+        self.prepare();count=len(self.client.commands)
+        self.client.names['l_elbow_pitch']=20
+        self.assertTrue(any(r['kind']=='error' for r in self.polls(1)))
+        self.assertEqual(len(self.client.commands),count)
+    def gesture(self,op,request='speech'):
+        return self.op('speech_gesture_'+op,request,deadline=self.clock()+2)
+    def test_speech_gesture_alternates_then_returns_without_recording_exercise(self):
+        self.prepare()
+        self.assertEqual(self.gesture('start')[0]['result'],'GestureStarted')
+        self.assertEqual(self.op('trainer_action','blocked',preset='front_reach')[0]['result'],'Rejected')
+        self.assertGreater(self.client.commands[-1]['l_elbow_pitch'],self.client.commands[-1]['r_elbow_pitch'])
+        self.polls(8);self.gesture('renew');self.polls(7)
+        self.assertGreater(self.client.commands[-1]['r_elbow_pitch'],self.client.commands[-1]['l_elbow_pitch'])
+        self.gesture('end');self.gesture('renew')
+        self.assertTrue(any(r['result']=='GestureEnded' for r in self.polls(8)))
+        self.assertEqual(self.client.positions,{n:0 for n in self.client.names})
+        self.assertIsNone(self.bridge.last_completed)
+        self.assertEqual(self.op('trainer_action','next',preset='front_reach')[0]['result'],'Accepted')
+    def test_speech_gesture_lease_expires_and_old_requests_cannot_reopen(self):
+        self.prepare();self.gesture('start');self.polls(25)
+        self.assertIsNone(self.bridge.speech_gesture)
+        count=len(self.client.commands)
+        self.gesture('start');self.gesture('renew');self.polls()
+        self.assertEqual(count,len(self.client.commands))
+        self.assertEqual(self.op('speech_gesture_start','expired',deadline=self.clock()-.1)[0]['result'],'GestureUnavailable')
+    def test_speech_gesture_stop_holds_instead_of_returning_or_looping(self):
+        self.prepare();self.gesture('start');self.polls(2)
+        pose=dict(self.client.positions)
+        self.assertNotEqual(pose,{n:0 for n in pose})
+        self.bridge.stop_pending.set()
+        self.op('stop','stop');self.gesture('end');self.gesture('renew')
+        self.assertTrue(any(r['result']=='StopVerified' for r in self.polls(8)))
+        self.assertIsNone(self.bridge.speech_gesture)
+        self.assertEqual(self.client.commands[-1],pose)
+        self.assertEqual(self.op('release','release')[0]['kind'],'released')
+    def test_speech_gesture_requires_rest_and_separate_participant_acceptance(self):
+        self.prepare()
+        p=self.bridge.trainer
+        p['speech_gestures']=False
+        self.assertEqual(self.gesture('start')[0]['result'],'GestureUnavailable')
+        p['speech_gestures']=True
+        self.client.positions['l_elbow_pitch']=self.client.goals['l_elbow_pitch']=.2
+        self.assertEqual(self.gesture('start')[0]['result'],'GestureUnavailable')
+        self.client.positions['l_elbow_pitch']=self.client.goals['l_elbow_pitch']=0
+        p.update(operator_trial=False,accepted_digest=digest(p),accepted_actions=['elbow-preset'])
+        self.assertEqual(self.gesture('start')[0]['result'],'GestureUnavailable')
+        self.assertEqual(len(self.client.commands),1)
+        p['accepted_actions'].append('speech-gesture')
+        self.assertEqual(self.gesture('start')[0]['result'],'GestureStarted')
     def test_readonly_connect_does_not_prepare_or_move(self):
         self.assertFalse(self.bridge.prepared);self.assertEqual(self.client.commands,[])
     def test_one_start_prepares_stiffness_and_fresh_hold(self):

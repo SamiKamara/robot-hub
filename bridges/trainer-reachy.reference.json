@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "robot": "reachy",
+  "context": "Reachy 2023 upper-body trainer using the Reachy 1 reference neutral pose and joint directions",
+  "reference_profile": true,
+  "expected_version": "reachy1-generation-2023",
+  "units": "rad",
+  "cleanup": "hold",
+  "allow_stiffness": true,
+  "speech_gestures": true,
+  "freshness": 1.5,
+  "timeout": 20.0,
+  "tolerance": 0.025,
+  "stop_tolerance": 0.025,
+  "stop_interval": 0.1,
+  "stop_samples": 3,
+  "joints": [
+    {"name":"l_shoulder_pitch","minimum":-0.95,"maximum":0.30,"rest":0,"span":-0.40,"rate":0.30,"maximum_delta":0.95},
+    {"name":"r_shoulder_pitch","minimum":-0.95,"maximum":0.30,"rest":0,"span":-0.40,"rate":0.30,"maximum_delta":0.95},
+    {"name":"l_shoulder_roll","minimum":-0.30,"maximum":0.95,"rest":0,"span":0.42,"rate":0.30,"maximum_delta":0.95},
+    {"name":"r_shoulder_roll","minimum":-0.95,"maximum":0.30,"rest":0,"span":-0.42,"rate":0.30,"maximum_delta":0.95},
+    {"name":"l_elbow_pitch","minimum":-1.75,"maximum":0.08,"rest":0,"span":-0.60,"rate":0.30,"maximum_delta":1.75},
+    {"name":"r_elbow_pitch","minimum":-1.75,"maximum":0.08,"rest":0,"span":-0.60,"rate":0.30,"maximum_delta":1.75}
+  ]
+}

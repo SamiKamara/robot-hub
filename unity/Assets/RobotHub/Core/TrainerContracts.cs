@@ -15,6 +15,13 @@ namespace RobotHub
         bool Resume();
         bool Skip();
     }
+    public interface ISpeechGestureMotion
+    {
+        bool SpeechGestureBusy { get; }
+        bool BeginSpeechGesture();
+        void RenewSpeechGesture();
+        void EndSpeechGesture();
+    }
     public interface ITrainerRuntime
     {
         SessionContext Context { get; }

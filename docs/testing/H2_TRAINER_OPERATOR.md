@@ -62,6 +62,16 @@ release. Missing/changed joints, compliance, stale timestamps, bounds violations
 or uncertain RPC delivery must lock motion. Compare reference operation with
 new integrated Hub results; the reference does not constitute an H2 pass.
 
+For an operator startup with the built-in Reachy 2023 profile, the startup
+prepares Neutral Arms and enables speech gestures automatically. To qualify a
+custom participant profile, enable `"speech_gestures": true` in that calibrated
+profile and save its review. Begin at the calibrated resting pose
+and use **Just talk** with voice on. Observe the alternating arm gestures and
+verified return to rest, then request a demo. In separate sessions, interrupt
+playback and use STOP during an active gesture. Confirm STOP holds the measured
+pose and that no gesture resumes. Record `speech-gesture` as a distinct physical
+action in the H2 evidence for this profile.
+
 ## Spot H2-S
 
 For `native_fixed_40cm`, verify CENTER capture, fixed +/-0.40 m side goals under

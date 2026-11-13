@@ -1,5 +1,10 @@
 # Reachy → Personal Trainer Software
 
+2026-11-13 owner update: the normal Hardware trainer starts with one click,
+using the included Reachy 2023 profile and SDK, and automatically prepares the
+arms and enables conversational gestures. Custom/participant profiles remain
+available. See [one-click startup](../../../../../docs/testing/REACHY_ONE_CLICK_2026-11-13.md).
+
 P09 clarification 2026-10-25: the owner's working reference is a technical
 foundation for continuing the complete physical adapter/catalog/routine and
 streamlined startup/cleanup implementation now. Missing current-Hub H1-R does

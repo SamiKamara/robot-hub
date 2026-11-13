@@ -49,7 +49,7 @@ namespace RobotHub.Hardware
         public void EnableVoice(IAudioProvider audio,bool automatic=false,ISpeechOutput outputDevice=null,IAudioInput inputDevice=null)
         {
             if(disposed || Voice!=null || Dialogue==null || Dialogue.Busy || !Adapter.Accepting) { audio.Dispose(); return; }
-            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform,outputDevice,inputDevice);
+            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform,outputDevice,inputDevice,Adapter as ISpeechGestureMotion);
             Voice.SetAutomaticListening(automatic);
         }
         public void DisableVoice()
@@ -75,6 +75,10 @@ namespace RobotHub.Hardware
         readonly Func<double> clock;
         readonly string evidence;
         readonly Dictionary<string,string> terminal=new Dictionary<string,string>();
+        Guid speechGestureRequest;
+        double nextGestureRenew,gestureReplyDeadline;
+        bool gestureStarted,gestureEnding;
+        protected bool GestureBusy => speechGestureRequest!=Guid.Empty && !ending;
         Guid stageRequest,active,pauseRequest,stopRequest,releaseRequest;
         long sequence=-1;
         double stageStarted,lastState=double.NegativeInfinity,lastPoll=double.NegativeInfinity,actionStarted;
@@ -90,6 +94,7 @@ namespace RobotHub.Hardware
         public string Summary { get; private set; }="";
         public string NetworkStatus { get; private set; }="";
         public string Stage => stage;
+        public bool OperatorTrial => connection.trainer.operator_trial;
         public bool Ready { get; private set; }
         double nextNetworkRefresh;
         public bool Accepting => Ready && !ending && Failure==null && Fresh;
@@ -166,11 +171,14 @@ namespace RobotHub.Hardware
                 for(int i=0;i<128 && transport.TryRead(out var data);i++) Receive(data);
                 if(!released && transport.Failure!=null) Fail("Hardware service exited or transport failed; stop/ownership are unresolved.");
                 bool waitForReachy = stage == "Connect and verify" && WiredNetwork.WaitForReachy(Context.RobotId, connection.networkPlan);
-                double startupTimeout = waitForReachy ? WiredNetwork.ReachyStartupTimeout : stage == "Power preparation" ? 40 : 30;
+                double startupTimeout = waitForReachy ? WiredNetwork.ReachyStartupTimeout : stage == "Power preparation" ? 40 :
+                    stage == "Prepare reviewed joints" && connection.trainer.UsesReachyReference ? 45 : 30;
                 if(!ending && !Ready && Clock-stageStarted>startupTimeout) Fail("Trainer startup timed out at "+stage+".");
                 if(!ending && waitForReachy)
                     WiredNetwork.RefreshReachyStartup(connection, Context.Generation.ToString("N"), transport, Clock, ref nextNetworkRefresh);
                 if(!ending && Ready && !Fresh) Fail("Fresh hardware telemetry expired; no automatic restart.");
+                if(GestureBusy && (!gestureStarted || gestureEnding) && Clock>gestureReplyDeadline)
+                    Fail("Reachy speech gesture feedback timed out. Verified STOP is required.");
                 if(!ending && active!=Guid.Empty && State==ActivityState.Executing && Clock-actionStarted>timeout+45)
                     Fail("Trainer command feedback timed out; no automatic retry.");
                 // A Spot snapshot involves four SDK RPCs. Avoid flooding the
@@ -244,6 +252,12 @@ namespace RobotHub.Hardware
                 stopVerified=true; if(Failure==null) State=ActivityState.Stopped; return;
             }
             if(ending) return;
+            if(id==speechGestureRequest) {
+                if(data.result=="GestureStarted") gestureStarted=true;
+                else if(data.result=="GestureEnded" || data.result=="GestureUnavailable") speechGestureRequest=Guid.Empty;
+                else Fail("Unexpected Reachy speech gesture feedback. Verified STOP is required.");
+                return;
+            }
             if(terminal.ContainsKey(data.request)) return;
             if(Context.RobotId=="spot" && id==active && data.result=="Unavailable" &&
                 (data.code=="body_center" || data.code=="body_unsettled" || data.code=="body_clearance" || data.code=="body_grid_unavailable")) {
@@ -280,7 +294,7 @@ namespace RobotHub.Hardware
         }
         public bool Execute(SessionContext context,string command)
         {
-            if(!Accepting || !Context.Matches(context) || State!=ActivityState.Idle || active!=Guid.Empty || !Commands.Any(c=>c.Id==command)) return false;
+            if(!Accepting || !Context.Matches(context) || State!=ActivityState.Idle || active!=Guid.Empty || GestureBusy || !Commands.Any(c=>c.Id==command)) return false;
             active=Guid.NewGuid(); Phase=ActionPhase.Accepted; State=ActivityState.Executing; actionStarted=Clock;
             Feedback="Waiting for the trainer action.";
             try { actuationPossible=true; Send("trainer_action",active,command); return true; }
@@ -301,10 +315,40 @@ namespace RobotHub.Hardware
         public bool Skip()
         {
             if(!Accepting) return false;
+            if(GestureBusy) { EndGesture(); return Accepting; }
             if(State==ActivityState.Idle && active==Guid.Empty) return true;
             active=Guid.Empty; segmentToken=null; pauseRequest=Guid.NewGuid(); skipPending=true; Held=false;
             Phase=ActionPhase.Interrupted; State=ActivityState.Paused;
             try { Send("trainer_skip",pauseRequest); return true; } catch { Fail("Skip hold delivery is uncertain."); return false; }
+        }
+        void SendGesture(string operation)
+        {
+            var command=new HardwareRequest { op=operation,generation=Context.Generation.ToString("N"),request=speechGestureRequest.ToString("N"),
+                deadline=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0+2 };
+            TraceEvent("request",command:command);
+            transport.Send(command);
+        }
+        protected bool BeginGesture()
+        {
+            if(!Accepting || !connection.trainer.AllowsSpeechGestures || GestureBusy || State!=ActivityState.Idle || active!=Guid.Empty) return false;
+            speechGestureRequest=Guid.NewGuid(); gestureStarted=false; gestureEnding=false;
+            nextGestureRenew=Clock+.5; gestureReplyDeadline=Clock+5;
+            try { SendGesture("speech_gesture_start"); return true; }
+            catch { Fail("Speech gesture delivery is uncertain. Verified STOP is required."); return false; }
+        }
+        protected void RenewGesture()
+        {
+            if(!Accepting || !GestureBusy || !gestureStarted || gestureEnding || Clock<nextGestureRenew) return;
+            nextGestureRenew=Clock+.5;
+            try { SendGesture("speech_gesture_renew"); }
+            catch { Fail("Speech gesture renewal failed. Verified STOP is required."); }
+        }
+        protected void EndGesture()
+        {
+            if(!GestureBusy || gestureEnding) return;
+            gestureEnding=true; gestureReplyDeadline=Clock+12;
+            try { SendGesture("speech_gesture_end"); }
+            catch { Fail("Speech gesture stop delivery is uncertain. Verified STOP is required."); }
         }
         protected bool ReleaseStep()
         {
@@ -359,9 +403,13 @@ namespace RobotHub.Hardware
         }
         public void Dispose() { Stop(); Cleanup(); }
     }
-    sealed class ReachyTrainerAdapter : HardwareTrainerAdapter, IExerciseSession
+    sealed class ReachyTrainerAdapter : HardwareTrainerAdapter, IExerciseSession, ISpeechGestureMotion
     {
         public string LastCompletedExerciseId => LastExercise;
+        bool ISpeechGestureMotion.SpeechGestureBusy => GestureBusy;
+        bool ISpeechGestureMotion.BeginSpeechGesture() => BeginGesture();
+        void ISpeechGestureMotion.RenewSpeechGesture() => RenewGesture();
+        void ISpeechGestureMotion.EndSpeechGesture() => EndGesture();
         public ReachyTrainerAdapter(SessionContext c,HardwareConnection p,IHardwareTransport t,Func<double> clock,string evidence):base(c,p,t,clock,evidence) { }
     }
     sealed class SpotTrainerAdapter : HardwareTrainerAdapter, IWalkingSession, IPaceControl, ISequencedSimulation

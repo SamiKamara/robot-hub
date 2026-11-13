@@ -59,6 +59,12 @@ namespace RobotHub.Hardware
             public string op="network_update", generation;
             public HardwareNetworkPlan network;
         }
+        [Serializable] sealed class GestureWire
+        {
+            public int protocol=1;
+            public string op,generation,request;
+            public double deadline;
+        }
         [Serializable] sealed class ManualWire {
             public int protocol=1;
             public string op,generation,request,mode;
@@ -129,6 +135,8 @@ namespace RobotHub.Hardware
             if (process == null || process.HasExited || outgoing.Count >= 64) { failed = true; throw new InvalidOperationException("Bridge unavailable."); }
             outgoing.Enqueue(request.op=="connect" ? connectLine : request.op=="network_update" ? JsonUtility.ToJson(new NetworkUpdateWire {
                 generation=request.generation,network=request.network
+            }) : request.op.StartsWith("speech_gesture_",StringComparison.Ordinal) ? JsonUtility.ToJson(new GestureWire {
+                op=request.op,generation=request.generation,request=request.request,deadline=request.deadline
             }) : request.op=="manual" ? JsonUtility.ToJson(new ManualWire {
                 op=request.op,generation=request.generation,request=request.request,mode=request.mode,
                 forward=request.forward,left=request.left,turn=request.turn,sequence=request.sequence,deadline=request.deadline

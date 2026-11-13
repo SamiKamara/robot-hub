@@ -703,3 +703,21 @@ wired endpoint gets priority over the saved address. STOP cancels startup.
 Reachy uses the public SDK; the robot-side service configuration described by
 the reference is independent of the Hub client. See
 [workflow and provenance](ETHERNET_FIRST.md).
+
+## 2026-11-13 — Reachy conversational speech gestures
+
+The owner requested Reachy 1-style arm gestures in simulation and on the
+physical trainer. Drive the gestures from actual conversational playback.
+Keep exercise announcements sequential and bind physical gesture motion to the
+calibrated trainer profile, verified rest and the existing STOP/hold contract.
+Record physical gesture acceptance separately for participant mode.
+[Implementation](P09_IMPLEMENTATION.md#speech-gestures)
+
+## 2026-11-13 — Default Reachy hardware setup
+
+The owner requested normal hardware startup with arms and speech gestures from
+one Hub launch, based on the working Reachy 1 project. Include a packaged SDK,
+the reference neutral/directions and a bounded Reachy 2023 profile. Bind the
+joint map automatically from actual readback at startup. A custom saved profile
+can still override the default. Keep H2 evidence for participant use distinct
+from ordinary operation. [Implementation and tests](../testing/REACHY_ONE_CLICK_2026-11-13.md).

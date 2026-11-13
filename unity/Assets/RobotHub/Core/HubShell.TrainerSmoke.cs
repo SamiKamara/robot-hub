@@ -22,8 +22,17 @@ namespace RobotHub
                     stand_only=true,power_on_reviewed=true,reviewed=true,identity_reviewed=true,stop_reviewed=true,estop_verified=true,
                     stop_mode="safe_power_off",stop_velocity_tolerance=.001,stop_samples=2,
                     estop_config_id="synthetic-config",estop_endpoint_id="synthetic-independent-estop" } };
-                config.trainer.configuration_json=File.ReadAllText(Path.Combine(root,"HardwareBridges","trainer-fixture-"+robot+".json"));
-                config.trainer.Review(config.profile);
+                if(robot=="reachy") {
+                    config.host=""; config.python="";
+                    Robots.Reachy.ReachyProvider.PrepareTrainerConnection(config,root);
+                    if(config.host!=Robots.Reachy.ReachyProvider.DefaultEndpoint || !config.trainer.UsesReachyReference ||
+                        !config.trainer.AllowsSpeechGestures || config.python!=Path.Combine(root,"HardwareBridges","ReachyPython","python.exe"))
+                        throw new Exception("Packaged Reachy defaults require an existing profile or Python installation.");
+                    config.python=args[python+1]; // This fixture also imports the isolated Spot SDK.
+                } else {
+                    config.trainer.configuration_json=File.ReadAllText(Path.Combine(root,"HardwareBridges","trainer-fixture-spot.json"));
+                    config.trainer.Review(config.profile);
+                }
                 hardwareConnection=config;hardwareRobot=robot;liveProvider=false;
                 var context=new SessionContext(robot,navigation.Application.Id,config.instance,Backend.Hardware);
                 coordinator.Start(()=>new HardwareTrainerSession(context,config,new HardwareProcessTransport(Path.Combine(root,"TestServices/trainer_fixture.py")),()=>Time.realtimeSinceStartupAsDouble));
@@ -33,6 +42,28 @@ namespace RobotHub
                 if(hardwareTrainer?.Adapter.Accepting!=true) throw new Exception("Packaged "+robot+" startup failed: "+hardwareTrainer?.Adapter.Failure+" "+sessionError);
                 var trainer=hardwareTrainer;
                 if(capture>=0) { yield return new WaitForEndOfFrame();ScreenCapture.CaptureScreenshot(Path.Combine(args[capture+1],"p09-"+robot+"-ready.png"));yield return null; }
+                if(robot=="reachy") {
+                    var output=new RoutineVoiceChecks.Output();
+                    trainer.EnableVoice(new RoutineVoiceChecks.Audio { Immediate=true,PcmBytes=SpeechPcm.Rate*4 },outputDevice:output);
+                    if(!trainer.Dialogue.Submit("just talk")) throw new Exception("Packaged Reachy speech gesture could not start a turn.");
+                    var gesture=(ISpeechGestureMotion)trainer.Adapter;
+                    deadline=Time.realtimeSinceStartupAsDouble+5;
+                    while(!gesture.SpeechGestureBusy && trainer.Adapter.Failure==null && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
+                    if(!gesture.SpeechGestureBusy || !output.Playing) throw new Exception("Packaged Reachy gesture did not follow audio start.");
+                    double audioEnds=Time.realtimeSinceStartupAsDouble+2.1;
+                    deadline=Time.realtimeSinceStartupAsDouble+1.5;
+                    while(!trainer.Adapter.Summary.Contains("l_elbow_pitch=-0.12000") && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
+                    if(!trainer.Adapter.Summary.Contains("l_elbow_pitch=-0.12000"))
+                        throw new Exception("Packaged Reachy bridge did not produce a measured gesture pose: "+trainer.Adapter.Summary+" "+trainer.Adapter.Failure);
+                    while(Time.realtimeSinceStartupAsDouble<audioEnds) yield return null;
+                    output.Playback[0].SetResult(true);
+                    deadline=Time.realtimeSinceStartupAsDouble+12;
+                    while((gesture.SpeechGestureBusy || trainer.Dialogue.Busy) && trainer.Adapter.Failure==null && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
+                    if(gesture.SpeechGestureBusy || trainer.Dialogue.Busy || trainer.Adapter.Failure!=null || !trainer.Adapter.Summary.Contains("l_elbow_pitch=0.00000"))
+                        throw new Exception("Packaged Reachy gesture did not settle: "+trainer.Adapter.Failure);
+                    trainer.DisableVoice();
+                    Debug.Log("HUB_P09_CASE_PASS: reachy/speech gesture and return");
+                }
                 string[] requests=robot=="reachy" ? new[]{"micro-break","repeat","show side_reach","show front_reach","celebrate"} :
                     new[]{"walk one round","pushups 3","celebrate"};
                 foreach(string text in requests) {
@@ -52,7 +83,7 @@ namespace RobotHub
                 if(!ended || coordinator.Active!=null) throw new Exception("Packaged trainer Closing cleanup failed: "+robot+" "+trainer.Adapter.Failure+" "+sessionError);
                 Debug.Log("HUB_P09_CASE_PASS: "+robot+"/Closing stop and release");
             }
-            Debug.Log("HUB_P09_PACKAGED_PASS: both real trainer bridges/neutral Unity runtime; SDK doubles with sockets disabled; no physical robots or cloud/audio.");
+            Debug.Log("HUB_P09_PACKAGED_PASS: both real trainer bridges, SDK and audio doubles with sockets disabled.");
         }
     }
 }

@@ -33,6 +33,7 @@ namespace RobotHub
         {
             if(hardwareRobot==navigation.Robot.Id && hardwareConnection!=null) return;
             hardwareRobot=navigation.Robot.Id; hardwareConnection=hardwareSettings.Load(hardwareRobot);
+            if(hardwareRobot=="reachy") Robots.Reachy.ReachyProvider.SetDefaultConnection(hardwareConnection,Path.GetDirectoryName(Application.dataPath));
             hardwareNumbers.Clear(); robotPassword=""; numericError=null;
         }
         void StartHardware()

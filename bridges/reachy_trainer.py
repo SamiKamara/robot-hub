@@ -5,8 +5,9 @@ does not import the simulator rest/angles or the reference's service restart UI.
 """
 import json
 import math
+from pathlib import Path
 from reachy_bridge import ReachyBridge, ReachyRpcClient, Refusal, fingerprint, RPC_TIMEOUT
-from trainer_profile import REACHY_ACTIONS, ProfileError, validate, admitted, finite, load_wire
+from trainer_profile import REACHY_ACTIONS, ProfileError, validate, admitted, digest, finite, load_wire
 
 # Independent authored pose sequence, in fractions of each calibrated span.
 CATALOG = {
@@ -17,6 +18,16 @@ CATALOG = {
     'front_reach': ({'l_shoulder_pitch':1,'r_shoulder_pitch':1,'l_elbow_pitch':.3,'r_elbow_pitch':.3},{},),
     'celebrate': ({'l_shoulder_roll':.4,'r_shoulder_roll':.4,'l_elbow_pitch':.7,'r_elbow_pitch':.7},{},),
 }
+
+SPEECH_GESTURE_POSES = (
+    {'l_elbow_pitch': .30, 'l_shoulder_pitch': .12, 'r_elbow_pitch': .06},
+    {'r_elbow_pitch': .30, 'r_shoulder_pitch': .12, 'l_elbow_pitch': .06},
+)
+SPEECH_GESTURE_MAX_OFFSET = .12  # Protocol ceilings, within reviewed joint limits.
+SPEECH_GESTURE_MAX_RATE = .15
+SPEECH_GESTURE_MAX_SECONDS = 45.0
+SPEECH_GESTURE_LEASE_SECONDS = 2.5
+ARM_JOINTS = {name for motion in CATALOG.values() for pose in motion for name in pose}
 
 
 class TrainerRpcClient(ReachyRpcClient):
@@ -45,12 +56,23 @@ class ReachyTrainerBridge(ReachyBridge):
         self.last_completed=None
         self.trainer_seen={}
         self.identity_invalid=False
+        self.connected_fingerprint=None
+        self.reference_profile=False
+        self.speech_gesture=None
+        self.last_gesture_request=None
+        self.last_gesture_deadline=0.
 
     def validate_profile(self):
         if self.trainer is None:
             return super().validate_profile()
         p=validate(self.trainer,'reachy')
-        if p.get('expected_version')!=self.version or 'unknown' in self.version or p.get('joint_fingerprint')!=fingerprint(self.joints):
+        if type(p.get('speech_gestures', False)) is not bool:
+            raise Refusal('Speech gestures must be enabled or disabled in the reviewed profile.')
+        observed=fingerprint(self.joints)
+        if self.reference_profile and p.get('expected_version')!=self.version:
+            raise Refusal('The built-in profile requires a Reachy 2023 SDK endpoint.')
+        if (p.get('expected_version')!=self.version or 'unknown' in self.version or
+                not self.reference_profile and p.get('joint_fingerprint')!=observed):
             raise Refusal('Reachy identity/joint mapping changed; review this calibration.')
         if p.get('units')!='rad' or p.get('cleanup')!='hold' or type(p.get('allow_stiffness')) is not bool:
             raise Refusal('Review radian mapping, stiffness startup and measured hold cleanup.')
@@ -68,10 +90,15 @@ class ReachyTrainerBridge(ReachyBridge):
                     joint['minimum']<=joint['rest']+joint['span']<=joint['maximum']):
                 raise Refusal('Physical joint targets/rates do not fit the reviewed envelope.')
             calibration[joint['name']]=joint
-        required={name for motion in CATALOG.values() for pose in motion for name in pose}
-        if not required<=set(calibration):
+        if not ARM_JOINTS<=calibration.keys():
             raise Refusal('Required exercise joints are absent from the calibration.')
         self.calibration=calibration
+        self.connected_fingerprint=observed
+
+    def matches_ethernet_identity(self, joints, version):
+        if self.reference_profile and not ARM_JOINTS<=joints.keys():
+            return False
+        return super().matches_ethernet_identity(joints,version)
 
     def control_ready(self):
         if self.trainer is None:
@@ -97,8 +124,12 @@ class ReachyTrainerBridge(ReachyBridge):
             msg=dict(msg)
             try:
                 self.trainer=validate(load_wire(msg.pop('trainer_json'),msg.get('profile',{})),'reachy')
+                self.reference_profile=self.trainer.get('reference_profile') is True
+                if self.reference_profile:
+                    self.verify_reference_profile()
             except Exception:
                 self.trainer=None
+                self.reference_profile=False
                 # Bind a cleanable read-only generation but never enable trainer work.
                 msg.pop('trainer_json',None); msg['profile']={}
                 replies=super().process(msg)
@@ -107,7 +138,12 @@ class ReachyTrainerBridge(ReachyBridge):
             return super().process(msg)
         op=msg.get('op') if isinstance(msg,dict) else None
         if op=='connect':
-            return super().process(msg)
+            replies=super().process(msg)
+            if self.reference_profile and self.profile_error and replies[-1]['kind']=='state':
+                return replies[:-1]+[self.output('error',result='Failed',message=self.profile_error)]
+            return replies
+        if op in ('speech_gesture_start','speech_gesture_renew','speech_gesture_end'):
+            return self.process_speech_gesture(msg)
         if op not in ('trainer_prepare','trainer_action','trainer_pause','trainer_resume','trainer_skip','stop','release','poll'):
             return [self.output('result',msg.get('request',''),'Rejected','Use the bounded trainer action contract.')]
         request=msg.get('request','')
@@ -133,7 +169,7 @@ class ReachyTrainerBridge(ReachyBridge):
             if len(self.trainer_seen)>256:
                 raise Refusal('Trainer request limit reached; end the session.')
             if op=='stop':
-                self.disarmed=True; self.prepared=False; self.work=None; self.stop_pending.clear()
+                self.disarmed=True; self.prepared=False; self.work=None; self.speech_gesture=None; self.stop_pending.clear()
                 if not self.ever_commanded:
                     return [self.output('result',request,'ReadOnlyClosed','No preparation or motion was sent.')]
                 self.start_hold(request,'stop')
@@ -150,6 +186,8 @@ class ReachyTrainerBridge(ReachyBridge):
                 return [self.output('released',request,'Completed','Verified hold retained; local channel released.')]
             if self.disarmed or self.stop_pending.is_set() or self.profile_error:
                 raise Refusal('Trainer is stopped, faulted or unreviewed.')
+            if self.speech_gesture:
+                raise Refusal('Speech gesture must settle before another trainer operation.')
             self.samples=self.client.read()
             if op=='trainer_prepare':
                 if self.prepared or self.ever_commanded or not self.calibration or not all(self.valid_sample(n,False) for n in self.calibration):
@@ -182,29 +220,116 @@ class ReachyTrainerBridge(ReachyBridge):
         except (Refusal,ProfileError) as error:
             if op=='poll':
                 self.disarmed=True;self.prepared=False;self.work=None
+                self.speech_gesture=None
                 return [self.output('error',request,'Failed','Measured Reachy readiness was lost; STOP and a new session are required.')]
             return [self.output('result',request,'Rejected',str(error))]
         except Exception:
             self.disarmed=True; self.prepared=False; self.work=None
+            self.speech_gesture=None
             return [self.output('error',request,'Failed','Reachy trainer delivery/readback is uncertain; verified STOP is required.')]
+
+    def process_speech_gesture(self, msg):
+        request=msg.get('request','')
+        op=msg['op']
+        try:
+            if (set(msg)-{'protocol','op','generation','request','deadline'} or msg.get('protocol')!=1 or
+                    msg.get('generation')!=self.generation or not isinstance(request,str) or not 1<=len(request)<=128):
+                return []
+            gesture=self.speech_gesture
+            if op=='speech_gesture_end':
+                if gesture and gesture['request']==request:
+                    gesture['ending']=True
+                return []
+            remaining=msg.get('deadline',0)-self.wall() if finite(msg.get('deadline')) else 0
+            if op=='speech_gesture_renew':
+                if gesture and gesture['request']==request and not gesture['ending'] and self.clock()<gesture['lease'] and 0<remaining<=SPEECH_GESTURE_LEASE_SECONDS:
+                    gesture['lease']=min(gesture['expires'],self.clock()+remaining)
+                return []
+            if request==self.last_gesture_request:
+                return []
+            p=self.trainer
+            admitted=p.get('speech_gestures') is True and (p['operator_trial'] or
+                p.get('accepted_digest')==digest(p) and 'speech-gesture' in p['accepted_actions'])
+            if (not admitted or not 0<remaining<=SPEECH_GESTURE_LEASE_SECONDS or msg['deadline']<=self.last_gesture_deadline or gesture or self.work or self.hold or
+                    not self.prepared or self.disarmed or self.stop_pending.is_set() or self.profile_error):
+                return [self.output('result',request,'GestureUnavailable')]
+            self.samples=self.client.read()
+            remaining=msg['deadline']-self.wall()
+            if not 0<remaining<=SPEECH_GESTURE_LEASE_SECONDS or self.stop_pending.is_set() or not self.control_ready() or not all(self.at_gesture_rest(n) for n in self.calibration):
+                return [self.output('result',request,'GestureUnavailable')]
+            now=self.clock()
+            self.speech_gesture=dict(request=request,lease=now+remaining,expires=now+SPEECH_GESTURE_MAX_SECONDS,
+                                     ending=False,index=0,returning=False)
+            self.last_gesture_request=request
+            self.last_gesture_deadline=msg['deadline']
+            self.held=False
+            if not self.dispatch_gesture_pose():
+                self.speech_gesture=None
+                return [self.output('result',request,'GestureUnavailable')]
+            return [self.output('result',request,'GestureStarted')]
+        except Refusal:
+            if self.speech_gesture is None:
+                return [self.output('result',request,'GestureUnavailable')]
+            return self.gesture_fault(request)
+        except Exception:
+            return self.gesture_fault(request)
+
+    def at_gesture_rest(self, name):
+        sample=self.samples[name]
+        tolerance=self.trainer['stop_tolerance']
+        rest=self.calibration[name]['rest']
+        return sample.goal is not None and abs(sample.position-rest)<=tolerance and abs(sample.goal-rest)<=tolerance
+
+    def verify_reference_profile(self):
+        source=Path(__file__).with_name('trainer-reachy.reference.json')
+        if not self.trainer['operator_trial']:
+            raise Refusal('Use a device-specific accepted profile for participant sessions.')
+        if self.trainer.get('_source','').strip() != source.read_text(encoding='utf-8').strip():
+            raise Refusal('The built-in Reachy profile was changed.')
+
+    def dispatch_gesture_pose(self):
+        gesture=self.speech_gesture
+        factors={} if gesture['returning'] else SPEECH_GESTURE_POSES[gesture['index']]
+        targets={}
+        for name,calibration in self.calibration.items():
+            offset=calibration['span']*factors.get(name,0)
+            limit=min(SPEECH_GESTURE_MAX_OFFSET,calibration['maximum_delta']*.25)
+            targets[name]=calibration['rest']+math.copysign(min(abs(offset),limit),offset)
+        if not self.send_pose(targets,rate_limit=SPEECH_GESTURE_MAX_RATE,
+                              deadline=None if gesture['returning'] else gesture['lease']):
+            return False
+        now=self.clock()
+        gesture.update(target=targets,stamp=self.stamp(),stable=0,last=now,started=now)
+        return True
+
+    def gesture_fault(self, request):
+        self.disarmed=True; self.prepared=False; self.speech_gesture=None
+        return [self.output('error',request,'Failed','Reachy speech gesture could not be verified. Use STOP and verify the physical hold.')]
 
     def stamp(self):
         return min(self.samples[n].source_time for n in self.calibration)
 
-    def send_pose(self,targets,stiff=False):
+    def send_pose(self,targets,stiff=False,rate_limit=None,deadline=None):
         if self.stop_pending.is_set():
             raise Refusal('Priority STOP cancels later preparation/poses.')
         self.verify_identity()
+        if self.stop_pending.is_set():
+            raise Refusal('Priority STOP cancels later preparation/poses.')
         for n,target in targets.items():
             c=self.calibration[n]
             if not self.valid_sample(n,not stiff) or not c['minimum']<=target<=c['maximum'] or abs(target-self.samples[n].position)>c['maximum_delta']:
                 raise Refusal('Physical pose exceeds reviewed range/displacement or current state is stale.')
+        if deadline is not None and self.clock()>=deadline:
+            return False
         self.ever_commanded=True; self.stop_verified=False
-        self.client.command_pose(targets,self.calibration,stiff)
+        calibrations=self.calibration if rate_limit is None else {
+            n:dict(c,rate=min(c['rate'],rate_limit)) for n,c in self.calibration.items()}
+        self.client.command_pose(targets,calibrations,stiff)
+        return True
 
     def verify_identity(self):
         joints,version=self.client.discover()
-        if self.identity_invalid or version!=self.version or fingerprint(joints)!=self.trainer['joint_fingerprint']:
+        if self.identity_invalid or version!=self.version or fingerprint(joints)!=self.connected_fingerprint:
             self.identity_invalid=True;self.disarmed=True;self.prepared=False
             raise Refusal('Reachy generation or joint mapping changed; affected calibration/stop must be reviewed.')
 
@@ -234,15 +359,24 @@ class ReachyTrainerBridge(ReachyBridge):
             return super().poll()
         self.verify_identity()
         self.samples=self.client.read()
-        t=self.hold or self.work
+        gesture=self.speech_gesture
+        t=self.hold or self.work or gesture
         replies=[]
         if self.prepared and not self.disarmed and not self.control_ready():
             raise Refusal('Fresh physical readiness was lost. STOP and a new session are required.')
         if t:
-            if not self.held and self.clock()-t['started']>self.trainer['timeout']:
+            if gesture and t is gesture and not gesture['returning'] and not self.stop_pending.is_set() and (
+                    gesture['ending'] or self.clock()>=gesture['lease']):
+                gesture['returning']=True
+                self.dispatch_gesture_pose()
+                return [self.output('state',message='Measured Reachy trainer joint state.')]
+            limit=min(self.trainer['timeout'],8) if t is gesture else self.trainer['timeout']
+            if not self.held and self.clock()-t['started']>limit:
+                if t is gesture:
+                    return self.gesture_fault(t['request'])
                 self.disarmed=True; self.prepared=False
                 return [self.output('error',t['request'],'Failed','Measured trainer operation timed out. No automatic resume.')]
-            tol=self.trainer['stop_tolerance'] if self.hold else self.trainer['tolerance']
+            tol=self.trainer['stop_tolerance'] if self.hold or gesture and gesture['returning'] else self.trainer['tolerance']
             within=all(self.valid_sample(n) and self.samples[n].goal is not None and abs(self.samples[n].goal-v)<=tol and
                        abs(self.samples[n].position-v)<=tol for n,v in t['target'].items())
             stamp=self.stamp()
@@ -255,13 +389,28 @@ class ReachyTrainerBridge(ReachyBridge):
             if t['stable']>=self.trainer['stop_samples']:
                 if self.hold:
                     self.held=True
-                    if t['mode']=='prepare':
+                    if t['mode']=='prepare' and self.reference_profile and not all(self.at_gesture_rest(n) for n in self.calibration):
+                        if self.stop_pending.is_set():
+                            return []
+                        targets={n:c['rest'] for n,c in self.calibration.items()}
+                        self.send_pose(targets)
+                        self.held=False
+                        now=self.clock()
+                        self.hold=dict(request=t['request'],mode='prepare-rest',target=targets,stamp=stamp,stable=0,started=now,last=now)
+                    elif t['mode'] in ('prepare','prepare-rest'):
                         self.prepared=True; self.hold=None
                         replies.append(self.output('result',t['request'],'Prepared','Prepared stiffness and fresh physical hold verified.'))
                     else:
                         self.stop_verified=t['mode']=='stop'
                         replies.append(self.output('result',t['request'],'StopVerified' if self.stop_verified else 'Held','Fresh multi-joint hold verified.'))
-                else:
+                elif t is gesture and not self.stop_pending.is_set():
+                    if gesture['returning']:
+                        self.speech_gesture=None
+                        replies.append(self.output('result',t['request'],'GestureEnded'))
+                    elif self.clock()-t['started']>=1.2:
+                        t['index']=(t['index']+1)%len(SPEECH_GESTURE_POSES)
+                        self.dispatch_gesture_pose()
+                elif t is self.work:
                     t['index']+=1
                     if t['index']==len(t['poses']):
                         self.work=None

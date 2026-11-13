@@ -75,6 +75,37 @@ remain H1-R/H2-R measurements. Generation plus joint-map fingerprint is an API
 compatibility check, not a globally unique robot identity; the operator must
 identify the intended Reachy at the reviewed endpoint.
 
+### Default Reachy 2023 startup
+
+One explicit **Start hardware trainer** uses the bundled SDK and the built-in
+reference profile if no valid operator profile is saved. It checks Reachy 2023
+and all six required joint names, binds the observed joint map to the session,
+and stiffens at the measured positions. Once the hold is verified it takes the
+arms to the reference neutral position with measured completion. Readiness
+then allows the six trainer motions, the micro-break, and conversational gestures
+with voice. The built-in profile is for ordinary operator use. Per-action
+participant acceptance remains on a separate saved device-specific profile.
+The reference values are software settings for the expected model.
+
+### Speech gestures
+
+Reachy alternates small arm gestures during conversational audio playback.
+The simulator blends a visual pose over its resting pose. The hardware bridge
+uses a reviewed `speech_gestures` profile flag and starts from verified calibrated
+rest. The built-in Reachy 2023 profile enables the flag. The operator can test
+the motion under a saved custom operator-trial profile as well.
+Participant mode additionally requires `speech-gesture` acceptance for the same
+configuration digest. Existing profiles without the flag can still be used.
+
+The bridge bounds each pose by the signed arm calibration, caps displacement
+and speed, and advances from fresh joint/goal feedback. A short playback lease
+prevents additional gestures when Unity stops renewing it. When audio ends,
+Reachy returns to its reviewed rest and verifies it before accepting new work.
+STOP takes the existing verified hold path. Exercise announcements and motion
+result speech stay outside the conversational gesture path. Speech gestures
+do not enter the trainer action catalog or repeat history. See
+[implementation and verification](../testing/REACHY_SPEECH_GESTURES_2026-11-13.md).
+
 ## Spot
 
 Default navigation uses the supported SDK 5.2.0 RobotCommand SE2 trajectory API

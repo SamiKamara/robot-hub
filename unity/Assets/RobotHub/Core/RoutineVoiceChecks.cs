@@ -10,16 +10,17 @@ namespace RobotHub
     // Exercises session audio arbitration with doubles only; no microphone activation or network.
     public static class RoutineVoiceChecks
     {
-        sealed class Audio : IAudioProvider
+        internal sealed class Audio : IAudioProvider
         {
             public readonly List<TaskCompletionSource<byte[]>> Synthesis = new List<TaskCompletionSource<byte[]>>();
             public readonly List<CancellationToken> SpeechTokens = new List<CancellationToken>();
             public readonly TaskCompletionSource<string> Transcription = new TaskCompletionSource<string>();
             public bool Immediate;
+            public int PcmBytes=SpeechPcm.Rate/2;
             public Task<byte[]> Synthesize(string text,CancellationToken token)
             {
                 var source=new TaskCompletionSource<byte[]>(); Synthesis.Add(source); SpeechTokens.Add(token);
-                if(Immediate) source.TrySetResult(Pcm());
+                if(Immediate) source.TrySetResult(new byte[PcmBytes]);
                 // Deliberately ignore cancellation: the caller must discard late completion.
                 return source.Task;
             }
@@ -27,7 +28,7 @@ namespace RobotHub
             public void Dispose() { }
             public static byte[] Pcm() => new byte[SpeechPcm.Rate/2];
         }
-        sealed class Output : ISpeechOutput
+        internal sealed class Output : ISpeechOutput
         {
             public readonly List<TaskCompletionSource<bool>> Playback = new List<TaskCompletionSource<bool>>();
             public int Stops;
@@ -59,12 +60,12 @@ namespace RobotHub
                 Adapter=new Robots.Reachy.ReachySimulation(context); Gate=new CommandGateway(Adapter); Inbox=new ProposalInbox(Gate);
                 Dialogue=new FixtureDialogue(Adapter,Gate,Inbox);
                 parent=new GameObject("Routine voice checks");
-                Voice=new SessionVoice(Dialogue,Gate,Provider,parent.transform,Speaker);
+                Voice=new SessionVoice(Dialogue,Gate,Provider,parent.transform,Speaker,null,Adapter as ISpeechGestureMotion);
             }
             public void Tick(int count=1)
             {
                 for(int i=0;i<count;i++)
-                { Voice.Tick(); Adapter.Tick(.02); Gate.Poll(); Dialogue.Tick(.02); Inbox.DrainOne(); }
+                { Voice.TickAt((float)Adapter.Clock); Adapter.Tick(.02); Gate.Poll(); Dialogue.Tick(.02); Inbox.DrainOne(); }
             }
             public void Dispose()
             {
@@ -128,7 +129,33 @@ namespace RobotHub
                     f.Speaker.Playback.Count==0 && f.Adapter.State==ActivityState.Idle && f.Adapter.MotionValue==0 &&
                     !f.Gate.Token.IsCancellationRequested,"old transcription restarted motion after coordinator skip");
             }
-            Debug.Log("HUB_ROUTINE_VOICE_PASS: cancelled synthesis/playback, late result isolation, reusable audio and stale transcription revision.");
+            using(var f=new Fixture())
+            {
+                var reachy=(Robots.Reachy.ReachySimulation)f.Adapter;
+                Require(f.Dialogue.Submit("hello"),"conversational speech setup");
+                f.Tick(40);
+                Require(f.Provider.Synthesis.Count==1 && reachy.DisplayedPose.Magnitude==0,"gesture started before audio");
+                f.Provider.Synthesis[0].SetResult(new byte[SpeechPcm.Rate*4]);
+                f.Tick(60);
+                Require(f.Speaker.Playing && reachy.DisplayedPose.LeftElbow>reachy.DisplayedPose.RightElbow && reachy.LastCompletedExerciseId==null,
+                    "playing speech failed to gesture independently of the exercise catalog");
+                f.Tick(43); f.Speaker.Playback[0].SetResult(true); f.Tick(50);
+                Require(!f.Speaker.Playing && reachy.DisplayedPose.Magnitude==0,"completed speech did not blend back to rest");
+                f.Provider.Immediate=true; f.Provider.PcmBytes=SpeechPcm.Rate*4;
+                Require(f.Dialogue.Submit("show front_reach"),"exercise announcement setup");
+                f.Tick(65);
+                Require(f.Speaker.Playing && reachy.DisplayedPose.Magnitude==0 && reachy.State==ActivityState.Idle,
+                    "exercise announcement triggered concurrent speech or exercise movement");
+                f.Dialogue.Control("skip");f.Tick(5);
+                Require(f.Dialogue.Submit("just talk"),"just talk after interruption");
+                f.Tick(75);
+                var held=reachy.DisplayedPose.Magnitude;
+                Require(held>0,"just talk did not start a gesture");
+                f.Gate.Stop();f.Tick(100);
+                Require(Math.Abs(reachy.DisplayedPose.Magnitude-held)<.01 && !f.Speaker.Playing && reachy.State==ActivityState.Stopped,
+                    "STOP moved the visible pose or left audio running");
+            }
+            Debug.Log("HUB_ROUTINE_VOICE_PASS: cancellation, stale results, and Reachy gestures tied to conversational playback.");
         }
     }
 }

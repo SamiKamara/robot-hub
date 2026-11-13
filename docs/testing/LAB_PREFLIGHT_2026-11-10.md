@@ -64,6 +64,10 @@ apuohjelma saman Spot-kirjaston sisällä, gradun trainer-arvioinnin ulkopuolell
 
 ### Reachy
 
+13.11.2026 päivitys: [yhden painalluksen oletuskäynnistys](REACHY_ONE_CLICK_2026-11-13.md)
+sisältää SDK-ajoympäristön, Reachy 2023:n nivelprofiilin ja puhe-eleet.
+Alla oleva käsinvalmistelu koskee omaa laiteprofiilia.
+
 1. Avaa **Reachy → Personal Trainer Software → Hardware**. Python-ajopolku on
    tallennettu. Osoite `192.168.1.118` on aiempi Wi-Fi-havainto, jota voi muuttaa.
    Varmista oikea palveluosoite/-portti ja identiteetti lukuyhteydellä.

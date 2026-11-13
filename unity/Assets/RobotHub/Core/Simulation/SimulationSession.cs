@@ -14,7 +14,7 @@ namespace RobotHub.Simulation
         public void EnableVoice(IAudioProvider audio,bool automatic=false,ISpeechOutput outputDevice=null,IAudioInput inputDevice=null)
         {
             if(disposed || Voice!=null || Dialogue.Busy || !Adapter.Accepting) { audio.Dispose(); return; }
-            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform,outputDevice,inputDevice);
+            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform,outputDevice,inputDevice,Adapter as ISpeechGestureMotion);
             Voice.SetAutomaticListening(automatic);
         }
         public void DisableVoice()

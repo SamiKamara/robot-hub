@@ -147,9 +147,11 @@ namespace RobotHub.Simulation
             return true;
         }
         protected virtual void OnSkip() { }
+        protected virtual void OnStop() { }
         public bool Stop()
         {
             if (!Accepting) return true;
+            OnStop();
             Accepting = false; activeCommand = null;
             State = ActivityState.Stopped;
             SetResult(ActionPhase.Interrupted, "Stopped. Pose held; no automatic return or restart. Start a new simulation to continue.");

@@ -30,14 +30,17 @@ namespace RobotHub
         double elapsed;
         string pending;
         string pendingUser;
+        bool pendingOptOut;
         TrainerReply pendingReply;
         long providerStarted;
         public double LastProviderSeconds { get; private set; }
         ITrainerSpeech speech;
         Task speaking;
+        bool pendingGestureSpeech;
         CancellationTokenSource speechCancellation;
         public long Revision { get; private set; }
-        public bool CanSubmit => !gateway.Token.IsCancellationRequested && !Speaking && !gateway.Narrating && Stage!=FixtureStage.Processing && Stage!=FixtureStage.Announcing && Stage!=FixtureStage.AwaitingResult;
+        bool GestureBusy => (adapter as ISpeechGestureMotion)?.SpeechGestureBusy==true;
+        public bool CanSubmit => !gateway.Token.IsCancellationRequested && !Speaking && !GestureBusy && !gateway.Narrating && Stage!=FixtureStage.Processing && Stage!=FixtureStage.Announcing && Stage!=FixtureStage.AwaitingResult;
         public bool Speaking => speaking!=null;
         public void AttachSpeech(ITrainerSpeech output)
         {
@@ -45,11 +48,15 @@ namespace RobotHub
             speech=output;
             gateway.AttachSpeech(output);
         }
-        void Speak(string text)
+        void Speak(string text,bool withGestures=false)
         {
             if(speech==null) return;
             CancelSpeech(); speechCancellation=CancellationTokenSource.CreateLinkedTokenSource(gateway.Token);
-            try { speaking=speech.Speak(text,speechCancellation.Token) ?? Task.FromException(new InvalidOperationException()); }
+            pendingGestureSpeech=withGestures && adapter is ISpeechGestureMotion;
+            try {
+                speaking=(withGestures && speech is SessionVoice voice ? voice.SpeakWithGestures(text,speechCancellation.Token) :
+                    speech.Speak(text,speechCancellation.Token)) ?? Task.FromException(new InvalidOperationException());
+            }
             catch { speaking=Task.FromException(new InvalidOperationException("Speech could not start.")); }
             speaking.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
         }
@@ -83,6 +90,7 @@ namespace RobotHub
                 speechCancellation.Dispose(); speechCancellation=null;
             }
             speaking=null;
+            pendingGestureSpeech=false;
         }
         public bool Control(string intent)
         {
@@ -94,7 +102,7 @@ namespace RobotHub
                 Message=paceResult.Phase==ActionPhase.Completed ? "Walking pace changed. A paused action still needs explicit Resume." : "Pace change refused.";
                 return paceResult.Phase==ActionPhase.Completed;
             }
-            if(intent=="pause" && (Stage==FixtureStage.Processing || Stage==FixtureStage.Announcing || Stage==FixtureStage.AwaitingResult))
+            if(intent=="pause" && (Stage==FixtureStage.Processing || Stage==FixtureStage.Announcing || Stage==FixtureStage.AwaitingResult || GestureBusy || Speaking && pendingGestureSpeech))
             {
                 Control("skip");
                 Message="Paused. The pending request was discarded; choose a new action explicitly to continue.";
@@ -130,10 +138,12 @@ namespace RobotHub
             if(string.Equals(text?.Trim(),"stop",StringComparison.OrdinalIgnoreCase)) { inbox.PriorityStop(); return true; }
             if(string.IsNullOrWhiteSpace(text) || text.Length>512) return false;
             string intent=text.Trim().TrimEnd('.','!','?').Trim().ToLowerInvariant();
-            bool localOptOut=intent=="just talk" || intent=="let's just talk" || intent=="no thanks" || intent=="done" || intent=="finished" || intent=="i'm done";
+            bool justTalk=intent=="just talk" || intent=="let's just talk";
+            bool localOptOut=justTalk || intent=="no thanks" || intent=="done" || intent=="finished" || intent=="i'm done";
             if(intent=="stop") { inbox.PriorityStop(); return true; }
             if(intent=="pause" || intent=="resume" || intent=="skip") return Control(intent);
             if(gateway.Token.IsCancellationRequested) return false;
+            if(GestureBusy && !Speaking) return false;
             if(adapter is IPaceControl && (Stage==FixtureStage.Acting || gateway.RoutinePaused || adapter.State==ActivityState.Executing) &&
                 (intent=="slower" || intent=="slow pace" || intent=="normal pace"))
                 return Control(intent=="normal pace" ? "pace-normal" : "pace-slow");
@@ -148,13 +158,13 @@ namespace RobotHub
             Revision++;
             request=Guid.NewGuid(); elapsed=0;
             LastReplyKind=null; LastReplyAction=null; LastReplyExerciseId=null; LastReplyRoutineId=null; LastReplyCount=null; LastFailureCode=null;
-            pendingUser=text; pendingReply=null;
+            pendingUser=text; pendingReply=null; pendingOptOut=localOptOut && !justTalk;
             providerStarted=System.Diagnostics.Stopwatch.GetTimestamp();
             CancelRequest(); requestCancellation=new CancellationTokenSource();
             try
             {
                 response=localOptOut
-                    ? Task.FromResult(new TrainerReply(TrainerReplyKind.Talk,"We can just talk or end here. I cannot observe your posture, repetitions or fitness. No movement is queued."))
+                    ? Task.FromResult(new TrainerReply(TrainerReplyKind.Talk,"We can just talk or end here. I cannot observe your posture, repetitions or fitness. No exercise is queued."))
                     : provider.Respond(adapter.Context,text,requestCancellation.Token,Conversation.Snapshot());
                 response?.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
             }
@@ -233,7 +243,8 @@ namespace RobotHub
                 if(reply.Kind!=TrainerReplyKind.Action)
                 {
                     Remember(reply.Kind==TrainerReplyKind.Talk ? ConversationOutcome.Talk : reply.Kind==TrainerReplyKind.Clarify ? ConversationOutcome.Clarified : ConversationOutcome.Refused);
-                    Stage=reply.Kind==TrainerReplyKind.Talk ? FixtureStage.Completed : FixtureStage.Refused; Message=reply.Text; Speak(Message); return;
+                    Stage=reply.Kind==TrainerReplyKind.Talk ? FixtureStage.Completed : FixtureStage.Refused; Message=reply.Text;
+                    Speak(Message,withGestures:reply.Kind==TrainerReplyKind.Talk && !pendingOptOut); return;
                 }
                 var c=adapter.Context;
                 pending=JsonUtility.ToJson(new Proposal { requestId=request.ToString("D"),generation=c.Generation.ToString("D"),

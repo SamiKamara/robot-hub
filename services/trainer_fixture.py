@@ -27,6 +27,7 @@ for line in sys.stdin:
     if bridge is None:
         if message.get('robot')=='reachy':
             client=ReachyFake(clock)
+            client.goals['l_elbow_pitch']=-.16
             bridge=ReachyTrainerBridge(lambda _:client,clock=clock,wall=clock)
         else:
             sdk=SpotFake()
@@ -47,6 +48,9 @@ for line in sys.stdin:
         if bridge.stopped:
             sdk.stop_complete=True;sdk.data.update(powered=False,power_off=True)
     clock.step()
+    if message.get('op','').startswith('speech_gesture_') and 'deadline' in message:
+        # Translate the remaining host lease to the synthetic SDK clock.
+        message['deadline']=clock()+message['deadline']-time.time()
     rows=bridge.process(message) if isinstance(bridge,ReachyTrainerBridge) else bridge.handle(message)
     for row in rows:
         print(json.dumps(row,allow_nan=False),flush=True)

@@ -545,7 +545,9 @@ def main(bridge_factory=None, input_stream=None):
         try:
             _, _, msg = inbox.get(timeout=0.1)
         except queue.Empty:
-            if bridge.client and (bridge.active or bridge.stopping):
+            gesture = getattr(bridge, 'speech_gesture', None)
+            if bridge.client and (bridge.active or bridge.stopping or gesture and
+                    (gesture['returning'] or gesture['ending'] or bridge.clock()>=gesture['lease'])):
                 emit(bridge.process({"protocol": 1, "generation": bridge.generation, "op": "poll"}))
             continue
         if msg is None:

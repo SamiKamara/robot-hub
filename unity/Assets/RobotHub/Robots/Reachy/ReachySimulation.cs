@@ -8,12 +8,38 @@ using UnityEngine;
 namespace RobotHub.Robots.Reachy
 {
     // In-process simulated joint service. Values are visualization offsets, never hardware limits.
-    public sealed class ReachySimulation : SimulatedAdapter, IExerciseSession
+    public sealed class ReachySimulation : SimulatedAdapter, IExerciseSession, ISpeechGestureMotion
     {
         static readonly SimulationCommand[] commands = ReachyExerciseCatalog.All.Select(x=>new SimulationCommand(x.Id,x.Label))
             .Concat(new[]{new SimulationCommand("repeat_last","Repeat last completed exercise")}).ToArray();
         public override IReadOnlyList<SimulationCommand> Commands => commands;
         public ReachyPose Pose { get; private set; }
+        static readonly ReachyExercise SpeechGesture=new ReachyExercise("speech-gesture","Speech gesture","alternate small arm gestures",false,
+            default,new ReachyPose(18,5,-10,-2,-8,0),new ReachyPose(5,18,-2,-10,0,8),default);
+        double? gestureStart,gestureRelease;
+        ReachyPose gestureEnd;
+        bool ISpeechGestureMotion.SpeechGestureBusy => false;
+        bool ISpeechGestureMotion.BeginSpeechGesture()
+        {
+            if(!Accepting || State!=ActivityState.Idle || Pose.Magnitude>.01f) return false;
+            gestureStart=Clock; gestureRelease=null;
+            return true;
+        }
+        void ISpeechGestureMotion.RenewSpeechGesture() { }
+        void ISpeechGestureMotion.EndSpeechGesture()
+        {
+            if(!gestureStart.HasValue || gestureRelease.HasValue) return;
+            gestureEnd=DisplayedPose;
+            gestureRelease=Clock;
+        }
+        internal ReachyPose DisplayedPose {
+            get {
+                if(!Accepting || State!=ActivityState.Idle || !gestureStart.HasValue) return Pose;
+                if(!gestureRelease.HasValue) return SpeechGesture.At((Clock-gestureStart.Value)%SpeechGesture.Duration);
+                float blend=Mathf.Clamp01((float)(Clock-gestureRelease.Value)/.75f);
+                return ReachyPose.Lerp(gestureEnd,Pose,blend*blend*(3-2*blend));
+            }
+        }
         public string LastCompletedExerciseId { get; private set; }
         ReachyExercise current;
         ReachyPose recoveryFrom,recoveryTo;
@@ -33,8 +59,10 @@ namespace RobotHub.Robots.Reachy
         }
         protected override void Begin(string command)
         {
+            var displayed=DisplayedPose;
+            gestureStart=null; gestureRelease=null;
             current=ReachyExerciseCatalog.Find(command=="repeat_last" ? LastCompletedExerciseId : command);
-            recoveryFrom=Pose; recoveryTo=current.At(0);
+            Pose=displayed; recoveryFrom=Pose; recoveryTo=current.At(0);
             float largestOffset=recoveryFrom.Values.Zip(recoveryTo.Values,(a,b)=>Math.Abs(a-b)).Max();
             // Skip holds the pose. Only this subsequent explicit action starts a
             // smooth return. A larger held offset extends the minimum 0.8s blend
@@ -44,6 +72,11 @@ namespace RobotHub.Robots.Reachy
         }
         protected override void OnSkip()
         { current=null; recoveryDuration=0; }
+        protected override void OnStop()
+        {
+            Pose=DisplayedPose;
+            gestureStart=null; gestureRelease=null;
+        }
         protected override bool Advance(double seconds)
         {
             if(elapsed<recoveryDuration)
@@ -111,7 +144,7 @@ namespace RobotHub.Robots.Reachy
         }
         public override void Refresh()
         {
-            var values=adapter.Pose.Values;
+            var values=adapter.DisplayedPose.Values;
             // Offsets are relative to the relaxed baseline, not the imported T-pose.
             // With arms down, shoulder pitch local X rotates forward about the
             // body's lateral axis. Signs mirror across the two imported frames.

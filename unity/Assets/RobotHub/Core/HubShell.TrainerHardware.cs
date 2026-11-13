@@ -21,7 +21,11 @@ namespace RobotHub
                 "Place Spot at CENTER facing the intended forward direction. LEFT and RIGHT are discovered automatically; no coordinate or map entry.",body);
             if(hardwareRobot=="spot" && trainer.AllowsUnknownPushupCells)
                 GUILayout.Label("Operator push-ups allow unknown obstacle cells. Spot must be at CENTER with four feet supported and no detected obstacle in the clearance area.",body);
-            if(trainer.Matches(hardwareRobot,hardwareConnection.profile,out var reason))
+            if(hardwareRobot=="reachy" && trainer.AllowsSpeechGestures)
+                GUILayout.Label("Speech gestures are enabled. Reachy starts them from its calibrated resting pose while speaking.",body);
+            if(hardwareRobot=="reachy" && trainer.operator_trial && !trainer.Matches(hardwareRobot,hardwareConnection.profile,out _))
+                GUILayout.Label("Start uses the built-in Reachy 2023 arm profile and enables speech gestures.",body);
+            else if(trainer.Matches(hardwareRobot,hardwareConnection.profile,out var reason))
                 GUILayout.Label(trainer.operator_trial ? "Saved operator profile ready for automatic checks. Physical acceptance remains open." : "Participant profile: only actions accepted for this exact configuration are available.",body);
             else GUILayout.Label(reason,body);
             GUI.enabled=!Testing && !regressionMode && !isolatedSettings;
@@ -39,6 +43,8 @@ namespace RobotHub
             }
             GUILayout.Label(hardwareRobot=="reachy" ? "Reachy: fill measured joint bounds, rest, signed spans, rates and displacement. Zero draft values deliberately block actuation." :
                 "Spot: built-in station/body values are proposed operator-trial policies to qualify, not measured hardware limits. CENTER/side coordinates are never entered here.",body);
+            if(hardwareRobot=="reachy")
+                GUILayout.Label("Set \"speech_gestures\": true in the configuration below to include speech gestures in the reviewed profile.",body);
             trainer.configuration_json=GUILayout.TextArea(trainer.configuration_json ?? "",20000,GUILayout.Height(240));
             trainer.operator_trial=GUILayout.Toggle(trainer.operator_trial,"Operator trial (does not require prior H2 pass; no participant acceptance awarded)");
             if(GUILayout.Button("Save reviewed trainer configuration on this device",button)) {
@@ -50,17 +56,23 @@ namespace RobotHub
         {
             if(Testing || isolatedSettings || regressionMode || !EndSimulation()) return;
             LoadHardwareSettings();
-            if(!hardwareConnection.trainer.Matches(hardwareRobot,hardwareConnection.profile,out var reason)) { sessionError=reason; return; }
             var provider=SelectedHardwareProvider;
             if(provider==null) { sessionError="Hardware provider unavailable."; return; }
             try {
                 var config=JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(hardwareConnection));
+                string root=Path.GetDirectoryName(Application.dataPath);
+                if(hardwareRobot=="reachy") Robots.Reachy.ReachyProvider.PrepareTrainerConnection(config,root);
+                string reason="Trainer configuration is missing.";
+                if(config.trainer==null || !config.trainer.Matches(hardwareRobot,config.profile,out reason)) {
+                    sessionError=reason;
+                    return;
+                }
                 config.networkPlan=WiredNetwork.Capture(config);
                 var context=new SessionContext(hardwareRobot,navigation.Application.Id,config.instance,Backend.Hardware);
                 var preference=providerSettings.For(context);
-                liveProvider=preference.live;
+                liveProvider=preference.live && (hardwareRobot!="reachy" || providerSettings.HasKey);
                 if(liveProvider && !providerSettings.HasKey) { sessionError="Save the OpenAI key or select Local fixture in Settings."; return; }
-                string script=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges",provider.BridgeScript);
+                string script=Path.Combine(root,"HardwareBridges",provider.BridgeScript);
                 string evidence=Path.Combine(ProviderSettings.DefaultRoot,"Trainer",context.Generation.ToString("N")+".jsonl");
                 if(!coordinator.Start(()=>new HardwareTrainerSession(context,config,new HardwareProcessTransport(script),()=>Time.realtimeSinceStartupAsDouble,
                     liveProvider ? new OpenAiTrainerProvider(providerSettings.Credential,preference.model) : null,evidence))) { sessionError=coordinator.Error; return; }
@@ -76,7 +88,7 @@ namespace RobotHub
             GUILayout.BeginArea(new Rect(36,24,Screen.width-72,Screen.height-48));
             GUILayout.Label(navigation.Robot.Name+" hardware trainer",subtitle);
             GUILayout.Label(navigation.Application.Name+" · "+trainer.Context.InstanceId+" · Hardware · "+(liveProvider ? "OpenAI" : "Local fixture")+
-                (hardwareConnection?.trainer.operator_trial==true ? " · Operator trial" : " · Per-action H2 qualification"),body);
+                (trainer.Adapter.OperatorTrial ? " · Operator trial" : " · Per-action H2 qualification"),body);
             GUI.backgroundColor=new Color(.8f,.2f,.18f);
             if(GUILayout.Button(coordinator.Closing ? "STOP / Retry verified cleanup" : "STOP / End trainer",button)) {
                 if(coordinator.Closing) trainer.Adapter.RetryCleanup();

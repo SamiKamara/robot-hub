@@ -24,6 +24,8 @@ namespace RobotHub
         readonly GameObject root;
         readonly ISpeechOutput speaker;
         readonly IAudioInput input;
+        readonly ISpeechGestureMotion gestures;
+        bool gestureRequested,gestureStarted;
         readonly AutomaticVoicePolicy automatic=new AutomaticVoicePolicy();
         readonly List<float> recorded=new List<float>();
         long captureEpoch;
@@ -54,7 +56,7 @@ namespace RobotHub
         public SpeechEndpoint[] Outputs => speaker.Devices;
         public string SelectedOutputId => speaker.SelectedId;
         public string SelectedOutputName => speaker.SelectedName;
-        public bool OutputBusy => playback!=null;
+        public bool OutputBusy => playback!=null || gestures?.SpeechGestureBusy==true;
         public void RefreshOutputs()
         { if(closed || InputBusy || dialogue.Busy || OutputBusy) return; try { speaker.Refresh(); } catch { Status="Output devices unavailable. Check Windows audio settings."; } }
         public void SelectOutput(int index)
@@ -106,8 +108,12 @@ namespace RobotHub
         public string SelectedDevice => input.SelectedName;
         public int SelectedInputIndex => Array.FindIndex(input.Devices,d=>d.Id==input.SelectedId);
         public SessionVoice(FixtureDialogue dialogue,CommandGateway gateway,IAudioProvider provider,Transform parent,ISpeechOutput outputDevice=null,IAudioInput inputDevice=null)
+            : this(dialogue,gateway,provider,parent,outputDevice,inputDevice,null) { }
+
+        internal SessionVoice(FixtureDialogue dialogue,CommandGateway gateway,IAudioProvider provider,Transform parent,ISpeechOutput outputDevice,IAudioInput inputDevice,ISpeechGestureMotion gestures)
         {
             this.dialogue=dialogue; this.gateway=gateway; this.provider=provider;
+            this.gestures=gestures;
             root=new GameObject("Session voice"); root.transform.SetParent(parent);
             speaker=outputDevice ?? new WindowsSpeechOutput();
             input=inputDevice ?? new WindowsAudioInput();
@@ -177,16 +183,19 @@ namespace RobotHub
             automatic.Reset(); rearmAfter=Now+.35f;
         }
         static void Observe(Task task) { task.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted); }
-        public Task Speak(string text,CancellationToken token)
+        public Task Speak(string text,CancellationToken token) => Speak(text,token,false);
+        internal Task SpeakWithGestures(string text,CancellationToken token) => Speak(text,token,true);
+        Task Speak(string text,CancellationToken token,bool withGestures)
         {
             token.ThrowIfCancellationRequested();
-            if(closed || Recording || transcription!=null || playback!=null) throw new InvalidOperationException("Audio busy.");
+            if(closed || Recording || transcription!=null || OutputBusy) throw new InvalidOperationException("Audio busy.");
             SuspendInput(Now);
             playback=new TaskCompletionSource<bool>();
             LastSpeechFailureCode="none";
             speechCancellation=CancellationTokenSource.CreateLinkedTokenSource(token,cancellation.Token);
             var interruption=new SpeechInterruption(); speechInterruption=interruption;
             speechInterrupted=speechCancellation.Token.Register(()=>interruption.Cancelled=true);
+            gestureRequested=withGestures && gestures!=null;
             try { synthesis=provider.Synthesize(text,speechCancellation.Token); Observe(synthesis); }
             catch(Exception e) { LastSpeechFailureCode=OpenAiTrainerProvider.FailureCode(e); CancelSpeechRequest(); playback.TrySetException(e); var failed=playback.Task; playback=null; return failed; }
             operationStart=Now; Status="Preparing AI-generated speech…";
@@ -239,6 +248,8 @@ namespace RobotHub
                 try
                 {
                     BeginOutput(task.Result);
+                    if(gestureRequested && outputDuration>=.6f && !outputPlayback.IsCompleted && speechInterruption?.Cancelled!=true)
+                        gestureStarted=gestures.BeginSpeechGesture();
                     Status="Speaking (AI-generated voice). Microphone off.";
                 }
                 catch { FailSpeech(); }
@@ -254,6 +265,7 @@ namespace RobotHub
                     LastPlaybackSeconds=elapsed;
                     Status="Voice ready. Microphone off.";
                 }
+                else if(gestureStarted) gestures.RenewSpeechGesture();
             }
         }
         void TickInput(float now)
@@ -318,7 +330,14 @@ namespace RobotHub
         void ClearSubmittedAudio()
         { if(submittedAudio!=null) Array.Clear(submittedAudio,0,submittedAudio.Length); submittedAudio=null; }
         void ReleaseOutput()
-        { speaker.Stop(); outputPlayback=null; playing=false; }
+        {
+            if(gestureStarted) {
+                gestureStarted=false;
+                if(!gateway.Token.IsCancellationRequested) gestures.EndSpeechGesture();
+            }
+            gestureRequested=false;
+            speaker.Stop(); outputPlayback=null; playing=false;
+        }
         void CancelSpeechRequest()
         {
             speechInterrupted.Dispose(); speechInterruption=null;

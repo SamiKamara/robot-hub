@@ -77,6 +77,8 @@ def run_unity(method, label, extra=()):
               "time": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     if passed and method.endswith("Build"):
         build_dir = ROOT / "builds/windows"
+        from package_reachy_runtime import package
+        package(build_dir / "HardwareBridges" / "ReachyPython")
         files = {str(p.relative_to(build_dir)).replace("\\", "/"): hashlib.sha256(p.read_bytes()).hexdigest()
                  for p in sorted(build_dir.rglob("*")) if p.is_file() and p.name != "artifact.json"}
         digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
@@ -328,10 +330,10 @@ def trainer(bridge_python):
         result = subprocess.run(command, cwd=copied, timeout=300)
         content = log.read_text(errors="replace") if log.exists() else ""
         cases = [line.split("HUB_P09_CASE_PASS: ", 1)[1] for line in content.splitlines() if line.startswith("HUB_P09_CASE_PASS: ")]
-        record = {"command": command, "passed": result.returncode == 0 and "HUB_P09_PACKAGED_PASS:" in content and len(cases) == 10,
+        record = {"command": command, "passed": result.returncode == 0 and "HUB_P09_PACKAGED_PASS:" in content and len(cases) == 11,
                   "exit_code": result.returncode, "cases": cases,
                   "artifact_sha256": json.loads((source / "artifact.json").read_text())["sha256"],
-                  "scope": "real Unity/bridge trainer lifecycle with SDK doubles and disabled sockets; not H1/H2"}
+                  "scope": "real Unity/bridge trainer lifecycle with SDK and audio doubles, sockets disabled"}
         (RESULTS / "trainer.json").write_text(json.dumps(record, indent=2))
         print(json.dumps(record, indent=2))
         if not record["passed"]:

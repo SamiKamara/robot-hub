@@ -10,6 +10,20 @@ provenance are retained locally outside Git. This preparation preserves existing
 credentials and physical policy; the prefilled trainer drafts still require
 their actual configuration review. Other devices retain their own setup.
 
+## Reachy one-click trainer (2026-11-13)
+
+Open **Reachy → Personal Trainer Software → Hardware → Start hardware trainer**.
+The Windows build includes the Reachy SDK runtime. A fresh installation uses
+the built-in Reachy 2023 profile, prepares the arms at the measured pose, and
+moves them to Neutral Arms before opening the trainer. The built-in profile
+enables conversational arm gestures. A saved OpenAI key enables automatic voice
+when Voice is on. The trainer can run with typed local commands without a key.
+
+Ethernet is checked first. The saved editable endpoint defaults to the lab's
+`192.168.1.118:50055`. A valid saved custom trainer profile takes precedence.
+**Prepare / repair saved trainer profile** is available for a custom device
+configuration and the separate participant-acceptance workflow.
+
 ## P09 prepared trainer (2026-10-25)
 
 The same executable now also contains **Start hardware trainer**. After one-time
@@ -30,9 +44,9 @@ py -3.12 -m venv "$env:LOCALAPPDATA\RobotHub\Runtimes\reachy"
 Keep Reachy and Spot in separate environments. The earlier 3.14 lock/procedure
 below remains supported. Save each absolute Python path inside the app once.
 
-In Hardware open **Prepare / repair saved trainer profile** and load its draft.
-Reachy needs measured joint calibrations; the zero draft deliberately cannot
-actuate. Spot uses built-in bounded search/body trial policies to review and
+For a custom profile, open **Prepare / repair saved trainer profile** in Hardware
+and load its draft. The custom Reachy draft expects measured joint calibrations.
+Spot uses built-in bounded search/body trial policies to review and
 qualify; it needs only initial CENTER placement/heading at each session, without
 manual station coordinates or a taught map. Save the reviewed operator profile.
 An unchanged profile reloads without repeated forms. Relevant changes/failed

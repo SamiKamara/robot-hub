@@ -13,7 +13,19 @@ namespace RobotHub.Hardware
         public string[] accepted_actions=Array.Empty<string>();
         [Serializable] sealed class Stations { public string mode; }
         [Serializable] sealed class Body { public bool allow_unknown_pushups; }
-        [Serializable] sealed class Header { public int schema; public string robot,expected_version; public double freshness,timeout; public Stations stations; public Body body; }
+        [Serializable] sealed class Header { public int schema; public string robot,expected_version; public double freshness,timeout; public Stations stations; public Body body; public bool speech_gestures,reference_profile; }
+        public bool UsesReachyReference {
+            get { try { return JsonUtility.FromJson<Header>(configuration_json)?.reference_profile==true; } catch { return false; } }
+        }
+        public bool AllowsSpeechGestures {
+            get {
+                try {
+                    var header=JsonUtility.FromJson<Header>(configuration_json);
+                    return header?.robot=="reachy" && header.speech_gestures && (operator_trial ||
+                        accepted_digest==review_digest && accepted_actions?.Contains("speech-gesture")==true);
+                } catch { return false; }
+            }
+        }
         public bool FixedSpotStations {
             get { try { var h=JsonUtility.FromJson<Header>(configuration_json); return h?.robot=="spot" && h.stations?.mode=="native_fixed_40cm"; } catch { return false; } }
         }
@@ -34,6 +46,10 @@ namespace RobotHub.Hardware
             try {
                 var header=JsonUtility.FromJson<Header>(configuration_json);
                 if(header==null || header.schema!=1 || header.robot!=robot) return false;
+                if(header.reference_profile && (robot!="reachy" || !operator_trial)) {
+                    reason="Use a device-specific accepted profile for participant sessions.";
+                    return false;
+                }
                 if(robot=="spot" && header.body?.allow_unknown_pushups==true && !operator_trial) {
                     reason="Turn off allow_unknown_pushups for participant mode.";
                     return false;

@@ -161,24 +161,18 @@ class ReachyTrainerBridge(ReachyBridge):
                 if (prior_op,prior_preset)!=(op,msg.get('preset')):
                     raise Refusal('Request identifier conflicts with an earlier operation.')
                 if op=='stop':
-                    if self.hold is None:
-                        self.start_hold(request,'stop')
-                    return [self.output('result',request,'StopVerified' if self.held and self.hold_valid() else 'Running','Retained STOP is being verified; exercise is never replayed.')]
+                    return self.stop_hold(request)
                 return [self.output('result',request,'Duplicate','Already received; no command replayed.')]
             self.trainer_seen[request]=(op,msg.get('preset'))
             if len(self.trainer_seen)>256:
                 raise Refusal('Trainer request limit reached; end the session.')
             if op=='stop':
-                self.disarmed=True; self.prepared=False; self.work=None; self.speech_gesture=None; self.stop_pending.clear()
-                if not self.ever_commanded:
-                    return [self.output('result',request,'ReadOnlyClosed','No preparation or motion was sent.')]
-                self.start_hold(request,'stop')
-                return [self.output('result',request,'Running','Waiting for fresh multi-joint hold feedback.')]
+                return self.stop_hold(request)
             if op=='release':
                 if self.ever_commanded:
                     self.verify_identity()
                     self.samples=self.client.read()
-                    if not self.held or not self.hold_valid():
+                    if not self.stop_verified or not self.held or not self.hold_valid():
                         raise Refusal('Fresh verified multi-joint hold is required before release.')
                 if self.client:
                     self.client.close()
@@ -339,20 +333,55 @@ class ReachyTrainerBridge(ReachyBridge):
         self.send_pose(targets)
         w.update(target=targets,stamp=self.stamp(),stable=0,last=self.clock(),started=self.clock())
 
-    def start_hold(self,request,mode):
-        self.samples=self.client.read()
-        targets={n:self.samples[n].position for n in self.calibration}
-        # STOP bypasses the queued-dispatch flag, but never bypasses measured readiness.
+    def stop_hold(self, request):
+        self.disarmed = True
+        self.prepared = False
+        self.work = None
+        self.speech_gesture = None
         self.stop_pending.clear()
+        if not self.ever_commanded:
+            return [self.output('result', request, 'ReadOnlyClosed', 'No preparation or motion was sent.')]
+        hold = self.hold
+        if hold and hold['mode'] == 'stop' and hold['request'] == request:
+            if not self.held:
+                return [self.output('result', request, 'Running', 'Waiting for fresh multi-joint hold feedback.')]
+            self.verify_identity()
+            self.samples = self.client.read()
+            if self.hold_valid():
+                return [self.output('result', request, 'StopVerified', 'Fresh multi-joint hold verified.')]
+        self.start_hold(request, 'stop')
+        return [self.output('result', request, 'Running', 'Waiting for fresh multi-joint hold feedback.')]
+
+    def start_hold(self,request,mode):
+        self.hold = None
+        self.held = False
+        self.stop_verified = False
+        self.samples=self.client.read()
+        if mode == 'stop':
+            unconfirmed = [n for n in self.calibration if not self.valid_sample(n)]
+            if unconfirmed:
+                joints = ', '.join(unconfirmed)
+                raise Refusal(f'STOP cannot verify a stiff hold. Current stiff joint feedback unavailable: {joints}.')
+        targets={n:self.samples[n].position for n in self.calibration}
         self.send_pose(targets)
-        self.held=False
         self.hold={'request':request,'mode':mode,'target':targets,'stamp':self.stamp(),'stable':0,'started':self.clock(),'last':self.clock()}
+
+    def pose_feedback_problem(self, targets, tolerance):
+        for name, target in targets.items():
+            if not self.valid_sample(name, stiff=False):
+                return f'{name}: missing, stale or outside calibrated bounds.'
+            sample = self.samples[name]
+            if sample.compliant is not False:
+                return f'{name}: Reachy did not confirm stiffness.'
+            if sample.goal is None or abs(sample.goal - target) > tolerance:
+                return f'{name}: Reachy did not report the requested goal.'
+            if abs(sample.position - target) > tolerance:
+                return f'{name}: measured position is still outside tolerance.'
+        return ''
 
     def hold_valid(self):
         h=self.hold
-        tolerance=self.trainer['stop_tolerance']
-        return bool(h and all(self.valid_sample(n) and self.samples[n].goal is not None and
-            abs(self.samples[n].goal-target)<=tolerance and abs(self.samples[n].position-target)<=tolerance for n,target in h['target'].items()))
+        return bool(h and not self.pose_feedback_problem(h['target'], self.trainer['stop_tolerance']))
 
     def poll(self):
         if self.trainer is None:
@@ -371,14 +400,15 @@ class ReachyTrainerBridge(ReachyBridge):
                 self.dispatch_gesture_pose()
                 return [self.output('state',message='Measured Reachy trainer joint state.')]
             limit=min(self.trainer['timeout'],8) if t is gesture else self.trainer['timeout']
+            tol=self.trainer['stop_tolerance'] if self.hold or gesture and gesture['returning'] else self.trainer['tolerance']
+            problem = self.pose_feedback_problem(t['target'], tol)
             if not self.held and self.clock()-t['started']>limit:
                 if t is gesture:
                     return self.gesture_fault(t['request'])
-                self.disarmed=True; self.prepared=False
-                return [self.output('error',t['request'],'Failed','Measured trainer operation timed out. No automatic resume.')]
-            tol=self.trainer['stop_tolerance'] if self.hold or gesture and gesture['returning'] else self.trainer['tolerance']
-            within=all(self.valid_sample(n) and self.samples[n].goal is not None and abs(self.samples[n].goal-v)<=tol and
-                       abs(self.samples[n].position-v)<=tol for n,v in t['target'].items())
+                self.disarmed=True; self.prepared=False; self.hold=None; self.work=None
+                detail = problem or 'Too few advancing joint samples to verify completion.'
+                return [self.output('error', t['request'], 'Failed', f'Measured trainer operation timed out. {detail}')]
+            within = not problem
             stamp=self.stamp()
             if stamp>t['stamp'] and self.clock()-t['last']>=self.trainer['stop_interval']:
                 t['stable']=t['stable']+1 if within else 0

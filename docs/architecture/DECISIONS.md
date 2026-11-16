@@ -1,5 +1,31 @@
 # Decisions
 
+## 2026-11-16 — Separate Fun Dance V3 option
+
+The owner supplied `spot_dance_sdk.py.zip` for a second Manual Control button.
+Use the script's active motion sequence with the Hub's prepared lease, approved
+drive speeds and verified standing finish. Keep both dances available under
+the same Manual Control session.
+
+## 2026-11-16 — Spot Manual Control direct driving and powered recovery
+
+The owner requested direct drive without a separate held modifier. Explicit
+unlock enables the directional input. Releasing directions, changing device
+mid-motion and losing focus stop manual velocity. A deliberate dance runs to
+verified stand with power and lock state retained. Temporary velocity and state
+delays pause drive while the lease remains valid. Explicit STOP/Exit performs
+verified power-off and lease release.
+
+## 2026-11-16 — Play dance in Spot Manual Control
+
+The owner requested one-button playback of the SDK example and then an original
+treatment using Spot motion commands when the example is unavailable. Use the
+existing prepared Manual Control session and stop/release lifecycle. A saved
+standard-stand profile can use the utility's bounded default speed policy
+directly. The Choreography service, when available and licensed, receives the
+unmodified vendor sequence. The built-in routine uses expiring native-avoidance
+velocity commands and small standing leans, then verifies a neutral stand.
+
 ## 2026-11-12 — Admit unknown obstacle cells for stationary operator push-ups
 
 The owner opted in to `body.allow_unknown_pushups` on this device's reviewed

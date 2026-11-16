@@ -91,6 +91,7 @@ namespace RobotHub.Hardware
         public ActionPhase Phase { get; private set; }
         public string Feedback { get; private set; }="Trainer has not started.";
         public string Failure { get; private set; }
+        public string StopDetail { get; private set; }="";
         public string Summary { get; private set; }="";
         public string NetworkStatus { get; private set; }="";
         public string Stage => stage;
@@ -130,7 +131,8 @@ namespace RobotHub.Hardware
                 File.AppendAllText(evidence,JsonUtility.ToJson(new Trace { utc=DateTime.UtcNow.ToString("O"),robot=Context.RobotId,application=Context.ApplicationId,
                     generation=Context.Generation.ToString("N"),kind=kind,operation=command?.op,request=command?.request ?? data?.request,
                     result=data?.result,stage=stage,preset=command?.preset ?? data?.preset,code=data?.code,
-                    message=Context.RobotId=="spot" && kind!="state" ? Diagnostic(data?.message) : "",
+                    message=(Context.RobotId=="spot" && kind!="state" || Context.RobotId=="reachy" && (kind=="result" || kind=="error"))
+                        ? Diagnostic(data?.message) : "",
                     sequence=data?.sequence ?? 0,age_seconds=data!=null && HardwareProfile.Finite(data.age_seconds) ? data.age_seconds : 0 })+Environment.NewLine,new UTF8Encoding(false));
             } catch { /* Evidence failure never alters control state. */ }
         }
@@ -227,6 +229,8 @@ namespace RobotHub.Hardware
             }
             if(data.kind=="error") {
                 if(ending) pollOutstanding=false;
+                if(ending && Context.RobotId=="reachy" && data.request==stopRequest.ToString("N"))
+                    StopDetail=Diagnostic(data.message);
                 string detail=data.message!=null && data.message.Length<=600 ? " "+data.message : "";
                 Fail("Robot adapter reports failed or uncertain state. Verified STOP is required."+detail+" "+NetworkStatus); return;
             }
@@ -241,15 +245,25 @@ namespace RobotHub.Hardware
             if(data.kind=="held" && !ending) { State=ActivityState.Paused; Feedback=data.message; return; }
             if(!Guid.TryParseExact(data.request,"N",out var id)) return;
             if(data.kind=="released" && id==releaseRequest && data.result=="Completed") { released=true; return; }
+            if(ending && Context.RobotId=="reachy" && id==releaseRequest && data.result=="Rejected") {
+                stopVerified=false;
+                releaseRequest=Guid.Empty;
+                StopDetail=Diagnostic(data.message);
+                return;
+            }
             // A poll sent alongside priority STOP may itself be interrupted
             // before the worker handles STOP. Its acknowledgement is the new
             // boundary after which cleanup polling must be allowed to continue.
             if(id==stopRequest && (data.result=="Accepted" || data.result=="Running" || data.result=="Failed"))
                 pollOutstanding=false;
+            if(id==stopRequest && Context.RobotId=="reachy" && (data.result=="Rejected" || data.result=="Running")) {
+                pollOutstanding=false;
+                StopDetail=Diagnostic(data.message);
+            }
             if(id==stopRequest && (data.result=="StopVerified" || data.result=="ReadOnlyClosed" || data.result=="ControlNotAcquired")) {
                 if(data.result!="StopVerified" && ownershipObserved) { stopVerified=false; return; }
                 passiveStop=data.result!="StopVerified";
-                stopVerified=true; if(Failure==null) State=ActivityState.Stopped; return;
+                stopVerified=true; StopDetail=""; if(Failure==null) State=ActivityState.Stopped; return;
             }
             if(ending) return;
             if(id==speechGestureRequest) {

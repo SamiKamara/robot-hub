@@ -46,7 +46,8 @@ namespace RobotHub
                     if(string.IsNullOrEmpty(owned.FailureDetail) || !owned.NetworkStatus.Contains("Multiple matching")) throw new Exception("Ambiguous Ethernet selected a robot.");
                 }
                 else if(mode!="cancel-boot") {
-                    string expected=mode=="wired" || mode=="boot-retry" ? "Ethernet robot verified":mode=="no-cable" ? "No active Ethernet":"no verified robot";
+                    string expected=mode=="boot-retry" ? "Ethernet robot verified: 169.254.42.7:50055" :
+                        mode=="wired" ? "Ethernet robot verified" : mode=="no-cable" ? "No active Ethernet" : "no verified robot";
                     if(string.IsNullOrEmpty(owned.Summary) || !owned.NetworkStatus.Contains(expected)) throw new Exception("Ethernet selection/fallback failed: "+robot+"/"+mode+" "+owned.NetworkStatus+" "+owned.FailureDetail);
                 }
                 if(owned.CanMove || owned.CanAcquire) throw new Exception("Discovery alone admitted physical control.");
@@ -55,7 +56,7 @@ namespace RobotHub
                 if(!ended) throw new Exception("Ethernet diagnostic cleanup failed: "+robot+"/"+mode+" "+owned.Feedback);
                 Debug.Log("HUB_ETHERNET_CASE_PASS: "+robot+"/"+mode);
             }
-            Debug.Log("HUB_ETHERNET_PASS: both bridges, endpoint priority/fallback/ambiguity/route-loss, Reachy cold boot and STOP, managed transport and read-only cleanup; sockets disabled.");
+            Debug.Log("HUB_ETHERNET_PASS: both bridges, endpoint priority/fallback/ambiguity/route-loss, Reachy cold boot/name discovery and STOP, managed transport and read-only cleanup; sockets disabled.");
         }
     }
 }

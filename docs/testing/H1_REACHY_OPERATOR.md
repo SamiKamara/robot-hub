@@ -1,6 +1,8 @@
 # H1-R operator procedure: read-only discovery, one joint, STOP and release
 
-Prepared 2026-10-03. **Not executed on hardware. H1-R remains pending.**
+Prepared 2026-10-03. **2026-11-16: Hub read-only Ethernet and release passed.**
+The operator's physical movement and STOP trials remain pending under H1-R.
+[Observed session](../status/WORK_LOG.md#2026-11-16--reachy-direct-cable-preflight).
 Use the single Robot Hub build, Reachy → Personal Trainer Software → Hardware.
 The trainer/LLM, speech recognition and microphones are unnecessary for this test.
 No participant is present. The owner can be the on-site operator under the lab's
@@ -13,8 +15,8 @@ practices; the guided lab visit does not supply the values below.
 | Operator, lab date/time, room and independent stop/support arrangement | PENDING |
 | Tested Hub artifact hash and packaged Reachy bridge hash | PENDING for live trial |
 | Reachy instance label, actual model/generation and robot software/service version from lab records | PENDING |
-| Confirmed host:service-port endpoint | Host observed as `192.168.1.118`; port PENDING |
-| Pinned runtime executable | Local prepared path: `C:/Users/samin/Desktop/Gradu/tmp/robot-hub-reachy-env/Scripts/python.exe`; verify in app |
+| Confirmed host:service-port endpoint | Direct Ethernet `169.254.42.1:50055`; `192.168.1.118` was the earlier Wi-Fi observation |
+| Pinned runtime executable | Bundled `HardwareBridges/ReachyPython/python.exe` |
 | Discovered generation string and reviewed name:UID fingerprint | PENDING read-only discovery |
 | Actual selected joint, physical/unit mapping and mechanical/operational range | PENDING |
 | Preset name, absolute target (rad), max displacement (rad), speed (rad/s) | PENDING |

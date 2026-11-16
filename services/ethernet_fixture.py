@@ -22,11 +22,17 @@ def choose(robot_id,saved,plan,probe,**kwargs):
     def route(host,port):return '192.168.80.2' if mode=='route-loss' and selected else source
     primary='169.254.42.1' if robot_id=='reachy' else '10.0.0.3'
     second='169.254.42.3' if robot_id=='reachy' else '10.0.0.4'
+    if robot_id=='reachy' and 'resolve' in kwargs:
+        if mode=='boot-retry':
+            primary='169.254.42.7'
+            kwargs['resolve']=lambda *_: {source:[primary]}
+        else:
+            kwargs['resolve']=lambda *_: {}
     return wired_discovery.select(robot_id,saved,plan,
         lambda h,p:False if mode in ('no-match','cancel-boot') else h in ((primary,second) if mode=='ambiguous' else (primary,)) and probe(h,p),
         route=route,tcp=lambda *args:True,**kwargs)
 reachy_bridge.select=choose;spot_bridge.select=choose
-reachy_bridge.ETHERNET_BOOT_SECONDS=6.0  # Collapse the wait for the no-match fallback fixture.
+reachy_bridge.ETHERNET_BOOT_SECONDS=reachy_bridge.ETHERNET_SEARCH_SECONDS  # Collapse the no-match fallback wait.
 for line in sys.stdin:
     msg=json.loads(line)
     if bridge is None:

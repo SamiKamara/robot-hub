@@ -27,7 +27,7 @@ namespace RobotHub
             yield return null;
             if(!EndSimulation() || !preview.TryStop())throw new Exception("Manual preview cleanup failed.");
             preview.Armed=true;float x=preview.X;preview.Update(.1f,20,DriveVector.From(1,0,0));if(preview.X!=x)throw new Exception("Late preview input moved after STOP.");
-            Debug.Log("HUB_MANUAL_CASE_PASS: catalog, input arbitration, deadman, preview, touch overlay and STOP");
+            Debug.Log("HUB_MANUAL_CASE_PASS: catalog, direct drive, input arbitration, preview, touch overlay and STOP");
             if(python<0)throw new Exception("Explicit SDK-double Python required.");
             var profile=new HardwareMotionProfile { expected_version="5.2.0",expected_serial="SYNTHETIC-SERIAL",sdk_version="5.2.0",
                 joint="body_pitch",units="rad",preset="stand",stand_preset="stand",stand_only=true,power_on_reviewed=true,
@@ -51,6 +51,38 @@ namespace RobotHub
             while(physical.Hardware.ManualAccepted==before && Time.realtimeSinceStartupAsDouble<deadline)yield return null;
             if(physical.Hardware.ManualAccepted==before)throw new Exception("Manual command was not acknowledged.");
             Debug.Log("HUB_MANUAL_CASE_PASS: relocated real bridge, read-only connect, lease, stand and bounded drive");
+            yield return new WaitForEndOfFrame();
+            if(capture>=0) ScreenCapture.CaptureScreenshot(Path.Combine(args[capture+1],"manual-dance.png"));
+            yield return null;
+            while(physical.Ready && Time.realtimeSinceStartupAsDouble<deadline)yield return null;
+            if(physical.Ready || !physical.Feedback.Contains("paused",StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Missing transient input pause: "+physical.Feedback);
+            while(!physical.Ready && Time.realtimeSinceStartupAsDouble<deadline)yield return null;
+            if(!physical.Ready || coordinator.Closing || !string.IsNullOrEmpty(physical.Hardware.FailureDetail))
+                throw new Exception("Manual motion did not recover after a transient timeout: "+physical.Feedback);
+            Debug.Log("HUB_MANUAL_CASE_PASS: expired input and transient telemetry pause recover with motors on");
+            physical.Armed=true;
+            if(!physical.PlayDance() || !physical.Hardware.DanceActive || physical.Hardware.ManualDrive(.1f,0,0))
+                throw new Exception("Dance failed to start or did not block competing velocity.");
+            while(physical.Hardware.DanceActive && Time.realtimeSinceStartupAsDouble<deadline)yield return null;
+            while(!physical.CanPlayDance && Time.realtimeSinceStartupAsDouble<deadline)yield return null;
+            if(physical.Hardware.DanceFeedback!="Dance completed. Spot is standing." || !physical.Ready || !physical.Armed)
+                throw new Exception("Dance did not return to ready and retain unlocked controls: "+physical.Hardware.DanceFeedback);
+            Debug.Log("HUB_MANUAL_CASE_PASS: packaged dance upload, execute, completion and motion arbitration");
+            deadline=Time.realtimeSinceStartupAsDouble+40;
+            if(!physical.PlayDance())throw new Exception("Fallback dance did not start.");
+            while(physical.Hardware.DanceActive && Time.realtimeSinceStartupAsDouble<deadline)yield return null;
+            while(!physical.Ready && Time.realtimeSinceStartupAsDouble<deadline)yield return null;
+            if(physical.Hardware.DanceFeedback!="Dance completed. Spot is standing." || !physical.Ready || !physical.Armed)
+                throw new Exception("Fallback dance did not verify its final stand: "+physical.Hardware.DanceFeedback);
+            Debug.Log("HUB_MANUAL_CASE_PASS: packaged built-in dance runs without the Choreography license");
+            deadline=Time.realtimeSinceStartupAsDouble+5;
+            if(!physical.PlayDance(fun:true) || physical.Hardware.ManualDrive(.1f,0,0))
+                throw new Exception("Fun Dance V3 did not start exclusively.");
+            while(physical.Hardware.DanceFeedback!="Playing Spot Fun Dance V3." && Time.realtimeSinceStartupAsDouble<deadline)yield return null;
+            if(!physical.Hardware.DanceActive || physical.Hardware.DanceFeedback!="Playing Spot Fun Dance V3.")
+                throw new Exception("The packaged bridge did not select Fun Dance V3.");
+            Debug.Log("HUB_MANUAL_CASE_PASS: separate Fun Dance V3 selection in the prepared hardware session");
             bool ended=EndSimulation();deadline=Time.realtimeSinceStartupAsDouble+12;
             while(!ended && Time.realtimeSinceStartupAsDouble<deadline) { yield return null;ended=EndSimulation(); }
             if(!ended || coordinator.Active!=null || physical.Hardware.CanManualDrive)throw new Exception("Manual verified cleanup failed: "+physical.Feedback);

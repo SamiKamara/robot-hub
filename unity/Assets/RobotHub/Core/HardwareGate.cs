@@ -91,11 +91,11 @@ namespace RobotHub.Hardware
             catch { RequestStop(); return false; } // Ambiguous delivery: never retry movement.
             return true;
         }
-        public void Tick()
+        public void Tick(bool watchReadiness = true)
         {
             if (State == GateState.Released || State == GateState.Stopped || State == GateState.StopUnverified) return;
             if (!Clock(out var time)) return;
-            if ((State != GateState.AwaitingReadiness && time - lastSample > profile.Freshness) ||
+            if ((watchReadiness && State != GateState.AwaitingReadiness && time - lastSample > profile.Freshness) ||
                 (State == GateState.Executing && time - actionStarted >= profile.Timeout)) RequestStop();
         }
         public void ConnectionLost() { if (State != GateState.Released) RequestStop(); }

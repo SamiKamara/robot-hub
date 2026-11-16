@@ -25,6 +25,10 @@ catalog browsing or a simulator. It does not change motion/lease acceptance.
 4. A unique verified wired endpoint wins over the saved host. Reachy with an
    active physical Ethernet link gets up to two minutes to obtain IPv4 and publish
    joint positions, with fresh adapter inventory and repeated read-only probes.
+  Without an endpoint override the Reachy bridge queries `reachy.local` over
+  each eligible wired IPv4 source. An on-link responder adds an address hint.
+  Each TCP attempt at `169.254.42.1` allows up to four seconds for address
+  resolution and connection. See [mDNS legacy unicast responses](https://www.rfc-editor.org/rfc/rfc6762.html#section-6.7).
    STOP cancels the wait. No cable uses the saved endpoint immediately. If the
    cable is unplugged during the wait or no verified robot appears within the
    startup window, the saved endpoint is used. Spot falls back after its first
@@ -75,9 +79,11 @@ is supported without a router/modem once the two endpoints share a usable subnet
 ## Boundaries and tests
 
 Candidate collection uses hints, up to 64 existing neighbours per interface, and
-at most a /24 through /30 same-subnet sweep. No /16/link-local sweep, DNS guessing,
-public-Internet scan or gateway hop occurs. Discovery checks at most 512 candidate
-endpoints, uses 32 bounded workers, 0.2 s TCP preflight and a 6 s overall budget.
+at most a /24 through /30 same-subnet sweep. No /16/link-local sweep, ordinary DNS
+queries, public Internet scan or gateway hop occurs. Discovery checks at most 512
+candidate endpoints with 32 workers. TCP preflight is normally 0.2 s. Reachy's
+9 s per-search budget includes up to 0.5 s for its fixed IPv4 mDNS question and
+up to four seconds for TCP at the prepared address. Spot uses its 6 s budget.
 Public robot RPCs also have deadlines. A timed-out search cannot choose whichever
 robot happened to finish first. STOP prevents further selection/control and
 pending public probes finish/cancel without actuation or credential access.

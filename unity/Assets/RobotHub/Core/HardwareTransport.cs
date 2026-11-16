@@ -31,6 +31,7 @@ namespace RobotHub.Hardware
         public int revision;
         public string network_endpoint;
         public bool manual_ready;
+        public string manual_dance_status, manual_prepare_reason;
         public string image,camera;
     }
     public interface IHardwareTransport : IDisposable
@@ -135,7 +136,7 @@ namespace RobotHub.Hardware
             if (process == null || process.HasExited || outgoing.Count >= 64) { failed = true; throw new InvalidOperationException("Bridge unavailable."); }
             outgoing.Enqueue(request.op=="connect" ? connectLine : request.op=="network_update" ? JsonUtility.ToJson(new NetworkUpdateWire {
                 generation=request.generation,network=request.network
-            }) : request.op.StartsWith("speech_gesture_",StringComparison.Ordinal) ? JsonUtility.ToJson(new GestureWire {
+            }) : (request.op=="dance" || request.op=="dance_fun_v3" || request.op.StartsWith("speech_gesture_",StringComparison.Ordinal)) ? JsonUtility.ToJson(new GestureWire {
                 op=request.op,generation=request.generation,request=request.request,deadline=request.deadline
             }) : request.op=="manual" ? JsonUtility.ToJson(new ManualWire {
                 op=request.op,generation=request.generation,request=request.request,mode=request.mode,

@@ -1,9 +1,12 @@
 """Read-only Ethernet priority/identity/route tests; all network calls injected."""
 import threading
 import time
+import socket
+import struct
 import unittest
 from unittest.mock import Mock,patch
-from wired_discovery import candidates,select,Selection,CheckedClient,NetworkSelectionError
+from wired_discovery import (candidates, select, reachy_mdns_peers, Selection, CheckedClient,
+                             NetworkSelectionError, REACHY_MDNS_QUESTION)
 from reachy_bridge import ReachyBridge
 from reachy_tests import Clock, FakeClient, valid_profile
 
@@ -22,6 +25,51 @@ class Discovery(unittest.TestCase):
         items=candidates('reachy','192.168.1.118:50055',plan())
         self.assertEqual(items,[('169.254.42.1',50055,'169.254.42.2'),('169.254.42.1',3972,'169.254.42.2')])
         result=self.pick();self.assertEqual(result.endpoint,'169.254.42.1:50055')
+    def test_prepared_reachy_address_gets_four_seconds_for_arp_resolution(self):
+        options = plan()
+        options['interfaces'][0]['neighbours'] = ['169.254.42.3']
+        probe = Mock(return_value=True)
+        with patch('wired_discovery.tcp_open', side_effect=lambda h, p, s, timeout: timeout > .2) as tcp:
+            result = select('reachy', 'saved', options, probe, route=lambda *_: '169.254.42.2')
+        self.assertEqual(result.endpoint, '169.254.42.1:50055')
+        self.assertEqual({(call.args[0], call.args[3]) for call in tcp.call_args_list},
+                         {('169.254.42.1', 4.0), ('169.254.42.3', .2)})
+
+    def test_reachy_name_reply_is_only_a_same_subnet_hint_and_respects_override(self):
+        resolver = Mock(return_value={'169.254.42.2': ['169.254.42.7', '192.168.1.23', '169.254.42.2']})
+        probe = Mock(side_effect=lambda host, _: host == '169.254.42.7')
+        result = self.pick(resolve=resolver, probe=probe)
+        self.assertEqual(result.endpoint, '169.254.42.7:50055')
+        self.assertEqual({call.args[0] for call in probe.call_args_list}, {'169.254.42.1', '169.254.42.7'})
+        resolver.reset_mock()
+        result = self.pick(options=plan(override='169.254.42.5'), resolve=resolver)
+        self.assertEqual(result.endpoint, '169.254.42.5:50055')
+        resolver.assert_not_called()
+
+    def test_reachy_name_query_is_bound_and_only_accepts_matching_replies(self):
+        socket_context = Mock()
+        peer = Mock()
+        socket_context.__enter__ = Mock(return_value=peer)
+        socket_context.__exit__ = Mock()
+        event = Mock(fileobj=peer, data='169.254.42.2')
+        ready = Mock()
+        ready.__enter__ = Mock(return_value=ready)
+        ready.__exit__ = Mock()
+        ready.get_map.side_effect = [True, True, True, False]
+        ready.select.return_value = [(event, 1)]
+        answer = struct.pack('!6H', 23, 0x8400, 1, 1, 0, 0) + REACHY_MDNS_QUESTION + b'\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x0a\x00\x04\xa9\xfe\x2a\x07'
+        peer.recvfrom.side_effect = [(answer, ('169.254.42.8', 53)),
+                                     (b'\x00\x00' + answer[2:], ('169.254.42.9', 5353)),
+                                     (answer, ('169.254.42.7', 5353))]
+        with patch('wired_discovery.socket.socket', return_value=socket_context), \
+                patch('wired_discovery.selectors.SelectSelector', return_value=ready), \
+                patch('wired_discovery.secrets.randbits', return_value=23):
+            self.assertEqual(reachy_mdns_peers(plan()['interfaces'], threading.Event(), .5),
+                             {'169.254.42.2': ['169.254.42.7']})
+        peer.bind.assert_called_once_with(('169.254.42.2', 0))
+        peer.setsockopt.assert_called_once_with(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton('169.254.42.2'))
+        peer.sendto.assert_called_once_with(struct.pack('!6H', 23, 0, 1, 0, 0, 0) + REACHY_MDNS_QUESTION,
+                                            ('224.0.0.251', 5353))
     def test_spot_direct_hint_and_custom_endpoint(self):
         result=self.pick('spot',plan('10.0.0.2','255.255.255.0'),probe=lambda h,p:h=='10.0.0.3')
         self.assertEqual(result.endpoint,'10.0.0.3');self.assertEqual(result.source,'10.0.0.2')

@@ -19,7 +19,7 @@ namespace RobotHub
         Texture2D manualCamera;
         Texture2D manualStickCircle;
         Vector2 manualLastMouse;
-        string shownCamera;
+        string shownCamera,lastManualFailure;
         readonly string[] cameraSources={"frontleft_fisheye_image","frontright_fisheye_image","back_fisheye_image","left_fisheye_image","right_fisheye_image"};
         readonly string[] cameraNames={"Front left","Front right","Rear","Left","Right"};
         float ManualScale => Mathf.Min(Screen.width/1280f,Screen.height/720f);
@@ -40,8 +40,6 @@ namespace RobotHub
                 return;
             }
             LoadHardwareSettings();
-            hardwareConnection.manual=hardwareConnection.manual ?? new ManualControlProfile();
-            var m=hardwareConnection.manual;
             hardwareConnection.instance=HardwareField("Actual Spot serial / instance",hardwareConnection.instance);
             hardwareConnection.host=HardwareField("Saved robot endpoint",hardwareConnection.host);
             hardwareConnection.prefer_ethernet=GUILayout.Toggle(hardwareConnection.prefer_ethernet,"Check Ethernet first");
@@ -54,23 +52,24 @@ namespace RobotHub
             var p=hardwareConnection.profile;
             bool prepared=p.IsReviewed(out var reason) && p.stand_only;
             GUILayout.Label(prepared ? "Saved standard-stand safety profile ready for automatic checks." : "Profile preparation required: "+reason+" Use standard-stand-only scope.",body);
-            GUILayout.Label("Manual speed policy (proposed operator limits, not physical qualification): forward 0.35 m/s, strafe 0.25 m/s, turn 0.50 rad/s. Slow mode halves these values. Native obstacle avoidance stays on.",body);
-            bool review=GUILayout.Toggle(m.Matches(p),"Reviewed for this robot and clear operating area, independent shutdown available");
-            if(review!=m.Matches(p)) { m.reviewed=review;m.identity=p.expected_serial+"/"+p.expected_version;m.linear=.35f;m.lateral=.25f;m.angular=.5f; }
+            GUILayout.Label("Default manual speeds: forward 0.35 m/s, strafe 0.25 m/s, turn 0.50 rad/s. Slow mode halves these values. Native obstacle avoidance stays on during driving.",body);
             GUI.enabled=!regressionMode && !isolatedSettings && !Testing;
             if(GUILayout.Button("Save Manual Control settings",button)) { if(hardwareSettings.Save("spot",hardwareConnection,robotPassword)) robotPassword=""; }
             GUILayout.Label(hardwareSettings.Status,body);
-            GUI.enabled=GUI.enabled && prepared && m.Matches(p);
+            GUI.enabled=GUI.enabled && prepared;
             if(GUILayout.Button("Connect Manual Control (read-only)",button)) StartManualHardware();
             GUI.enabled=true;
             GUILayout.Label("Connect checks identity/state only. Prepare motors + stand is a separate conscious action inside Manual Control. Driving starts locked.",body);
+            if(!string.IsNullOrEmpty(lastManualFailure)) GUILayout.Label(lastManualFailure,body);
         }
         void StartManualHardware() {
             if(Testing || isolatedSettings || regressionMode || !EndSimulation()) return;
             LoadHardwareSettings();
-            if(!hardwareConnection.profile.IsReviewed(out var reason) || !hardwareConnection.profile.stand_only || !hardwareConnection.manual.Matches(hardwareConnection.profile)) { sessionError=reason ?? "Review Manual Control policy first.";return; }
+            if(!hardwareConnection.profile.IsReviewed(out var reason) || !hardwareConnection.profile.stand_only) { sessionError=reason ?? "Use the saved standard-stand profile.";return; }
             try {
                 var config=JsonUtility.FromJson<HardwareConnection>(JsonUtility.ToJson(hardwareConnection));
+                if(config.manual?.Matches(config.profile)!=true)
+                    config.manual=new ManualControlProfile { reviewed=true,identity=config.profile.expected_serial+"/"+config.profile.expected_version };
                 config.networkPlan=WiredNetwork.Capture(config);
                 var context=new SessionContext("spot","manual-control",config.instance,Backend.Hardware);
                 string script=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges","spot_manual_bridge.py");
@@ -80,36 +79,40 @@ namespace RobotHub
                 string secret=string.IsNullOrEmpty(robotPassword) ? hardwareSettings.Password("spot") : robotPassword;
                 try { manualSession.Hardware.Start(config.username,secret); }
                 finally { robotPassword="";secret=null; }
+                sessionError=null;
+                lastManualFailure=null;
             } catch { sessionError="Manual connection could not start. Review runtime/profile and complete cleanup."; }
         }
         bool slowManual=true;
-        void OnApplicationFocus(bool focus) { if(!focus && manualSession!=null) { manualSession.Armed=false;manualInput.Reset();leftFinger=rightFinger=-1;touchMove=touchTurn=default; } }
+        void OnApplicationFocus(bool focus) {
+            if(focus || manualSession==null) return;
+            manualInput.Reset();leftFinger=rightFinger=-1;touchMove=touchTurn=default;
+        }
         void UpdateManualControl() {
             var active=manualSession;if(active==null)return;
             if(coordinator.Closing) { active.Update(0,Time.realtimeSinceStartupAsDouble,default);EndSimulation();return; }
             if(scriptedSmoke) { active.Update(0,Time.realtimeSinceStartupAsDouble,default);return; }
             bool connected=XboxInput.Read(ref xboxSlot,out var pad,out var buttons);
-            if(xboxConnected && !connected) { active.Armed=false;manualInput.Reset(); }
+            if(xboxConnected && !connected) manualInput.Reset();
             xboxConnected=connected;
-            bool stop=Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Space) || (connected && (buttons&0x20)!=0);
-            if(stop) { active.CancelPending();EndSimulation();return; }
             ushort pressed=(ushort)(buttons&~oldXboxButtons);oldXboxButtons=buttons;
+            bool stop=Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Space) || (pressed&0x20)!=0;
+            if(stop) { active.CancelPending();EndSimulation();return; }
             if((pressed&0x10)!=0) { active.Armed=!active.Armed && active.Ready;manualInput.Reset(); }
             if(Input.GetKeyDown(KeyCode.L)) { active.Armed=!active.Armed && active.Ready;manualInput.Reset(); }
-            if((pressed&0x4000)!=0) active.Sit(); // X
+            if((pressed&0x4000)!=0 && active.Ready) active.Sit(); // X
             if(Input.GetKeyDown(KeyCode.V) && active.Ready) active.Sit();
             if((pressed&0x2000)!=0 && !active.Armed) active.Stand(); // B
             if(Input.GetKeyDown(KeyCode.F) && !active.Armed) active.Stand();
             DriveVector keys=DriveVector.From((Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.UpArrow)?1:0)-(Input.GetKey(KeyCode.S)||Input.GetKey(KeyCode.DownArrow)?1:0),
                 (Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0),(Input.GetKey(KeyCode.E)||Input.GetKey(KeyCode.RightArrow)?1:0)-(Input.GetKey(KeyCode.Q)||Input.GetKey(KeyCode.LeftArrow)?1:0));
-            bool keyDead=Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift),padDead=(buttons&0x100)!=0;
-            var source=manualInput.Source;DriveVector axes=default;bool dead=false;
+            var source=manualInput.Source;DriveVector axes=default;
             bool touching=Input.touchCount>0;
             Vector2 mouse=Input.mousePosition;
             bool mouseUsed=(mouse-manualLastMouse).sqrMagnitude>9 || Input.GetMouseButtonDown(0);
             manualLastMouse=mouse;
             if(touching) source=ManualSource.Touch;
-            else if(keys.Moving || keyDead) source=ManualSource.Keyboard;
+            else if(keys.Moving) source=ManualSource.Keyboard;
             else if(connected && (pad.Moving || buttons!=0)) source=ManualSource.Xbox;
             else if(mouseUsed) source=ManualSource.Mouse;
             foreach(var touch in Input.touches) {
@@ -121,14 +124,17 @@ namespace RobotHub
                 if(touch.fingerId==rightFinger) { touchTurn=ended ? Vector2.zero : Vector2.ClampMagnitude((point-RightPad.center)/85,1);if(ended)rightFinger=-1; }
             }
             if(!touching) { leftFinger=rightFinger=-1;touchMove=touchTurn=default; }
-            if(source==ManualSource.Touch) { axes=DriveVector.From(-touchMove.y,touchMove.x,touchTurn.x);dead=leftFinger>=0||rightFinger>=0; }
-            if(source==ManualSource.Keyboard) { axes=keys;dead=keyDead; }
-            if(source==ManualSource.Xbox) { axes=pad;dead=connected&&padDead; }
+            if(source==ManualSource.Touch) axes=DriveVector.From(-touchMove.y,touchMove.x,touchTurn.x);
+            if(source==ManualSource.Keyboard) axes=keys;
+            if(source==ManualSource.Xbox) axes=pad;
             if(slowManual) { axes.Forward*=.5f;axes.Left*=.5f;axes.Turn*=.5f; }
-            var output=manualInput.Sample(source,axes,dead,active.Armed,Application.isFocused);
+            var output=manualInput.Sample(source,axes,active.Armed && active.Ready,Application.isFocused);
             active.Update(Time.unscaledDeltaTime,Time.realtimeSinceStartupAsDouble,output);
-            if(!string.IsNullOrEmpty(active.Hardware?.FailureDetail)) { EndSimulation();return; }
-            if(active.Hardware!=null && Time.realtimeSinceStartupAsDouble>=nextCamera && !output.Moving) {
+            if(!string.IsNullOrEmpty(active.Hardware?.FailureDetail)) {
+                string failure=active.Hardware.FailureDetail;
+                lastManualFailure=failure;EndSimulation();return;
+            }
+            if(active.Hardware!=null && Time.realtimeSinceStartupAsDouble>=nextCamera) {
                 nextCamera=Time.realtimeSinceStartupAsDouble+1;active.Hardware.ManualCamera(cameraSources[cameraIndex]);
             }
             string encoded=active.Hardware?.CameraImage;
@@ -149,14 +155,17 @@ namespace RobotHub
             if(GUI.Button(new Rect(1040,14,215,72),coordinator.Closing ? "Retry STOP" : "STOP / Exit",button)) { active.Hardware?.RetryStop();active.Hardware?.RetryRelease();EndSimulation(); }
             GUI.backgroundColor=new Color(.18f,.32f,.43f);
             if(manualSession==null) { GUI.matrix=matrix;return; }
-            GUI.Label(new Rect(24,94,1230,50),active.Feedback,body);
+            string preparation=active.Hardware?.ManualPreparationReason;
+            GUI.Label(new Rect(24,94,1230,50),active.Feedback+
+                (!active.Ready && !string.IsNullOrEmpty(preparation) ? "\n"+preparation : ""),body);
             bool ready=active.Ready && !coordinator.Closing;
             GUI.enabled=ready;
             if(GUI.Button(new Rect(24,148,220,55),active.Armed ? "Lock controls" : "Unlock controls",button)) { active.Armed=!active.Armed;manualInput.Reset(); }
             GUI.enabled=!coordinator.Closing;
             if(active.Hardware!=null) {
-                GUI.enabled=GUI.enabled && !active.Preparing && !active.Ready && (active.Hardware.CanAcquire||active.Hardware.CanPowerOn||active.Hardware.CanMove);
-                if(GUI.Button(new Rect(260,148,350,55),"Prepare motors + stand",button)) { active.Preparing=true;manualInput.Reset(); }
+                GUI.enabled=GUI.enabled && !active.Preparing && !active.Ready && !active.Hardware.DanceActive &&
+                    (active.Hardware.CanAcquire||active.Hardware.CanPowerOn||active.Hardware.CanMove);
+                if(GUI.Button(new Rect(260,148,350,55),"Prepare motors + stand",button)) { active.Prepare();manualInput.Reset(); }
             } else if(GUI.Button(new Rect(260,148,160,55),"Stand / B",button)) { active.Stand();manualInput.Reset(); }
             GUI.enabled=ready;
             if(GUI.Button(new Rect(626,148,160,55),"Sit / X",button)) { active.Sit();manualInput.Reset(); }
@@ -167,19 +176,40 @@ namespace RobotHub
             GUI.Box(view,"");
             if(active.Hardware==null) DrawManualMap(view,active);
             else {
-                if(manualCamera!=null && active.Hardware.CameraSource==cameraSources[cameraIndex] && Time.realtimeSinceStartupAsDouble-active.Hardware.CameraTime<3) GUI.DrawTexture(view,manualCamera,ScaleMode.ScaleToFit);
-                else GUI.Label(new Rect(290,300,700,90),"Camera unavailable or stale. Keep direct sight of Spot.\nImages refresh while stationary; movement does not wait for video.",subtitle);
-                GUI.Label(new Rect(280,530,700,30),"Native obstacle avoidance ON · Robot frame · "+active.Hardware.NetworkStatus,body);
+                if(manualCamera!=null && active.Hardware.CameraSource==cameraSources[cameraIndex] && Time.realtimeSinceStartupAsDouble-active.Hardware.CameraTime<3)
+                    DrawManualCamera(view);
+                else GUI.Label(new Rect(290,300,700,90),"Waiting for a camera frame. Keep direct sight of Spot.",subtitle);
+                GUI.Label(new Rect(280,530,700,30),"Native avoidance ON for driving · Robot frame · "+active.Hardware.NetworkStatus,body);
             }
-            GUI.Label(new Rect(30,225,220,100),(active.Armed ? "UNLOCKED" : "LOCKED")+"\n"+(manualInput.NeutralRequired ? "Release controls to arm" : "Hold deadman to drive"),subtitle);
+            GUI.Label(new Rect(30,225,220,100),(active.Armed ? "UNLOCKED" : "LOCKED")+"\n"+(manualInput.NeutralRequired ? "Release controls to neutral" : "Move with keys or sticks"),subtitle);
             GUI.Label(new Rect(1035,225,220,110),"Input: "+manualInput.Source+"\nXbox: "+(xboxConnected?"connected":"not detected"),body);
-            if(active.Hardware!=null && GUI.Button(new Rect(285,580,375,45),"Camera: "+cameraNames[cameraIndex],button)) { cameraIndex=(cameraIndex+1)%cameraSources.Length;shownCamera=null;nextCamera=0; }
+            if(active.Hardware!=null) {
+                if(GUI.Button(new Rect(285,580,220,45),"Camera: "+cameraNames[cameraIndex],button)) { cameraIndex=(cameraIndex+1)%cameraSources.Length;shownCamera=null;nextCamera=0; }
+                GUI.enabled=!coordinator.Closing && active.CanPlayDance;
+                if(GUI.Button(new Rect(515,580,145,45),"Play dance",button) && active.PlayDance())
+                    manualInput.Reset();
+                if(GUI.Button(new Rect(670,580,165,45),"Fun Dance V3",button) && active.PlayDance(fun:true))
+                    manualInput.Reset();
+                GUI.enabled=true;
+                GUI.Label(new Rect(1035,310,215,100),active.Hardware.DanceFeedback ?? active.Hardware.DanceAvailability,body);
+            }
             bool overlay=touchPinned||manualInput.Overlay;
             if(overlay) {
                 DrawManualStick(LeftPad,touchMove,"Move");DrawManualStick(RightPad,touchTurn,"Turn");
             }
-            if(GUI.Button(new Rect(785,580,205,45),manualHelp?"Hide controls":"Controls",button))manualHelp=!manualHelp;
-            if(manualHelp) GUI.Label(new Rect(270,637,735,75),"WASD + Shift · Q/E turn · L lock · F stand · V sit\nXbox: left stick move, right turn · hold LB · Start lock\nTouch: hold either pad · Space / Esc / Back = STOP",body);
+            if(GUI.Button(new Rect(845,580,145,45),manualHelp?"Hide controls":"Controls",button))manualHelp=!manualHelp;
+            if(manualHelp) GUI.Label(new Rect(270,637,735,75),"WASD move · Q/E turn · L lock · F stand · V sit\nXbox: left stick move, right turn · Start lock\nTouch: use either stick · Space / Esc / Back = STOP",body);
+            GUI.matrix=matrix;
+        }
+        void DrawManualCamera(Rect view) {
+            var matrix=GUI.matrix;
+            float rotation=cameraIndex<2 ? 90 : cameraIndex==4 ? 180 : 0;
+            Vector2 center=view.center;
+            GUI.matrix=matrix * Matrix4x4.Translate(center) *
+                Matrix4x4.Rotate(Quaternion.Euler(0,0,rotation)) * Matrix4x4.Translate(-center);
+            if(rotation==90)
+                view=new Rect(center.x-view.height/2,center.y-view.width/2,view.height,view.width);
+            GUI.DrawTexture(view,manualCamera,ScaleMode.ScaleToFit);
             GUI.matrix=matrix;
         }
         void DrawManualStick(Rect rect,Vector2 value,string label) {

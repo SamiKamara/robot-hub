@@ -18,6 +18,8 @@ namespace RobotHub.Robots.Spot
         public HardwareSession Hardware { get; }
         public bool Armed, Preparing, Standing=true;
         public bool Ready => Hardware==null ? Standing : Hardware.CanManualDrive;
+        public bool CanPlayDance => !cancelled && !Preparing && !pendingSit && !Velocity.Moving &&
+            !zeroPending && Hardware?.CanPlayDance==true;
         public float X { get; private set; }
         public float Y { get; private set; }
         public float Heading { get; private set; }
@@ -55,7 +57,9 @@ namespace RobotHub.Robots.Spot
             lastMoving=Velocity.Moving;
         }
         bool lastMoving,zeroPending;
-        public void Sit() { Armed=false;Velocity=default;if(Hardware==null) Standing=false;else pendingSit=true; }
+        public void Prepare() { standRequested=false;Preparing=true; }
+        public bool PlayDance(bool fun=false) => CanPlayDance && Hardware.PlayDance(fun);
+        public void Sit() { if(Hardware?.DanceActive==true) return;Armed=false;Velocity=default;if(Hardware==null) Standing=false;else pendingSit=true; }
         public void Stand() { Armed=false;if(Hardware==null) Standing=true;else Hardware.Execute("stand"); }
         public void CancelPending() { cancelled=true;Armed=false;Preparing=false;pendingSit=false;Velocity=default;Hardware?.CancelPending(); }
         public bool TryStop() { Armed=false;return Hardware?.TryStop() ?? true; }

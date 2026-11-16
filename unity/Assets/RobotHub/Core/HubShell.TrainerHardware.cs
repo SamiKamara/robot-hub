@@ -101,6 +101,7 @@ namespace RobotHub
             GUILayout.Label(trainer.Adapter.Summary,body);
             if(!string.IsNullOrEmpty(trainer.Adapter.NetworkStatus)) GUILayout.Label(trainer.Adapter.NetworkStatus,body);
             GUILayout.Label(trainer.Adapter.Failure ?? trainer.Adapter.Feedback,body);
+            if(!string.IsNullOrEmpty(trainer.Adapter.StopDetail)) GUILayout.Label(trainer.Adapter.StopDetail,body);
             if(sessionError!=null) GUILayout.Label(sessionError,body);
             if(trainer.Dialogue!=null) {
                 GUI.enabled=!coordinator.Closing && trainer.Adapter.Accepting;

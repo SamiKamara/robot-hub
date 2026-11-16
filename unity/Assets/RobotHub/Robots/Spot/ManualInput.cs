@@ -14,19 +14,23 @@ namespace RobotHub.Robots.Spot
             return new DriveVector { Forward=xy.x*speed,Left=xy.y*speed,Turn=-Mathf.Clamp(clockwise,-1,1)*speed };
         }
     }
-    // No device summation. A source change requires neutral + released deadman
-    // before the new source can move. STOP/focus loss also require rearming.
+    // Stop on neutral or lost focus. Switching devices during motion requires
+    // neutral before taking input from the new device.
     public sealed class ManualInputGate
     {
         public ManualSource Source { get; private set; }
         public bool NeutralRequired { get; private set; }=true;
         public bool Overlay => Source==ManualSource.Touch;
-        public void Reset() { NeutralRequired=true; }
-        public DriveVector Sample(ManualSource source,DriveVector axes,bool deadman,bool armed,bool focused) {
-            if(source!=Source) { Source=source; NeutralRequired=true; }
+        bool moving;
+        public void Reset() { NeutralRequired=true;moving=false; }
+        public DriveVector Sample(ManualSource source,DriveVector axes,bool armed,bool focused) {
+            if(source!=Source && moving) Reset();
+            Source=source;
             if(!armed || !focused) { Reset();return default; }
-            if(NeutralRequired) { if(!deadman && !axes.Moving) NeutralRequired=false;return default; }
-            return deadman ? axes : default;
+            if(NeutralRequired && axes.Moving) return default;
+            NeutralRequired=false;
+            moving=axes.Moving;
+            return axes;
         }
         public static float Deadzone(float value) => Mathf.Abs(value)<=.18f ? 0 :
             Mathf.Sign(value)*Mathf.Clamp01((Mathf.Abs(value)-.18f)/.82f);

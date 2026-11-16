@@ -45,11 +45,30 @@ namespace RobotHub.Hardware
         public string EvidenceStatus { get; private set; } = "";
         public string NetworkStatus { get; private set; } = "";
         bool manualReady;
+        bool manualSitRequested;
+        bool IsManualControl => Context.RobotId=="spot" && Context.ApplicationId=="manual-control";
         long manualSequence;
         Guid manualRequest;
         public long ManualAccepted { get; private set; }
         double manualSent;
-        public bool CanManualDrive => Context.RobotId=="spot" && Context.ApplicationId=="manual-control" && CanMove && manualReady && !stopping;
+        bool danceAcknowledged;
+        Guid danceRequest;
+        double danceSent;
+        public bool DanceActive => danceRequest!=Guid.Empty && !stopping;
+        public string DanceFeedback { get; private set; }
+        public string DanceAvailability { get; private set; }="Checking Spot choreography availability.";
+        public string ManualPreparationReason { get; private set; }="";
+        public bool CanManualDrive => IsManualControl && CanMove && manualReady && !DanceActive;
+        public bool CanPlayDance => CanManualDrive && manualRequest==Guid.Empty;
+        public bool PlayDance(bool fun=false) {
+            if(!CanPlayDance) return false;
+            danceRequest=Guid.NewGuid();danceSent=clock();danceAcknowledged=false;
+            var request=Request(fun ? "dance_fun_v3" : "dance",danceRequest);
+            request.deadline=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0+1.5;
+            DanceFeedback=fun ? "Starting Spot Fun Dance V3." : "Starting dance.";
+            try { transport.Send(request); return true; }
+            catch { Fail("Dance request delivery is uncertain; verified stop is required.");return false; }
+        }
         public string CameraImage { get; private set; }
         public double CameraTime { get; private set; }=-100;
         public string CameraSource { get; private set; }
@@ -58,18 +77,24 @@ namespace RobotHub.Hardware
             if(!HardwareProfile.Finite(forward) || !HardwareProfile.Finite(left) || !HardwareProfile.Finite(turn) ||
                 Math.Abs(forward)>.5 || Math.Abs(left)>.35 || Math.Abs(turn)>.75 || (mode!="drive" && mode!="sit")) return false;
             manualRequest=Guid.NewGuid();manualSent=clock();
+            manualSitRequested=mode=="sit";
             var value=Request("manual",manualRequest);value.mode=mode;value.forward=forward;value.left=left;value.turn=turn;
             value.sequence=++manualSequence;value.deadline=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0+.3;
             try { transport.Send(value); return true; } catch { Fail("Manual command delivery failed; verified stop is required.");return false; }
         }
         public bool ManualSit() { bool sent=ManualDrive(0,0,0,"sit");if(sent)manualReady=false;return sent; }
         public void ManualCamera(string source) {
-            if(Context.ApplicationId!="manual-control" || stopping || !receivedState) return;
+            if(!IsManualControl || stopping || !receivedState) return;
             try { transport.Send(Request("camera",Guid.NewGuid(),source)); } catch { Fail("Camera transport failed."); }
+        }
+        void PauseManualInput(string message) {
+            manualReady=false;
+            capability=controlReady=acquireAllowed=powerOnAllowed=false;
+            Feedback=message;
         }
         [Serializable] sealed class TraceRecord
         {
-            public string utc, kind, robot, application, generation, operation, request, preset, result, version, artifact_sha256;
+            public string utc, kind, robot, application, generation, operation, request, preset, result, version, artifact_sha256, code;
             public long sequence;
             public double age_seconds, pitch, velocity, sample_stamp;
             public bool control_owned, control_ready, motors_on, motors_off, pitch_allowed, fault_test_allowed, valid_measurement;
@@ -84,6 +109,7 @@ namespace RobotHub.Hardware
                     robot=Context.RobotId,application=Context.ApplicationId,generation=generation,artifact_sha256=artifactHash,
                     operation=request?.op,request=request?.request ?? data?.request,preset=request?.preset,
                     result=data?.result,version=data?.version,sequence=data?.sequence ?? 0,
+                    code=IsManualControl && System.Text.RegularExpressions.Regex.IsMatch(data?.code ?? "", "^(STATUS_[A-Z_]{1,48}|FEEDBACK_AGE_INVALID)$") ? data.code : null,
                     age_seconds=HardwareProfile.Finite(data?.age_seconds ?? 0) ? data?.age_seconds ?? 0 : 0,
                     pitch=HardwareProfile.Finite(data?.position ?? 0) ? data?.position ?? 0 : 0,
                     velocity=HardwareProfile.Finite(data?.velocity ?? 0) ? data?.velocity ?? 0 : 0,
@@ -209,12 +235,18 @@ namespace RobotHub.Hardware
             if (!started || disposed || !Time(out var time)) return;
             try
             {
-                if(!stopping && manualRequest!=Guid.Empty && time-manualSent>1) Fail("Manual command acknowledgement timed out.");
                 // Bound a frame's work even if a malfunctioning bridge floods stdout.
                 for (int i = 0; i < 128 && transport.TryRead(out var data); i++)
                     if (data == null) Fail("Hardware bridge returned invalid protocol data."); else Receive(data, time);
+                if(!stopping && manualRequest!=Guid.Empty && time-manualSent>1) {
+                    manualRequest=Guid.Empty;
+                    if(manualSitRequested) Fail("Sit acknowledgement timed out.");
+                    else PauseManualInput("Velocity acknowledgement delayed. Waiting for fresh Spot feedback.");
+                }
+                if(DanceActive && !danceAcknowledged && time-danceSent>5)
+                    Fail("Dance request acknowledgement timed out; verified stop is required.");
                 var prior = Gate?.State;
-                Gate?.Tick();
+                Gate?.Tick(watchReadiness: !IsManualControl);
                 if (Gate?.State == GateState.StopUnverified && prior != GateState.StopUnverified)
                 { stopping = true; fault = true; Feedback = Gate.Feedback; }
                 if (acquiring && time - acquireStarted >= connection.profile.timeout)
@@ -231,11 +263,15 @@ namespace RobotHub.Hardware
                 }
                 if (!stopping && !receivedState && waitForReachy)
                     WiredNetwork.RefreshReachyStartup(connection, generation, transport, time, ref nextNetworkRefresh);
-                if (!stopping && receivedState && time - lastSample > (Gate == null ? 15 : connection.profile.freshness))
-                    Fail("Hardware telemetry expired; stop and cleanup are required.");
+                if (!stopping && receivedState && !Fresh()) {
+                    if(IsManualControl) PauseManualInput("Waiting for fresh Spot telemetry. Drive input is paused.");
+                    else if(time - lastSample > (Gate == null ? 15 : connection.profile.freshness))
+                        Fail("Hardware telemetry expired; stop and cleanup are required.");
+                }
                 string failure = transport.Failure;
                 if (failure != null && !released) Fail("Hardware bridge is unavailable; retained session requires cleanup.");
-                if (!SafeExited() && !released && !pollOutstanding && time - lastPoll >= .2)
+                double pollInterval=Context.ApplicationId=="manual-control" ? .4 : .2;
+                if (!SafeExited() && !released && !pollOutstanding && time - lastPoll >= pollInterval)
                 { lastPoll = time; pollOutstanding = true; transport.Send(Request("poll")); }
             }
             catch { Fail("Hardware transport failed; stop and ownership are unresolved."); }
@@ -245,10 +281,15 @@ namespace RobotHub.Hardware
             if (data.protocol != 1) { Fail("Hardware protocol version mismatch."); return; }
             if (data.generation != generation) return;
             Trace(data.kind,data);
-            if(Context.ApplicationId=="manual-control" && data.kind=="camera") {
-                if(data.image!=null && data.image.Length<=200000) {
+            if(IsManualControl && data.kind=="manual_paused") {
+                pollOutstanding=false;
+                if(!stopping) PauseManualInput(data.message);
+                return;
+            }
+            if(IsManualControl && data.kind=="camera") {
+                if(!string.IsNullOrEmpty(data.image) && data.image.Length<=200000) {
                     CameraImage=data.image;CameraSource=data.camera;
-                    CameraTime=data.image.Length>0 && HardwareProfile.Finite(data.age_seconds) && data.age_seconds>=0 ? time-data.age_seconds : -100;
+                    CameraTime=HardwareProfile.Finite(data.age_seconds) && data.age_seconds>=0 ? time-data.age_seconds : -100;
                 }
                 return;
             }
@@ -287,6 +328,8 @@ namespace RobotHub.Hardware
                 lastSample = time - data.age_seconds;
                 receivedState = true;
                 manualReady=data.manual_ready;
+                ManualPreparationReason=data.manual_prepare_reason ?? "";
+                if(!string.IsNullOrEmpty(data.manual_dance_status)) DanceAvailability=data.manual_dance_status;
                 capability = data.capability; controlReady = data.control_ready;
                 powerOnAllowed = data.power_on_allowed;
                 acquireAllowed = data.acquire_allowed;
@@ -296,6 +339,10 @@ namespace RobotHub.Hardware
                 Summary = (data.summary ?? "Hardware telemetry received.") + " | Version: " + (data.version ?? "unknown") +
                     " | Sample age: " + data.age_seconds.ToString("0.000", CultureInfo.InvariantCulture) + " s";
                 if (!identityMatches) { Fail("Hardware identity differs from the reviewed profile."); return; }
+                if(IsManualControl && !stopping && !Fresh()) {
+                    PauseManualInput("Waiting for fresh Spot telemetry. Drive input is paused.");
+                    return;
+                }
                 if (!stopping && Context.RobotId == "spot" && controlAttempted)
                 {
                     if (controlReady && !data.control_owned)
@@ -325,7 +372,8 @@ namespace RobotHub.Hardware
                 return;
             }
             if (data.kind == "error") {
-                string detail = Context.RobotId == "reachy" && data.message != null && data.message.Length <= 600 ? " " + data.message : "";
+                string detail = (Context.RobotId == "reachy" || Context.ApplicationId=="manual-control") &&
+                    data.message != null && data.message.Length <= 600 ? " " + data.message : "";
                 Fail("Hardware bridge reported a failure; retained session requires cleanup." + detail + " " + NetworkStatus); return;
             }
             if (data.kind != "result" && data.kind != "released")
@@ -339,10 +387,24 @@ namespace RobotHub.Hardware
                 return;
             }
             if (!Guid.TryParseExact(data.request, "N", out var request) || request == Guid.Empty) return;
+            if(request==danceRequest) {
+                if(stopping) return;
+                DanceFeedback=data.message;
+                if(data.result=="Accepted" || data.result=="Running") danceAcknowledged=true;
+                else {
+                    danceRequest=Guid.Empty;
+                    if(data.result=="Completed") manualReady=false;
+                    else if(data.result!="Rejected") Fail("Dance completion is unverified; verified stop is required.");
+                }
+                return;
+            }
             if(request==manualRequest && manualRequest!=Guid.Empty) {
                 manualRequest=Guid.Empty;
                 if(!stopping && data.result=="Completed") ManualAccepted++;
-                if(!stopping && data.result!="Completed") Fail("Manual request was refused; stop and cleanup are required.");
+                if(!stopping && data.result=="Deferred" && !manualSitRequested)
+                    PauseManualInput(data.message);
+                else if(!stopping && data.result!="Completed")
+                    Fail("Manual request was refused; stop and cleanup are required.");
                 return;
             }
             if (stopping && request == stopRequest) pollOutstanding = false;
@@ -380,7 +442,9 @@ namespace RobotHub.Hardware
             {
                 if (stopping) return; // Late startup feedback cannot restore motion after STOP.
                 if (data.result == "Completed") { powering = false; Feedback = "Motor startup confirmed. Waiting for fresh motion readiness."; }
-                else if (data.result == "Rejected" || data.result == "Failed") Fail("Motor startup failed; stop and verified cleanup are required.");
+                else if (data.result == "Rejected" || data.result == "Failed")
+                    Fail("Motor startup failed; stop and verified cleanup are required." +
+                        (Context.ApplicationId == "manual-control" && !string.IsNullOrEmpty(data.message) ? " " + data.message : ""));
                 else if (data.result != "Accepted" && data.result != "Running") Fail("Invalid motor-start result; stop is required.");
                 return;
             }
@@ -419,6 +483,7 @@ namespace RobotHub.Hardware
         }
         public bool Execute(string preset = null)
         {
+            if(DanceActive) return false;
             preset = preset ?? connection.profile.preset;
             if(StandOnly && preset!="stand") return false;
             if(Context.RobotId=="spot" && preset!=connection.profile.stand_preset && !CanExecutePreset) return false;

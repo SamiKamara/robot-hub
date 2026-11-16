@@ -139,3 +139,5 @@ Spot → Manual Control uses the same pinned Spot runtime as the trainer, with
 `spot_manual_bridge.py` selected only on explicit connection. See
 [MANUAL_CONTROL.md](MANUAL_CONTROL.md). This is a robot-repositioning operator
 utility outside the thesis research/MVP/evaluation; it uses no AI/voice service.
+For an existing runtime, install `bosdyn-choreography-client==5.2.0` with
+that environment's `python -m pip` to enable the optional licensed dance action.

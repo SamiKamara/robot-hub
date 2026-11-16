@@ -5,6 +5,7 @@
 # These pins and project policy are not vendor compatibility or H1/H2 acceptance.
 bosdyn-api==5.2.0
 bosdyn-client==5.2.0
+bosdyn-choreography-client==5.2.0
 bosdyn-core==5.2.0
 certifi==2026.7.22
 charset-normalizer==3.5.2

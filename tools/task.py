@@ -296,7 +296,9 @@ def manual(bridge_python):
     if not runtime.is_file(): raise RuntimeError("Prepare the pinned Spot SDK test runtime.")
     source=ROOT / "builds/windows"
     log=RESULTS / "manual.log"
+    dance_capture=RESULTS / "manual-dance.png"
     log.unlink(missing_ok=True)
+    dance_capture.unlink(missing_ok=True)
     with packaged_workspace(prefix="robot-hub-manual-") as directory:
         copied=Path(directory)/"app"
         shutil.copytree(source,copied)
@@ -305,9 +307,9 @@ def manual(bridge_python):
         content=log.read_text(errors="replace") if log.exists() else ""
         cases=[line.split("HUB_MANUAL_CASE_PASS: ",1)[1] for line in content.splitlines() if line.startswith("HUB_MANUAL_CASE_PASS: ")]
         record={"command":command,"exit_code":result.returncode,"cases":cases,
-                "passed":result.returncode==0 and len(cases)==3 and "HUB_MANUAL_PASS:" in content,
+                "passed":result.returncode==0 and len(cases)==7 and "HUB_MANUAL_PASS:" in content and dance_capture.is_file(),
                 "artifact_sha256":json.loads((source/"artifact.json").read_text())["sha256"],
-                "scope":"manual utility simulation/input policy/bridge doubles; no physical controller, touchscreen or robot qualification"}
+                "scope":"manual utility simulation, inputs and dance lifecycle with SDK doubles; physical tests pending"}
         (RESULTS/"manual.json").write_text(json.dumps(record,indent=2))
         print(json.dumps(record,indent=2))
         if not record["passed"]:print(content[-6000:])

@@ -72,6 +72,13 @@ playback and use STOP during an active gesture. Confirm STOP holds the measured
 pose and that no gesture resumes. Record `speech-gesture` as a distinct physical
 action in the H2 evidence for this profile.
 
+On 2026-11-16 the lab's wired Reachy 2023 passed the updated trainer bridge's
+read-only starting-position check with this profile. With the robot supported
+and area clear, open **Reachy → Personal Trainer Software → Hardware → Start
+hardware trainer**. After Ready, send **Demonstrate shoulder mobility.** as a
+single-action trial. The application can stiffen the arms and move them toward
+Neutral Arms during Startup. [Lab evidence](../status/WORK_LOG.md#2026-11-16--reachy-direct-cable-preflight).
+
 ## Spot H2-S
 
 For `native_fixed_40cm`, verify CENTER capture, fixed +/-0.40 m side goals under

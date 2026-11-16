@@ -17,13 +17,14 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from wired_discovery import select, CheckedClient, NetworkSelectionError
+from wired_discovery import select, reachy_mdns_peers, CheckedClient, NetworkSelectionError
 
 PROTOCOL = 1
 RPC_TIMEOUT = 1.0
 ETHERNET_BOOT_SECONDS = 120.0
 ETHERNET_RETRY_SECONDS = 5.0
-ETHERNET_SEARCH_SECONDS = 6.0
+# Allow the directed TCP probe to outlast ARP retries, then verify three SDK reads.
+ETHERNET_SEARCH_SECONDS = 9.0
 PINNED = {"reachy-sdk-api": "0.7.3", "grpcio": "1.76.0", "protobuf": "6.33.5"}
 
 
@@ -225,7 +226,7 @@ class ReachyBridge:
 
         while True:
             result = select('reachy', saved, plan, self.ethernet_probe, stop=self.stop_pending,
-                notify=report, budget=ETHERNET_SEARCH_SECONDS)
+                notify=report, budget=ETHERNET_SEARCH_SECONDS, resolve=reachy_mdns_peers)
             self.check_startup_stop()
             if result.source:
                 return result

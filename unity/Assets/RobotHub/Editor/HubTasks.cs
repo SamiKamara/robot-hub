@@ -118,7 +118,7 @@ namespace RobotHub.Editor
             var hardware=Path.Combine(Path.GetDirectoryName(output),"HardwareBridges");
             Directory.CreateDirectory(hardware);
             foreach(var file in Directory.GetFiles("../bridges"))
-                if(Path.GetExtension(file)==".py" || Path.GetExtension(file)==".txt" || Path.GetExtension(file)==".md" || Path.GetExtension(file)==".json")
+                if(Path.GetExtension(file)==".py" || Path.GetExtension(file)==".txt" || Path.GetExtension(file)==".md" || Path.GetExtension(file)==".json" || Path.GetFileName(file)=="default_dance.csq")
                 {
                     string destination=Path.Combine(hardware,Path.GetFileName(file));
                     if(Path.GetExtension(file)==".md" || Path.GetExtension(file)==".json") File.WriteAllText(destination,

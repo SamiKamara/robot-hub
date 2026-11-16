@@ -287,9 +287,13 @@ class SpotSDK:
                            for axis in ("x", "y", "z")]
         age = self.robot.time_sec() - seconds(state.kinematic_state.acquisition_timestamp)
         ver = ident.software_release.version
-        endpoints = [{"id": ep.endpoint.unique_id, "level_none": ep.stop_level == estop_pb2.ESTOP_LEVEL_NONE,
+        endpoints = [{"id": ep.endpoint.unique_id, "name": ep.endpoint.name, "role": ep.endpoint.role,
+                      "level_none": ep.stop_level == estop_pb2.ESTOP_LEVEL_NONE,
                       "age": seconds(ep.time_since_valid_response),
                       "timeout": seconds(ep.endpoint.timeout)} for ep in estop.endpoints]
+        charges = [battery.charge_percentage.value for battery in state.battery_states
+                   if battery.HasField('charge_percentage') and number(battery.charge_percentage.value)
+                   and 0 <= battery.charge_percentage.value <= 100]
         return {"instance": ident.serial_number, "version": f"{ver.major_version}.{ver.minor_version}.{ver.patch_level}",
                 "position": geometry.to_euler_zxy(pose.rot.to_proto()).pitch, "pose": pose,
                 "upright": pose.rot.transform_point(0, 0, 1)[2] > 0,
@@ -300,6 +304,13 @@ class SpotSDK:
                 "powered": state.power_state.motor_power_state == robot_state_pb2.PowerState.STATE_ON,
                 "power_off": state.power_state.motor_power_state == robot_state_pb2.PowerState.STATE_OFF,
                 "faulted": bool(state.behavior_fault_state.faults or state.system_fault_state.faults),
+                "battery_percent": min(charges) if charges else None,
+                "low_battery_fault": any(fault.name == 'battery_fault' and fault.code == 21
+                                         for fault in state.system_fault_state.faults),
+                "battery_maintenance_only": bool(state.system_fault_state.faults) and not state.behavior_fault_state.faults
+                    and all(fault.name == 'battery_fault' and fault.code == 29
+                            and fault.severity == robot_state_pb2.SystemFault.SEVERITY_WARN
+                            for fault in state.system_fault_state.faults),
                 "time_sync": self.robot.time_sync.endpoint.has_established_time_sync,
                 "estop_none": estop.stop_level == estop_pb2.ESTOP_LEVEL_NONE,
                 "estop_config_id": config.unique_id, "estop_endpoints": endpoints}
@@ -426,7 +437,8 @@ class SpotSDK:
             complete = mobility.stand_feedback.status == basic_command_pb2.StandCommand.Feedback.STATUS_IS_STANDING
         age = self.feedback_age(response.header.response_timestamp)
         processing = status == basic_command_pb2.RobotCommandFeedbackStatus.STATUS_PROCESSING
-        return {"complete": complete and processing, "failed": not processing, "age_seconds": age}
+        return {"complete": complete and processing, "failed": not processing, "age_seconds": age,
+                "code": basic_command_pb2.RobotCommandFeedbackStatus.Status.Name(status)}
 
     def feedback_age(self, stamp):
         # Time sync estimates can put a fresh reply a few milliseconds ahead.
@@ -469,6 +481,7 @@ class SpotSDK:
 
 class SpotBridge:
     application_id = "exercise-trainer"
+    estop_age_limited_by_telemetry = True
     def __init__(self, sdk_factory=SpotSDK, clock=time.monotonic):
         self.sdk_factory = sdk_factory
         self.clock = clock
@@ -702,9 +715,13 @@ class SpotBridge:
             # replace existing endpoints; external cutoff review is independent.
             return not sample["estop_endpoints"]
         endpoint = next((e for e in sample["estop_endpoints"] if e["id"] == profile.estop_endpoint_id), None)
-        return (endpoint is not None and endpoint["level_none"] and number(endpoint["age"])
-                and number(endpoint["timeout"]) and endpoint["timeout"] > 0
-                and 0 <= endpoint["age"] < min(endpoint["timeout"], profile.freshness))
+        if (endpoint is None or not endpoint["level_none"] or not number(endpoint["age"])
+                or not number(endpoint["timeout"]) or endpoint["timeout"] <= 0):
+            return False
+        deadline = endpoint["timeout"]
+        if self.estop_age_limited_by_telemetry:
+            deadline = min(deadline, profile.freshness)
+        return 0 <= endpoint["age"] < deadline
 
     def fresh(self, sample):
         freshness = self.profile.freshness if self.profile else RPC_TIMEOUT
@@ -883,7 +900,9 @@ class SpotBridge:
 
     def poll(self):
         self.require_sdk()
-        sample = self.read_sample()
+        return self.poll_sample(self.read_sample())
+
+    def poll_sample(self, sample):
         self.sample = sample
         events = []
         if self.stop_action is not None and not self.stop_verified:
@@ -905,10 +924,14 @@ class SpotBridge:
                 events.append(self.result(action["request"], "Failed", "Movement readiness was lost or command timed out; stop remains required."))
             else:
                 feedback = self.sdk.feedback(action["id"])
-                if not self.fresh(sample) or not self.feedback_fresh(feedback) or feedback["failed"]:
+                if self.defer_motion_feedback(sample, feedback, action):
+                    events.append(self.result(action['request'], 'Running', 'Waiting for fresh stand feedback; motors remain on.'))
+                elif not self.fresh(sample) or not self.feedback_fresh(feedback) or feedback["failed"]:
                     self.active = None
                     self.faulted = True
-                    events.append(self.result(action["request"], "Failed", "Fresh SDK command feedback did not confirm progress; stop remains required."))
+                    result = self.result(action["request"], "Failed", "Fresh SDK command feedback did not confirm progress; stop remains required.")
+                    result['code'] = feedback.get('code', '') if feedback['failed'] else 'FEEDBACK_AGE_INVALID'
+                    events.append(result)
                 elif self.motion_complete(sample, feedback, action):
                     self.active = None
                     if action["preset"] == self.profile.stand_preset:
@@ -922,6 +945,9 @@ class SpotBridge:
             self.faulted = True
             events.append(self.event("error", result="Failed", message="Physical readiness or lease keepalive was lost; motion stays disabled and stop is unverified."))
         return [self.state_event(sample)] + events
+
+    def defer_motion_feedback(self, sample, feedback, action):
+        return False
 
     def motion_complete(self, sample, feedback, action):
         if not self.profile.stand_only:

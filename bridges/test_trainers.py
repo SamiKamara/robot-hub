@@ -282,6 +282,44 @@ class ReachyTests(unittest.TestCase):
         self.assertTrue(self.bridge.stop_verified);self.assertIsNone(self.bridge.work)
         self.assertEqual(self.op('trainer_action','late',preset='front_reach')[0]['result'],'Rejected')
         self.op('release','release');self.assertTrue(self.client.closed);self.assertEqual(len(self.client.commands),count)
+
+    def test_unconfirmed_stiffness_expires_once_and_stop_retry_uses_current_feedback(self):
+        self.assertEqual(self.op('trainer_prepare', 'prepare')[0]['result'], 'Accepted')
+        self.client.compliant = True
+        self.clock.now += self.bridge.trainer['timeout'] + .1
+        failure = self.op('poll')[0]
+        self.assertEqual(failure['request'], 'prepare')
+        self.assertIn('did not confirm stiffness', failure['message'])
+        self.assertEqual(self.op('poll')[-1]['kind'], 'state')
+        for _ in range(2):
+            refused = self.op('stop', 'stop')[0]
+            self.assertEqual(refused['result'], 'Rejected')
+            self.assertIn('stiff joint feedback unavailable', refused['message'])
+            self.assertFalse(self.bridge.stop_verified)
+        self.assertEqual(len(self.client.commands), 1)
+        self.assertEqual(self.op('release', 'too-early')[0]['result'], 'Rejected')
+
+        self.client.compliant = False
+        self.assertEqual(self.op('stop', 'stop')[0]['result'], 'Running')
+        self.assertEqual(self.op('stop', 'stop')[0]['result'], 'Running')
+        self.assertEqual(len(self.client.commands), 2)
+        self.assertTrue(any(row['result'] == 'StopVerified' for row in self.polls()))
+        self.assertEqual(self.op('trainer_prepare', 'prepare-again')[0]['result'], 'Rejected')
+        self.assertEqual(self.op('release', 'release')[0]['kind'], 'released')
+
+    def test_expired_stop_can_retry_without_replaying_the_action(self):
+        self.prepare()
+        self.op('stop', 'stop')
+        self.client.follow = False
+        self.client.positions['l_elbow_pitch'] = .03
+        self.clock.now += self.bridge.trainer['timeout'] + .1
+        failure = self.op('poll')[0]
+        self.assertEqual(failure['request'], 'stop')
+        self.assertIn('outside tolerance', failure['message'])
+        self.assertEqual(self.op('poll')[-1]['kind'], 'state')
+        self.assertEqual(self.op('stop', 'stop')[0]['result'], 'Running')
+        self.assertEqual(self.client.commands[-1]['l_elbow_pitch'], .03)
+        self.assertTrue(any(row['result'] == 'StopVerified' for row in self.polls()))
     def test_hardware_error_is_sanitized_and_no_restart(self):
         self.prepare();self.client.fail=True
         replies=self.op('poll')

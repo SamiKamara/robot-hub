@@ -1197,6 +1197,22 @@ bridge.run()
         self.assertFalse(sample["power_off"])
         self.assertEqual(sample["estop_endpoints"][0]["id"], "synthetic-independent-estop")
         self.assertTrue(sample["upright"])
+        self.assertIsNone(sample['battery_percent'])
+        self.assertFalse(sample['low_battery_fault'])
+        state.battery_states.add().charge_percentage.value = 4.6
+        state.system_fault_state.faults.add(name='battery_fault', code=21)
+        with patch.object(frame_helpers, 'get_a_tform_b', return_value=SE3Pose(0,0,0,Quat())):
+            low_battery = adapter.sample()
+        self.assertAlmostEqual(low_battery['battery_percent'],4.6,places=5)
+        self.assertTrue(low_battery['low_battery_fault'] and low_battery['faulted'])
+        fault = state.system_fault_state.faults[0]
+        fault.code = 29
+        fault.severity = robot_state_pb2.SystemFault.SEVERITY_WARN
+        with patch.object(frame_helpers, 'get_a_tform_b', return_value=SE3Pose(0,0,0,Quat())):
+            self.assertTrue(adapter.sample()['battery_maintenance_only'])
+        fault.severity = robot_state_pb2.SystemFault.SEVERITY_CRITICAL
+        with patch.object(frame_helpers, 'get_a_tform_b', return_value=SE3Pose(0,0,0,Quat())):
+            self.assertFalse(adapter.sample()['battery_maintenance_only'])
         with patch.object(frame_helpers, "get_a_tform_b", return_value=SE3Pose(0,0,0,Quat.from_pitch(math.pi))):
             self.assertFalse(adapter.sample()["upright"])
         # Robot patch release is measured independently of the unchanged SDK.

@@ -5,11 +5,21 @@ Connect/Start. Read-only probes identify the selected robot before authenticatio
 or control. A cable/route does not establish the absence of a switch/router.
 """
 from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from dataclasses import dataclass
 import ipaddress
+import secrets
+import selectors
 import socket
+import struct
 import threading
 import time
+
+
+REACHY_DIRECT_ADDRESS = '169.254.42.1'
+REACHY_DIRECT_TCP_SECONDS = 4.0
+MDNS_PORT = 5353
+REACHY_MDNS_QUESTION = b'\x06reachy\x05local\x00\x00\x01\x00\x01'
 
 
 class NetworkSelectionError(Exception):
@@ -22,10 +32,10 @@ def route_source(host,port):
         return sock.getsockname()[0]
 
 
-def tcp_open(host,port,source):
+def tcp_open(host,port,source,timeout=.2):
     try:
         with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
-            sock.settimeout(.2);sock.bind((source,0));sock.connect((host,port))
+            sock.settimeout(timeout);sock.bind((source,0));sock.connect((host,port))
             return True
     except OSError:
         return False
@@ -69,7 +79,56 @@ def split_endpoint(text,robot):
     return host,port if robot=='reachy' else 443
 
 
-def candidates(robot,saved,plan):
+def reachy_mdns_peers(interfaces, stop, seconds):
+    """Collect IPv4 responders as hints; the TCP route and Reachy API verify them."""
+    peers = {}
+    deadline = time.monotonic() + seconds
+    query_id = secrets.randbits(16)
+    query = struct.pack('!6H', query_id, 0, 1, 0, 0, 0) + REACHY_MDNS_QUESTION
+    with ExitStack() as sockets, selectors.SelectSelector() as ready:
+        for row in interfaces[:16]:
+            source = row.get('address') if isinstance(row, dict) else None
+            if stop.is_set() or time.monotonic() >= deadline:
+                break
+            if not isinstance(source, str) or ipv4(source) is None or source in peers:
+                continue
+            peers[source] = set()
+            try:
+                sock = sockets.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+                sock.setblocking(False)
+                sock.bind((source, 0))
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(source))
+                sock.sendto(query, ('224.0.0.251', MDNS_PORT))
+                ready.register(sock, selectors.EVENT_READ, source)
+            except OSError:
+                continue
+        while ready.get_map() and not stop.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                readable = ready.select(min(.05, remaining))
+            except OSError:
+                break
+            for key, _ in readable:
+                try:
+                    packet, (host, port) = key.fileobj.recvfrom(2048)
+                except OSError:
+                    continue
+                if port != MDNS_PORT or len(packet) < 12 + len(REACHY_MDNS_QUESTION):
+                    continue
+                reply_id, flags, questions, answers = struct.unpack_from('!4H', packet)
+                # RFC 6762 section 6.7: an ephemeral sender receives a unicast
+                # response echoing the transaction ID and question.
+                if (reply_id == query_id and flags & 0xFA0F == 0x8000 and questions == 1 and answers
+                        and packet[12:12 + len(REACHY_MDNS_QUESTION)].lower() == REACHY_MDNS_QUESTION):
+                    peers[key.data].add(host)
+                    if len(peers[key.data]) == 16:
+                        ready.unregister(key.fileobj)
+    return {source: sorted(hosts) for source, hosts in peers.items()}
+
+
+def candidates(robot,saved,plan,named_peers=None):
     explicit=plan.get('ethernet_host','')
     if not isinstance(explicit,str):
         raise NetworkSelectionError('Ethernet endpoint must be an IPv4 address (with optional Reachy service port).')
@@ -77,7 +136,7 @@ def candidates(robot,saved,plan):
     if explicit and preferred is None:
         raise NetworkSelectionError('Enter a valid Ethernet IPv4 endpoint, or leave it blank for discovery.')
     configured,configured_port=split_endpoint(saved,robot)
-    hints=[preferred] if explicit else [ipv4('169.254.42.1' if robot=='reachy' else '10.0.0.3'),configured]
+    hints=[preferred] if explicit else [ipv4(REACHY_DIRECT_ADDRESS if robot=='reachy' else '10.0.0.3'),configured]
     ports=[preferred_port] if explicit and preferred_port else list(dict.fromkeys(
         [p for p in ([configured_port,50055,3972] if robot=='reachy' else [443]) if p]))
     own={r.get('address') for r in plan.get('interfaces',[]) if isinstance(r,dict)}
@@ -91,6 +150,8 @@ def candidates(robot,saved,plan):
         except (AttributeError,ValueError,TypeError):continue
         values=list(hints)
         if not explicit:
+            if named_peers:
+                values.extend(ipv4(v) for v in named_peers.get(str(address), []))
             values.extend(ipv4(v) for v in row.get('neighbours',[])[:64])
             # No /16 sweep (including link-local), Internet scan or gateway hop.
             if 24<=network.prefixlen<=30:
@@ -110,7 +171,7 @@ def candidates(robot,saved,plan):
     return result
 
 
-def select(robot,saved,plan,probe,stop=None,notify=None,route=route_source,tcp=tcp_open,budget=6.):
+def select(robot,saved,plan,probe,stop=None,notify=None,route=route_source,tcp=None,budget=6.,resolve=None):
     stop=stop or threading.Event();notify=notify or (lambda result,endpoint='':None)
     if stop.is_set():raise NetworkSelectionError('Ethernet discovery cancelled. No connection or control follows STOP.')
     if not isinstance(plan,dict) or plan.get('ethernet_first') is not True:
@@ -120,8 +181,17 @@ def select(robot,saved,plan,probe,stop=None,notify=None,route=route_source,tcp=t
     if not plan['interfaces']:
         notify('NoEthernet');return Selection(saved)
     notify('CheckingEthernet')
-    items=candidates(robot,saved,plan)
     deadline=time.monotonic()+budget
+    named_peers = resolve(plan['interfaces'], stop, min(.5, budget)) if resolve and not plan.get('ethernet_host') else None
+    items=candidates(robot,saved,plan,named_peers)
+    if stop.is_set():
+        raise NetworkSelectionError('Ethernet discovery cancelled. No connection or control follows STOP.')
+    if tcp is None:
+        def tcp(host, port, source):
+            timeout = .2
+            if robot == 'reachy' and host == REACHY_DIRECT_ADDRESS:
+                timeout = REACHY_DIRECT_TCP_SECONDS
+            return tcp_open(host, port, source, min(timeout, max(0, deadline - time.monotonic())))
     pool=ThreadPoolExecutor(max_workers=32,thread_name_prefix='RobotHub-wired-readonly')
     def check(item):
         host,port,source=item

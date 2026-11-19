@@ -29,7 +29,7 @@ namespace RobotHub.Hardware
         public bool fault_test_allowed, motors_on, motors_off;
         public bool trainer_ready, held;
         public int revision;
-        public string network_endpoint;
+        public string network_endpoint,network_source;
         public bool manual_ready;
         public string manual_dance_status, manual_prepare_reason;
         public string image,camera;

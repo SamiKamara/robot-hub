@@ -72,14 +72,15 @@ namespace RobotHub
                 try
                 {
                     using(var device=enumerator.GetDevice(SelectedId))
-                        return device.State==DeviceState.Active && !device.AudioEndpointVolume.Mute && device.AudioEndpointVolume.MasterVolumeLevelScalar>0;
+                        // Windows applies the endpoint volume while the stream plays.
+                        return device.State==DeviceState.Active;
                 }
                 catch { return false; }
             }
         }
         public Task Play(byte[] pcm)
         {
-            if(disposed || completion!=null || !Available) throw new InvalidOperationException("Selected output unavailable or muted.");
+            if(disposed || completion!=null || !Available) throw new InvalidOperationException("Selected output unavailable.");
             SpeechPcm.Decode(pcm); // enforce the same bounded 24 kHz mono PCM contract
             var result=new TaskCompletionSource<bool>(); completion=result;
             try

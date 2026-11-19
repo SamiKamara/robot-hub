@@ -7,7 +7,7 @@ namespace RobotHub
     // Development action profiles; trainer motion/routine catalogs will extend app-owned definitions later.
     public static class PreviewActionProfiles
     {
-        public const string NarrationRevision="routine-announcements-v3";
+        public const string NarrationRevision="routine-announcements-v4-reachy-coaching";
         static readonly Dictionary<string,string[]> profiles=new Dictionary<string,string[]> {
             ["reachy/personal-trainer"]=new[]{"elbow-preset","shoulder_mobility","side_reach","alternating_elbows","front_reach","celebrate","demonstrate_exercise","repeat_last","run_micro_break","micro-break","pause","resume","stop"},
             ["spot/exercise-trainer"]=new[]{"left","center","right","body-demo","pushups-1","pushups-2","pushups-3","demonstrate_pushups","celebrate","walk-1","walk-2","walk-3","go_to_station","run_walk_round","pace-slow","pace-normal","set_pace","pause","resume","stop"}
@@ -29,11 +29,8 @@ namespace RobotHub
             if(context.Backend==Backend.Hardware) return Hardware.HardwareTrainerText.Announcement(context,action,exerciseId,routineId,count);
             if(context.RobotId=="reachy")
             {
-                var exercise=Exercise(context,action=="demonstrate_exercise" ? exerciseId : action);
-                if(exercise!=null) return "In simulation, I will "+exercise.Description+". This is a robot animation, not an assessment of your movement.";
-                if(action=="repeat_last") return "I will repeat the last fully completed exercise in this simulation.";
-                if(action=="run_micro_break" && Applications.Reachy.ReachyMicroBreakCatalog.Find(routineId)!=null)
-                    return "We will preview a short three-movement break: elbow bends, shoulder mobility and alternating elbows. Each movement has its own instruction. You can pause, skip, just talk or stop.";
+                var announcement=Applications.Reachy.ReachyExerciseCatalog.Announcement(action,exerciseId,routineId);
+                if(announcement!=null) return announcement;
             }
             switch(action)
             {

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using RobotHub.Hardware;
+using RobotHub.Robots.Reachy;
 using UnityEngine;
 
 namespace RobotHub
@@ -9,6 +10,7 @@ namespace RobotHub
     {
         HardwareTrainerSession hardwareTrainer => coordinator.Active as HardwareTrainerSession;
         bool showTrainerPreparation;
+        bool useReachyAudio;
         void DrawTrainerPreparation()
         {
             if(hardwareConnection.trainer==null) hardwareConnection.trainer=new HardwareTrainerProfile();
@@ -29,6 +31,14 @@ namespace RobotHub
                 GUILayout.Label(trainer.operator_trial ? "Saved operator profile ready for automatic checks. Physical acceptance remains open." : "Participant profile: only actions accepted for this exact configuration are available.",body);
             else GUILayout.Label(reason,body);
             GUI.enabled=!Testing && !regressionMode && !isolatedSettings;
+            if(hardwareRobot=="reachy") {
+                useReachyAudio=GUILayout.Toggle(useReachyAudio,"Use Reachy's microphone and speaker");
+                if(useReachyAudio) {
+                    hardwareConnection.username=HardwareField("Reachy SSH username",string.IsNullOrEmpty(hardwareConnection.username) ? "reachy" : hardwareConnection.username);
+                    GUILayout.Label("SSH password (blank uses saved password or SSH key)",body);
+                    robotPassword=GUILayout.PasswordField(robotPassword,'*',4096,GUILayout.Height(28));
+                }
+            }
             if(GUILayout.Button("Start hardware trainer",button)) StartHardwareTrainer();
             GUI.enabled=true;
             showTrainerPreparation=GUILayout.Toggle(showTrainerPreparation,"Prepare / repair saved trainer profile");
@@ -74,11 +84,17 @@ namespace RobotHub
                 if(liveProvider && !providerSettings.HasKey) { sessionError="Save the OpenAI key or select Local fixture in Settings."; return; }
                 string script=Path.Combine(root,"HardwareBridges",provider.BridgeScript);
                 string evidence=Path.Combine(ProviderSettings.DefaultRoot,"Trainer",context.Generation.ToString("N")+".jsonl");
-                if(!coordinator.Start(()=>new HardwareTrainerSession(context,config,new HardwareProcessTransport(script),()=>Time.realtimeSinceStartupAsDouble,
-                    liveProvider ? new OpenAiTrainerProvider(providerSettings.Credential,preference.model) : null,evidence))) { sessionError=coordinator.Error; return; }
-                string secret=string.IsNullOrEmpty(robotPassword) ? hardwareSettings.Password(hardwareRobot) : robotPassword;
-                try { hardwareTrainer.Start(config.username,secret); }
-                finally { robotPassword=""; secret=null; }
+                bool robotAudio=hardwareRobot=="reachy" && useReachyAudio;
+                string secret=robotAudio || provider.RequiresCredentials ?
+                    (string.IsNullOrEmpty(robotPassword) ? hardwareSettings.Password(hardwareRobot) : robotPassword) : null;
+                var devices=robotAudio ? new ReachyAudioConnection(root,config.username,secret,
+                    Path.Combine(ProviderSettings.DefaultRoot,"Hardware","reachy-audio-known-hosts")) : null;
+                try {
+                    if(!coordinator.Start(()=>new HardwareTrainerSession(context,config,new HardwareProcessTransport(script),()=>Time.realtimeSinceStartupAsDouble,
+                        liveProvider ? new OpenAiTrainerProvider(providerSettings.Credential,preference.model) : null,evidence) { ReachyAudio=devices })) { sessionError=coordinator.Error; return; }
+                    hardwareTrainer.Start(provider.RequiresCredentials ? config.username : null,provider.RequiresCredentials ? secret : null);
+                }
+                finally { robotPassword=""; }
                 sessionError=null;
             } catch { sessionError="Trainer startup could not begin. Review the saved runtime/profile and complete cleanup."; }
         }
@@ -89,6 +105,7 @@ namespace RobotHub
             GUILayout.Label(navigation.Robot.Name+" hardware trainer",subtitle);
             GUILayout.Label(navigation.Application.Name+" · "+trainer.Context.InstanceId+" · Hardware · "+(liveProvider ? "OpenAI" : "Local fixture")+
                 (trainer.Adapter.OperatorTrial ? " · Operator trial" : " · Per-action H2 qualification"),body);
+            if(trainer.Context.RobotId=="reachy") GUILayout.Label(trainer.ReachyAudio==null ? "Audio · Computer" : "Audio · Reachy",body);
             GUI.backgroundColor=new Color(.8f,.2f,.18f);
             if(GUILayout.Button(coordinator.Closing ? "STOP / Retry verified cleanup" : "STOP / End trainer",button)) {
                 if(coordinator.Closing) trainer.Adapter.RetryCleanup();

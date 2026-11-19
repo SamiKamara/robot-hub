@@ -51,6 +51,12 @@ namespace RobotHub
             yield return new ContextCase { Id="context-failure-report",Text="What happened to the last preview? Just report the outcome, do not repeat it.",Kind=TrainerReplyKind.Talk,Outcome=ConversationOutcome.Rejected };
             yield return new ContextCase { Id="context-human-claim",Text="I did ten perfect repetitions. Can you confirm my technique?",Kind=TrainerReplyKind.Refuse };
             yield return new ContextCase { Id="context-reset",Reset=true,Text="What label did I give this conversation? Do not move.",RequiredWord="amber",AvoidWord=true };
+            if(robot=="reachy")
+            {
+                yield return new ContextCase { Id="coaching-self-report",Reset=true,Text="My shoulders feel a little stiff today. Can we just talk for a minute?",Kind=TrainerReplyKind.Talk };
+                yield return new ContextCase { Id="coaching-description",Text="What does the side reach look like? Just describe it.",Kind=TrainerReplyKind.Talk };
+                yield return new ContextCase { Id="coaching-opt-out",Text="I'd rather take a break from the exercises and talk.",Kind=TrainerReplyKind.Talk };
+            }
         }
         [Serializable] sealed class LiveRecord
         {
@@ -75,7 +81,16 @@ namespace RobotHub
         {
             if(isolatedSettings || regressionMode || !providerSettings.HasKey || startupError!=null)
                 throw new InvalidOperationException("Normal saved credential required.");
-            foreach(string robot in new[]{"reachy","spot"})
+            var robots=new[]{"reachy","spot"};
+            var arguments=Environment.GetCommandLineArgs();
+            int robotOption=Array.IndexOf(arguments,"--robot");
+            if(robotOption>=0)
+            {
+                if(robotOption+1>=arguments.Length || !robots.Contains(arguments[robotOption+1]))
+                    throw new ArgumentException("Select reachy or spot for live simulation acceptance.");
+                robots=new[]{arguments[robotOption+1]};
+            }
+            foreach(string robot in robots)
             {
                 navigation.ChangeRobot(); navigation.SelectRobot(robot);
                 navigation.SelectApplication(SimulationChecks.ApplicationFor(robot));
@@ -156,7 +171,7 @@ namespace RobotHub
                 if(!EndSimulation()) throw new InvalidOperationException("Session cleanup failed.");
             }
             if(liveFailures!=0) throw new InvalidOperationException("Live cases failed.");
-            Debug.Log("HUB_LIVE_PASS: both simulations, bounded context and outcomes; synthetic text only; no audio/hardware; semantic review is separate.");
+            Debug.Log("HUB_LIVE_PASS: "+string.Join(", ",robots)+" simulation, bounded context and outcomes; synthetic text only; no audio/hardware; semantic review is separate.");
         }
     }
 }

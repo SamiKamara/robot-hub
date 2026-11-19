@@ -15,7 +15,8 @@ namespace RobotHub
         sealed class DeferredSpeech : ITrainerSpeech
         {
             public readonly TaskCompletionSource<bool> Done=new TaskCompletionSource<bool>();
-            public Task Speak(string text,CancellationToken token) => Done.Task;
+            public string LastLine { get; private set; }
+            public Task Speak(string text,CancellationToken token) { LastLine=text; return Done.Task; }
         }
         static ReachySimulation Create() => new ReachySimulation(new SessionContext("reachy","personal-trainer","catalog-test",Backend.Simulated));
         static void Check(bool condition,string reason) { if(!condition) throw new Exception("Reachy catalog: "+reason); }
@@ -26,6 +27,13 @@ namespace RobotHub
             Check(ReachyExerciseCatalog.All.Select(x=>x.Id).Distinct().Count()==ReachyExerciseCatalog.All.Count,"duplicate ID");
             foreach(var exercise in ReachyExerciseCatalog.All)
             {
+                foreach(Backend backend in new[]{Backend.Simulated,Backend.Hardware})
+                {
+                    var context=new SessionContext("reachy","personal-trainer","narration-test",backend);
+                    string line=PreviewActionProfiles.Announcement(context,exercise.Id);
+                    Check(line==exercise.Description && line.IndexOf("assess",StringComparison.OrdinalIgnoreCase)<0 &&
+                        line.IndexOf("skip or stop",StringComparison.OrdinalIgnoreCase)<0,"exercise-specific narration "+exercise.Id);
+                }
                 var previous=exercise.At(0).Values;
                 Check(previous.All(v=>v==0) && exercise.At(exercise.Duration).Values.All(v=>v==0),"reference endpoints");
                 for(double time=.01;time<=exercise.Duration;time+=.01)
@@ -80,10 +88,12 @@ namespace RobotHub
                 dialogue.AttachSpeech(speech); dialogue.Submit("show shoulder_mobility");
                 for(int i=0;i<100;i++) { model.Tick(.02); dialogue.Tick(.02); inbox.DrainOne(); }
                 Check(dialogue.Stage==FixtureStage.Announcing && model.MotionValue==0 && model.LastCompletedExerciseId==null,"motion before announcement");
+                Check(speech.LastLine==ReachyExerciseCatalog.Find("shoulder_mobility").Description,"spoken catalogue announcement");
                 if(fail) speech.Done.SetException(new Exception()); else speech.Done.SetResult(true);
                 for(int i=0;i<600;i++) { model.Tick(.02); dialogue.Tick(.02); inbox.DrainOne(); }
                 Check(fail ? dialogue.Stage==FixtureStage.Refused && model.LastCompletedExerciseId==null :
                     dialogue.Stage==FixtureStage.Completed && model.LastCompletedExerciseId=="shoulder_mobility","catalog speech result gate");
+                if(!fail) Check(speech.LastLine=="And back to rest.","confirmed completion cue");
                 gate.Stop();
             }
             using(var fresh=Create()) Check(fresh.LastCompletedExerciseId==null,"repeat state survived reset");

@@ -35,9 +35,11 @@ Use the actual Windows default recording and playback endpoints at startup, not
 an assumed first enumeration entry. If the input mapping cannot be established,
 show that limitation and allow explicit manual selection. Keep the existing
 input/output selectors and output test. Do not modify Windows defaults or volume.
-Resolved devices belong to the active session; loss, mute and device changes retain
-the existing visible failure/cancellation boundary, with no silent fallback during
-an utterance. A manual override remains stable while that session uses it.
+Resolved devices belong to the active session. A disconnected or unavailable
+output and actual device changes retain the visible failure/cancellation
+boundary. An active muted or zero-volume output still plays the scheduled audio
+stream. Windows applies the selected volume. A manual override remains stable
+while that session uses it.
 
 ## Hands-free turns and motion
 
@@ -118,3 +120,28 @@ key defaults live, including hardware, but browsing and read-only Connect never
 attach capture or acquire/move a robot. Prepared startup owns control separately.
 Controlled hardware readiness/listening/Off checks pass; real robot acoustics and
 physical action acceptance remain separate H2 trials. See P09_IMPLEMENTATION.md.
+
+## Reachy Hardware audio route
+
+Reachy Hardware setup defaults to computer audio each time Hub launches.
+Selecting **Use Reachy's microphone and speaker** before Start pins both
+audio endpoints to the onboard ReSpeaker for the session. The trainer uses
+the verified SDK endpoint. A wired selection also supplies the local Ethernet
+source address to the audio socket. The packaged Reachy runtime starts SSH
+only for capture or playback once the trainer is ready and voice is enabled.
+TCP/SSH operations and PCM streaming run outside the motion bridge.
+
+The existing voice pipeline handles VAD, transcription, synthesis and
+gesture timing. It suspends capture while speaking. STOP closes both audio
+processes and the existing motion adapter handles verified hold and release.
+The optional Windows local STOP recognizer is available in computer audio
+mode. Reachy audio uses the regular trainer STOP button and spoken turns.
+
+Reachy's automatic activity detector reduces low-frequency hum with a 160 Hz
+[NAudio high-pass filter](https://naudio.github.io/NAudio/api/NAudio.Dsp.BiQuadFilter.html).
+It estimates room noise from the median of the first 30 analysis windows
+(0.6 s), then follows gradual changes between turns. The learned level raises
+both activity thresholds. The 0.8 s pause is measured against that background
+level. Transcription receives the original PCM. Automatic capture rearms using
+the learned background. **Recheck room noise** in Audio options measures it
+again. Computer audio uses the original thresholds.

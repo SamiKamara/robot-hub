@@ -137,9 +137,10 @@ namespace RobotHub
                 Require(f.Provider.Synthesis.Count==1 && reachy.DisplayedPose.Magnitude==0,"gesture started before audio");
                 f.Provider.Synthesis[0].SetResult(new byte[SpeechPcm.Rate*4]);
                 f.Tick(60);
-                Require(f.Speaker.Playing && reachy.DisplayedPose.LeftElbow>reachy.DisplayedPose.RightElbow && reachy.LastCompletedExerciseId==null,
+                Require(f.Speaker.Playing && reachy.DisplayedPose.LeftElbow>18 && reachy.DisplayedPose.RightElbow>8 &&
+                    Math.Abs(reachy.DisplayedPose.LeftRoll)>6 && reachy.LastCompletedExerciseId==null,
                     "playing speech failed to gesture independently of the exercise catalog");
-                f.Tick(43); f.Speaker.Playback[0].SetResult(true); f.Tick(50);
+                f.Tick(43); f.Speaker.Playback[0].SetResult(true); f.Tick(76);
                 Require(!f.Speaker.Playing && reachy.DisplayedPose.Magnitude==0,"completed speech did not blend back to rest");
                 f.Provider.Immediate=true; f.Provider.PcmBytes=SpeechPcm.Rate*4;
                 Require(f.Dialogue.Submit("show front_reach"),"exercise announcement setup");

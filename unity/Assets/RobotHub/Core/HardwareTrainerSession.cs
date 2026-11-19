@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using UnityEngine;
 using RobotHub.Simulation;
+using RobotHub.Robots.Reachy;
 
 namespace RobotHub.Hardware
 {
@@ -19,6 +20,7 @@ namespace RobotHub.Hardware
         public ProposalInbox Inbox { get; private set; }
         public FixtureDialogue Dialogue { get; private set; }
         public SessionVoice Voice { get; private set; }
+        internal ReachyAudioConnection ReachyAudio { get; set; }
         readonly ITrainerProvider provider;
         readonly GameObject root;
         double previous;
@@ -42,14 +44,21 @@ namespace RobotHub.Hardware
                 Dialogue=new FixtureDialogue(Adapter,Gateway,Inbox,provider);
             }
             if(Gateway!=null) {
-                if(!Adapter.Accepting) { Gateway.Stop(); Voice?.Dispose(); Voice=null; }
-                else { Voice?.Tick(); Gateway.Poll(); Dialogue.Tick(elapsed); Inbox.DrainOne(); }
+                if(Adapter.Accepting) Voice?.Tick();
+                if(Voice?.StopReason is string stopReason) Adapter.ReportVoiceStop(stopReason);
+                if(Adapter.Accepting) { Gateway.Poll(); Dialogue.Tick(elapsed); Inbox.DrainOne(); }
+                else { Gateway.Stop(); Voice?.Dispose(); Voice=null; }
             }
         }
         public void EnableVoice(IAudioProvider audio,bool automatic=false,ISpeechOutput outputDevice=null,IAudioInput inputDevice=null)
         {
             if(disposed || Voice!=null || Dialogue==null || Dialogue.Busy || !Adapter.Accepting) { audio.Dispose(); return; }
-            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform,outputDevice,inputDevice,Adapter as ISpeechGestureMotion);
+            if(ReachyAudio!=null) {
+                inputDevice=new ReachyMicrophone(ReachyAudio,Adapter.ReachyEndpoint,Adapter.ReachyWiredSource);
+                outputDevice=new ReachySpeaker(ReachyAudio,Adapter.ReachyEndpoint,Adapter.ReachyWiredSource);
+            }
+            Voice=new SessionVoice(Dialogue,Gateway,audio,root.transform,outputDevice,inputDevice,
+                Adapter as ISpeechGestureMotion,usesWindowsDevices:ReachyAudio==null);
             Voice.SetAutomaticListening(automatic);
         }
         public void DisableVoice()
@@ -63,7 +72,7 @@ namespace RobotHub.Hardware
         public bool TryCleanup()
         {
             if(!Adapter.Cleanup()) return false;
-            if(!disposed) { (provider as IDisposable)?.Dispose(); UnityEngine.Object.Destroy(root); disposed=true; }
+            if(!disposed) { ReachyAudio=null; (provider as IDisposable)?.Dispose(); UnityEngine.Object.Destroy(root); disposed=true; }
             return true;
         }
     }
@@ -94,7 +103,11 @@ namespace RobotHub.Hardware
         public string StopDetail { get; private set; }="";
         public string Summary { get; private set; }="";
         public string NetworkStatus { get; private set; }="";
+        string wiredEndpoint;
+        internal string ReachyEndpoint => wiredEndpoint ?? connection.host;
+        internal string ReachyWiredSource { get; private set; }
         public string Stage => stage;
+        internal bool EndRequested => ending;
         public bool OperatorTrial => connection.trainer.operator_trial;
         public bool Ready { get; private set; }
         double nextNetworkRefresh;
@@ -131,7 +144,7 @@ namespace RobotHub.Hardware
                 File.AppendAllText(evidence,JsonUtility.ToJson(new Trace { utc=DateTime.UtcNow.ToString("O"),robot=Context.RobotId,application=Context.ApplicationId,
                     generation=Context.Generation.ToString("N"),kind=kind,operation=command?.op,request=command?.request ?? data?.request,
                     result=data?.result,stage=stage,preset=command?.preset ?? data?.preset,code=data?.code,
-                    message=(Context.RobotId=="spot" && kind!="state" || Context.RobotId=="reachy" && (kind=="result" || kind=="error"))
+                    message=(kind=="host-fault" || Context.RobotId=="spot" && kind!="state" || Context.RobotId=="reachy" && (kind=="result" || kind=="error"))
                         ? Diagnostic(data?.message) : "",
                     sequence=data?.sequence ?? 0,age_seconds=data!=null && HardwareProfile.Finite(data.age_seconds) ? data.age_seconds : 0 })+Environment.NewLine,new UTF8Encoding(false));
             } catch { /* Evidence failure never alters control state. */ }
@@ -159,10 +172,14 @@ namespace RobotHub.Hardware
         }
         void Fail(string reason)
         {
-            if(Failure==null) Failure=reason;
+            if(Failure==null) {
+                Failure=reason;
+                TraceEvent("host-fault",new HardwareEvent { result="Failed",message=reason });
+            }
             Ready=false; State=ActivityState.Fault; Phase=ActionPhase.Failed; Feedback=Failure;
             Stop();
         }
+        internal void ReportVoiceStop(string reason) => Fail(reason);
         public void Poll()
         {
             if(!started || disposed) return;
@@ -197,7 +214,14 @@ namespace RobotHub.Hardware
             if(data==null || data.protocol!=1) { Fail("Invalid hardware protocol."); return; }
             if(data.generation!=Context.Generation.ToString("N")) return;
             TraceEvent(data.kind,data);
-            if(data.kind=="network") { NetworkStatus=WiredNetwork.Display(data); return; }
+            if(data.kind=="network") {
+                NetworkStatus=WiredNetwork.Display(data);
+                if(Context.RobotId=="reachy" && data.result=="EthernetSelected") {
+                    wiredEndpoint=data.network_endpoint;
+                    ReachyWiredSource=data.network_source;
+                }
+                return;
+            }
             if(data.kind=="state") {
                 if(data.sequence<=sequence) return;
                 sequence=data.sequence; pollOutstanding=false;

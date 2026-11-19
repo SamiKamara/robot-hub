@@ -25,6 +25,19 @@ SPEECH_GESTURE_POSES = (
 )
 SPEECH_GESTURE_MAX_OFFSET = .12  # Protocol ceilings, within reviewed joint limits.
 SPEECH_GESTURE_MAX_RATE = .15
+# The built-in operator profile uses a raised two-arm stance with alternating
+# emphasis, inspired by Reachy 1's Speech A. Fractions stay inside the existing
+# exercise spans. Custom profiles retain the speech motion they were reviewed for.
+REFERENCE_SPEECH_GESTURE_POSES = (
+    {'l_elbow_pitch': .90, 'r_elbow_pitch': .50,
+     'l_shoulder_pitch': .55, 'r_shoulder_pitch': .25,
+     'l_shoulder_roll': .45, 'r_shoulder_roll': .20},
+    {'l_elbow_pitch': .50, 'r_elbow_pitch': .90,
+     'l_shoulder_pitch': .25, 'r_shoulder_pitch': .55,
+     'l_shoulder_roll': .20, 'r_shoulder_roll': .45},
+)
+REFERENCE_GESTURE_POSITION_TOLERANCE = .05
+REFERENCE_GESTURE_RETURN_MARGIN = .075
 SPEECH_GESTURE_MAX_SECONDS = 45.0
 SPEECH_GESTURE_LEASE_SECONDS = 2.5
 ARM_JOINTS = {name for motion in CATALOG.values() for pose in motion for name in pose}
@@ -61,6 +74,7 @@ class ReachyTrainerBridge(ReachyBridge):
         self.speech_gesture=None
         self.last_gesture_request=None
         self.last_gesture_deadline=0.
+        self.next_reference_gesture_side=0
 
     def validate_profile(self):
         if self.trainer is None:
@@ -252,14 +266,17 @@ class ReachyTrainerBridge(ReachyBridge):
             if not 0<remaining<=SPEECH_GESTURE_LEASE_SECONDS or self.stop_pending.is_set() or not self.control_ready() or not all(self.at_gesture_rest(n) for n in self.calibration):
                 return [self.output('result',request,'GestureUnavailable')]
             now=self.clock()
+            first_side=self.next_reference_gesture_side if self.reference_profile else 0
             self.speech_gesture=dict(request=request,lease=now+remaining,expires=now+SPEECH_GESTURE_MAX_SECONDS,
-                                     ending=False,index=0,returning=False)
+                                     ending=False,index=first_side,returning=False)
             self.last_gesture_request=request
             self.last_gesture_deadline=msg['deadline']
             self.held=False
             if not self.dispatch_gesture_pose():
                 self.speech_gesture=None
                 return [self.output('result',request,'GestureUnavailable')]
+            if self.reference_profile:
+                self.next_reference_gesture_side=(first_side+1)%len(REFERENCE_SPEECH_GESTURE_POSES)
             return [self.output('result',request,'GestureStarted')]
         except Refusal:
             if self.speech_gesture is None:
@@ -283,22 +300,26 @@ class ReachyTrainerBridge(ReachyBridge):
 
     def dispatch_gesture_pose(self):
         gesture=self.speech_gesture
-        factors={} if gesture['returning'] else SPEECH_GESTURE_POSES[gesture['index']]
+        poses=REFERENCE_SPEECH_GESTURE_POSES if self.reference_profile else SPEECH_GESTURE_POSES
+        factors={} if gesture['returning'] else poses[gesture['index']]
         targets={}
         for name,calibration in self.calibration.items():
             offset=calibration['span']*factors.get(name,0)
-            limit=min(SPEECH_GESTURE_MAX_OFFSET,calibration['maximum_delta']*.25)
-            targets[name]=calibration['rest']+math.copysign(min(abs(offset),limit),offset)
-        if not self.send_pose(targets,rate_limit=SPEECH_GESTURE_MAX_RATE,
+            if not self.reference_profile:
+                limit=min(SPEECH_GESTURE_MAX_OFFSET,calibration['maximum_delta']*.25)
+                offset=math.copysign(min(abs(offset),limit),offset)
+            targets[name]=calibration['rest']+offset
+        if not self.send_pose(targets,rate_limit=None if self.reference_profile else SPEECH_GESTURE_MAX_RATE,
                               deadline=None if gesture['returning'] else gesture['lease']):
             return False
         now=self.clock()
         gesture.update(target=targets,stamp=self.stamp(),stable=0,last=now,started=now)
         return True
 
-    def gesture_fault(self, request):
+    def gesture_fault(self, request, detail=''):
         self.disarmed=True; self.prepared=False; self.speech_gesture=None
-        return [self.output('error',request,'Failed','Reachy speech gesture could not be verified. Use STOP and verify the physical hold.')]
+        message='Reachy speech gesture could not be verified. Use STOP and verify the physical hold.'
+        return [self.output('error',request,'Failed',f'{message} {detail}'.strip())]
 
     def stamp(self):
         return min(self.samples[n].source_time for n in self.calibration)
@@ -366,7 +387,8 @@ class ReachyTrainerBridge(ReachyBridge):
         self.send_pose(targets)
         self.hold={'request':request,'mode':mode,'target':targets,'stamp':self.stamp(),'stable':0,'started':self.clock(),'last':self.clock()}
 
-    def pose_feedback_problem(self, targets, tolerance):
+    def pose_feedback_problem(self, targets, tolerance, *, position_tolerance=None):
+        position_tolerance=tolerance if position_tolerance is None else position_tolerance
         for name, target in targets.items():
             if not self.valid_sample(name, stiff=False):
                 return f'{name}: missing, stale or outside calibrated bounds.'
@@ -375,8 +397,9 @@ class ReachyTrainerBridge(ReachyBridge):
                 return f'{name}: Reachy did not confirm stiffness.'
             if sample.goal is None or abs(sample.goal - target) > tolerance:
                 return f'{name}: Reachy did not report the requested goal.'
-            if abs(sample.position - target) > tolerance:
-                return f'{name}: measured position is still outside tolerance.'
+            if abs(sample.position - target) > position_tolerance:
+                return (f'{name}: measured position outside tolerance '
+                        f'({sample.position:+.3f} rad, target {target:+.3f} rad).')
         return ''
 
     def hold_valid(self):
@@ -401,15 +424,26 @@ class ReachyTrainerBridge(ReachyBridge):
                 return [self.output('state',message='Measured Reachy trainer joint state.')]
             limit=min(self.trainer['timeout'],8) if t is gesture else self.trainer['timeout']
             tol=self.trainer['stop_tolerance'] if self.hold or gesture and gesture['returning'] else self.trainer['tolerance']
-            problem = self.pose_feedback_problem(t['target'], tol)
+            reference_beat=t is gesture and self.reference_profile and not gesture['returning']
+            problem = self.pose_feedback_problem(t['target'], tol,
+                position_tolerance=REFERENCE_GESTURE_POSITION_TOLERANCE if reference_beat else None)
+            stamp=self.stamp()
             if not self.held and self.clock()-t['started']>limit:
-                if t is gesture:
-                    return self.gesture_fault(t['request'])
-                self.disarmed=True; self.prepared=False; self.hold=None; self.work=None
                 detail = problem or 'Too few advancing joint samples to verify completion.'
+                if t is gesture:
+                    # A small, measured tracking error can end a decorative
+                    # beat early. Lost state, an unmatched goal or a failed
+                    # neutral return must still enter the verified STOP path.
+                    if (reference_beat and problem and stamp>t['stamp'] and not self.stop_pending.is_set()
+                            and not self.pose_feedback_problem(t['target'], tol,
+                                position_tolerance=REFERENCE_GESTURE_RETURN_MARGIN)):
+                        gesture.update(returning=True, return_reason=detail)
+                        self.dispatch_gesture_pose()
+                        return [self.output('state',message='Measured Reachy trainer joint state.')]
+                    return self.gesture_fault(t['request'], detail)
+                self.disarmed=True; self.prepared=False; self.hold=None; self.work=None
                 return [self.output('error', t['request'], 'Failed', f'Measured trainer operation timed out. {detail}')]
             within = not problem
-            stamp=self.stamp()
             if stamp>t['stamp'] and self.clock()-t['last']>=self.trainer['stop_interval']:
                 t['stable']=t['stable']+1 if within else 0
                 t['stamp']=stamp; t['last']=self.clock()
@@ -436,9 +470,12 @@ class ReachyTrainerBridge(ReachyBridge):
                 elif t is gesture and not self.stop_pending.is_set():
                     if gesture['returning']:
                         self.speech_gesture=None
-                        replies.append(self.output('result',t['request'],'GestureEnded'))
+                        reason=gesture.get('return_reason')
+                        message=f'Early return to verified rest. {reason}' if reason else ''
+                        replies.append(self.output('result',t['request'],'GestureEnded',message))
                     elif self.clock()-t['started']>=1.2:
-                        t['index']=(t['index']+1)%len(SPEECH_GESTURE_POSES)
+                        poses=REFERENCE_SPEECH_GESTURE_POSES if self.reference_profile else SPEECH_GESTURE_POSES
+                        t['index']=(t['index']+1)%len(poses)
                         self.dispatch_gesture_pose()
                 elif t is self.work:
                     t['index']+=1

@@ -114,16 +114,26 @@ class LayoutTests(unittest.TestCase):
 class ReachyFake:
     def __init__(self,clock):
         self.clock=clock;self.commands=[];self.closed=False;self.fail=False;self.follow=True;self.stale=False
+        self.rates={};self.rate_limited=False;self.sampled_at=clock();self.position_floor={}
         self.version='reachy1-generation-2023'
         self.names={j['name']:i for i,j in enumerate(profile('reachy')['joints'])}
         self.positions={n:0. for n in self.names};self.goals=dict(self.positions);self.compliant=True
     def discover(self):return self.names,self.version
     def read(self):
         if self.fail:raise RuntimeError('private SDK detail')
-        if self.follow:self.positions=dict(self.goals)
+        elapsed=self.clock()-self.sampled_at
+        self.sampled_at=self.clock()
+        if self.follow and self.rate_limited:
+            for name,position in self.positions.items():
+                delta=self.goals[name]-position
+                self.positions[name]=position+math.copysign(min(abs(delta),self.rates[name]*elapsed),delta)
+        elif self.follow:self.positions=dict(self.goals)
+        for name,minimum in self.position_floor.items():
+            self.positions[name]=max(self.positions[name],minimum)
         return {n:Sample(p,self.compliant,1 if self.stale else self.clock(),self.clock(),self.goals[n]) for n,p in self.positions.items()}
     def command_pose(self,targets,calibrations,stiff=False):
         self.commands.append(dict(targets));self.goals=dict(targets)
+        self.rates={n:calibrations[n]['rate'] for n in targets}
         if stiff:self.compliant=False
     def close(self):self.closed=True
 
@@ -163,7 +173,89 @@ class ReachyTests(unittest.TestCase):
         self.assertTrue(self.bridge.prepared)
         self.assertEqual(self.client.commands[-1]['l_elbow_pitch'],0)
         self.assertEqual(self.gesture('start')[0]['result'],'GestureStarted')
-        self.assertAlmostEqual(self.client.commands[-1]['l_elbow_pitch'],-.12)
+        self.assertAlmostEqual(self.client.commands[-1]['l_elbow_pitch'],-.54)
+        self.assertAlmostEqual(self.client.commands[-1]['r_elbow_pitch'],-.30)
+
+    def test_reference_speech_gesture_reaches_both_beats_at_the_reviewed_rate(self):
+        self.use_reference_profile()
+        self.connect_profile(self.reference_wire)
+        self.prepare()
+        self.client.rate_limited=True
+        self.assertEqual(self.gesture('start')[0]['result'],'GestureStarted')
+        left=self.client.commands[-1]
+        self.assertAlmostEqual(left['l_shoulder_pitch'],-.22)
+        self.assertAlmostEqual(left['l_shoulder_roll'],.189)
+        for name,angle in left.items():
+            joint=self.bridge.calibration[name]
+            self.assertLessEqual(abs(angle-joint['rest']),abs(joint['span']))
+            self.assertEqual(self.client.rates[name],joint['rate'])
+        for _ in range(4):
+            self.polls(6)
+            self.gesture('renew')
+        self.assertAlmostEqual(self.client.commands[-1]['r_elbow_pitch'],-.54)
+        right_peak=0
+        for _ in range(2):
+            for _ in range(6):
+                self.polls(1)
+                right_peak=min(right_peak,self.client.positions['r_elbow_pitch'])
+            self.gesture('renew')
+        self.assertLess(right_peak,-.5)
+        self.gesture('end')
+        self.assertTrue(any(reply['result']=='GestureEnded' for reply in self.polls(28)))
+        self.assertEqual(self.client.positions,{name:0 for name in self.client.names})
+        self.assertEqual(self.gesture('start','next-reply')[0]['result'],'GestureStarted')
+        self.assertAlmostEqual(self.client.commands[-1]['r_elbow_pitch'],-.54)
+
+    def test_reference_speech_gesture_switches_sides_with_observed_shoulder_tracking_error(self):
+        self.use_reference_profile()
+        self.connect_profile(self.reference_wire)
+        self.prepare()
+        self.client.rate_limited=True
+        self.client.position_floor['r_shoulder_pitch']=-.186
+        self.bridge.next_reference_gesture_side=1
+        self.assertEqual(self.gesture('start')[0]['result'],'GestureStarted')
+        self.assertAlmostEqual(self.client.commands[-1]['r_shoulder_pitch'],-.22)
+        replies=[]
+        for _ in range(15):
+            replies+=self.polls(6)
+            self.gesture('renew')
+        self.assertFalse(any(reply['kind']=='error' for reply in replies))
+        self.assertTrue(any(math.isclose(pose['l_shoulder_pitch'],-.22) for pose in self.client.commands))
+        self.assertEqual(self.bridge.speech_gesture['request'],'speech')
+        self.gesture('end')
+        self.assertTrue(any(reply['result']=='GestureEnded' for reply in self.polls(28)))
+        self.assertEqual(self.client.positions,{name:0 for name in self.client.names})
+        self.assertTrue(self.bridge.control_ready())
+
+    def test_reference_speech_gesture_recovers_only_from_bounded_position_error(self):
+        for floor,wrong_goal,recovers in ((-.157,False,True),(-.10,False,False),(-.157,True,False)):
+            with self.subTest(floor=floor, wrong_goal=wrong_goal):
+                self.use_reference_profile()
+                self.connect_profile(self.reference_wire)
+                self.prepare()
+                self.client.position_floor['r_shoulder_pitch']=floor
+                self.bridge.next_reference_gesture_side=1
+                self.assertEqual(self.gesture('start')[0]['result'],'GestureStarted')
+                command_count=len(self.client.commands)
+                if wrong_goal:
+                    self.client.goals['r_shoulder_pitch']=floor
+                replies=[]
+                for _ in range(15):
+                    replies+=self.polls(6)
+                    self.gesture('renew')
+                if recovers:
+                    result=next(reply for reply in replies if reply['result']=='GestureEnded')
+                    self.assertIn('Early return to verified rest',result['message'])
+                    self.assertEqual(len(self.client.commands),command_count+1)
+                    self.assertEqual(self.client.positions,{name:0 for name in self.client.names})
+                    self.assertTrue(self.bridge.control_ready())
+                else:
+                    result=next(reply for reply in replies if reply['kind']=='error')
+                    self.assertEqual(result['result'],'Failed')
+                    self.assertIn('r_shoulder_pitch',result['message'])
+                    self.assertEqual(len(self.client.commands),command_count)
+                    self.assertFalse(self.bridge.control_ready())
+
     def test_reference_profile_does_not_start_on_unsupported_mapping_or_generation(self):
         for mismatch in ('generation','joint'):
             with self.subTest(mismatch=mismatch):
@@ -200,6 +292,8 @@ class ReachyTests(unittest.TestCase):
         self.assertEqual(self.gesture('start')[0]['result'],'GestureStarted')
         self.assertEqual(self.op('trainer_action','blocked',preset='front_reach')[0]['result'],'Rejected')
         self.assertGreater(self.client.commands[-1]['l_elbow_pitch'],self.client.commands[-1]['r_elbow_pitch'])
+        self.assertAlmostEqual(self.client.commands[-1]['l_elbow_pitch'],.03)
+        self.assertEqual(self.client.rates['l_elbow_pitch'],.02)
         self.polls(8);self.gesture('renew');self.polls(7)
         self.assertGreater(self.client.commands[-1]['r_elbow_pitch'],self.client.commands[-1]['l_elbow_pitch'])
         self.gesture('end');self.gesture('renew')

@@ -14,9 +14,10 @@ namespace RobotHub.Robots.Reachy
             .Concat(new[]{new SimulationCommand("repeat_last","Repeat last completed exercise")}).ToArray();
         public override IReadOnlyList<SimulationCommand> Commands => commands;
         public ReachyPose Pose { get; private set; }
-        static readonly ReachyExercise SpeechGesture=new ReachyExercise("speech-gesture","Speech gesture","alternate small arm gestures",false,
-            default,new ReachyPose(18,5,-10,-2,-8,0),new ReachyPose(5,18,-2,-10,0,8),default);
+        static readonly ReachyExercise SpeechGesture=new ReachyExercise("speech-gesture","Speech gesture","alternate emphasis with both arms raised",false,
+            default,new ReachyPose(31,17,-13,-6,-11,5),new ReachyPose(17,31,-6,-13,-5,11),default);
         double? gestureStart,gestureRelease;
+        double gestureReturnSeconds;
         ReachyPose gestureEnd;
         bool ISpeechGestureMotion.SpeechGestureBusy => false;
         bool ISpeechGestureMotion.BeginSpeechGesture()
@@ -30,13 +31,14 @@ namespace RobotHub.Robots.Reachy
         {
             if(!gestureStart.HasValue || gestureRelease.HasValue) return;
             gestureEnd=DisplayedPose;
+            gestureReturnSeconds=Math.Max(.75,1.5*gestureEnd.Values.Max(Math.Abs)/ReachyExerciseCatalog.MaxDegreesPerSecond);
             gestureRelease=Clock;
         }
         internal ReachyPose DisplayedPose {
             get {
                 if(!Accepting || State!=ActivityState.Idle || !gestureStart.HasValue) return Pose;
                 if(!gestureRelease.HasValue) return SpeechGesture.At((Clock-gestureStart.Value)%SpeechGesture.Duration);
-                float blend=Mathf.Clamp01((float)(Clock-gestureRelease.Value)/.75f);
+                float blend=Mathf.Clamp01((float)((Clock-gestureRelease.Value)/gestureReturnSeconds));
                 return ReachyPose.Lerp(gestureEnd,Pose,blend*blend*(3-2*blend));
             }
         }

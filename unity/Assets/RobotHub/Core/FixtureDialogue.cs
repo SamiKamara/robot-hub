@@ -163,13 +163,29 @@ namespace RobotHub
             CancelRequest(); requestCancellation=new CancellationTokenSource();
             try
             {
-                response=localOptOut
-                    ? Task.FromResult(new TrainerReply(TrainerReplyKind.Talk,"We can just talk or end here. I cannot observe your posture, repetitions or fitness. No exercise is queued."))
-                    : provider.Respond(adapter.Context,text,requestCancellation.Token,Conversation.Snapshot());
+                var localReply=localOptOut
+                    ? new TrainerReply(TrainerReplyKind.Talk,adapter.Context.RobotId=="reachy" ?
+                        LocalTrainerProvider.ReachyOptOut(justTalk) : "We can just talk or end here. I cannot observe your posture, repetitions or fitness. No exercise is queued.")
+                    : ReachyFollowup(intent);
+                response=localReply!=null ? Task.FromResult(localReply) :
+                    provider.Respond(adapter.Context,text,requestCancellation.Token,Conversation.Snapshot());
                 response?.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
             }
             catch(Exception e) { LastFailureCode=OpenAiTrainerProvider.FailureCode(e); CancelRequest(); Remember(ConversationOutcome.ProviderFailed); Stage=FixtureStage.Refused; Message="Provider failed ("+LastFailureCode+"); no movement requested."; return false; }
             Stage=FixtureStage.Processing; Message="Preparing the trainer response…"; return true;
+        }
+        TrainerReply ReachyFollowup(string intent)
+        {
+            if(!(adapter is IExerciseSession reachy)) return null;
+            if(IsRepeatRequest(intent))
+                return new TrainerReply(TrainerReplyKind.Action,"Let's go through that one again.","repeat_last");
+            if(intent!="easier" && intent!="another") return null;
+
+            string previous=reachy.LastCompletedExerciseId;
+            if(previous==null)
+                return new TrainerReply(TrainerReplyKind.Clarify,"Which movement did you have in mind?");
+            string choice=intent=="easier" ? "elbow-preset" : previous=="shoulder_mobility" ? "alternating_elbows" : "shoulder_mobility";
+            return new TrainerReply(TrainerReplyKind.Action,"Let's try this one.","demonstrate_exercise",choice);
         }
         internal static bool IsRepeatRequest(string text)
         {
@@ -223,18 +239,11 @@ namespace RobotHub
                     (reply.Action=="demonstrate_pushups" ? adapter.Context.RobotId!="spot" || !reply.Count.HasValue || reply.Count<1 || reply.Count>3 : reply.Count!=null))
                 { LastFailureCode="invalid-proposal"; Remember(ConversationOutcome.ProviderFailed); Stage=FixtureStage.Refused; Message="Invalid provider response; no movement requested."; return; }
                 var reachy=adapter as IExerciseSession;
-                if(reachy!=null && IsRepeatRequest(pendingUser))
-                    reply=new TrainerReply(TrainerReplyKind.Action,"Repeat request.","repeat_last");
-                else if(reachy?.LastCompletedExerciseId!=null && (pendingUser.Trim().ToLowerInvariant()=="easier" || pendingUser.Trim().ToLowerInvariant()=="another"))
-                {
-                    string choice=pendingUser.Trim().ToLowerInvariant()=="easier" ? "elbow-preset" :
-                        reachy.LastCompletedExerciseId=="shoulder_mobility" ? "alternating_elbows" : "shoulder_mobility";
-                    reply=new TrainerReply(TrainerReplyKind.Action,"I will show an available gentle animation; this does not assess difficulty for you.","demonstrate_exercise",choice);
-                }
-                else if(IsUnqualifiedFollowup(pendingUser))
+                if(reachy==null && IsUnqualifiedFollowup(pendingUser))
                     reply=new TrainerReply(TrainerReplyKind.Clarify,"Please name the exercise or preview you want; I will not choose a variation automatically.");
                 if(reply.Action=="repeat_last" && reachy?.LastCompletedExerciseId==null)
-                    reply=new TrainerReply(TrainerReplyKind.Clarify,"There is no fully completed exercise to repeat in this session. Please choose an exercise first.");
+                    reply=new TrainerReply(TrainerReplyKind.Clarify,reachy!=null ? "We haven't finished a movement yet. Want to start with an elbow bend?" :
+                        "There is no fully completed exercise to repeat in this session. Please choose an exercise first.");
                 if(reply.Kind==TrainerReplyKind.Action)
                     reply=new TrainerReply(reply.Kind,PreviewActionProfiles.Announcement(adapter.Context,reply.Action,reply.ExerciseId,reply.RoutineId,reply.Count),reply.Action,reply.ExerciseId,reply.RoutineId,reply.Count);
                 LastReplyKind=reply.Kind; LastReplyAction=reply.Action; LastReplyExerciseId=reply.ExerciseId;
@@ -268,10 +277,26 @@ namespace RobotHub
             {
                 var result=gateway.FindResult(request);
                 if(result==null) return;
-                if(result.Phase==ActionPhase.Completed) { Remember(ConversationOutcome.Completed); Stage=FixtureStage.Completed; Message=adapter.Context.Backend==Backend.Hardware ? "Robot feedback confirmed completion." : "The simulated preview completed."; Speak(Message); }
+                if(result.Phase==ActionPhase.Completed)
+                {
+                    string action=pendingReply?.Action;
+                    Remember(ConversationOutcome.Completed);
+                    Stage=FixtureStage.Completed;
+                    Message=adapter.Context.RobotId=="reachy" ? Applications.Reachy.ReachyExerciseCatalog.Completion(action) :
+                        adapter.Context.Backend==Backend.Hardware ? "Robot feedback confirmed completion." : "The simulated preview completed.";
+                    Speak(Message);
+                }
                 else if(result.Phase==ActionPhase.Accepted || result.Phase==ActionPhase.Running)
                 { Stage=FixtureStage.Acting; Message=gateway.RoutineMessage.Length>0 ? gateway.RoutineMessage : "The requested action is active; completion is not yet confirmed. You can pause, skip, replace it or just talk."; }
-                else { Remember(result.Phase==ActionPhase.Rejected ? ConversationOutcome.Rejected : ConversationOutcome.Failed); Stage=FixtureStage.Refused; Message="The preview did not complete: "+result.Code; Speak(Message); }
+                else
+                {
+                    bool rejected=result.Phase==ActionPhase.Rejected;
+                    Remember(rejected ? ConversationOutcome.Rejected : ConversationOutcome.Failed);
+                    Stage=FixtureStage.Refused;
+                    Message="The preview did not complete: "+result.Code;
+                    Speak(adapter.Context.RobotId=="reachy" ?
+                        (rejected ? "I couldn't start that movement." : "I couldn't finish that movement.") : Message);
+                }
             }
         }
     }

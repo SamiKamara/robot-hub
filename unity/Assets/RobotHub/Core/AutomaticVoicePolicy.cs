@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using NAudio.Dsp;
 
 namespace RobotHub
 {
@@ -19,19 +20,28 @@ namespace RobotHub
         public const double AnalysisSeconds=.02, StartRms=.010, ContinueRms=.003;
         public const double SilenceSeconds=.8, MinimumVoicedSeconds=.25, PreRollSeconds=.2;
         public const int MaximumSeconds=SpeechPcm.MaxSeconds;
+        const int BackgroundWindows=30;
+        const double NoisyRoomContinueRms=.008;
         static long nextEpoch;
         readonly int rate, silenceSamples, minimumVoicedSamples;
         readonly float[] window, preRoll, turn;
+        readonly double[] background;
+        BiQuadFilter humFilter;
+        int backgroundCount;
+        double backgroundRms;
         int windowCount, preRollStart, preRollCount, turnCount, voicedSamples, quietSamples;
         double windowEnergy;
         public long Epoch { get; private set; }
         public bool Enabled { get; private set; }
         public bool Speaking { get; private set; }
         public bool AwaitingReset { get; private set; }
-        public AutomaticVoicePolicy(int sampleRate=SpeechPcm.Rate)
+        internal bool MeasuringBackground => background!=null && backgroundCount<background.Length;
+        public AutomaticVoicePolicy(int sampleRate=SpeechPcm.Rate) : this(sampleRate,false) { }
+        internal AutomaticVoicePolicy(int sampleRate,bool reduceSteadyNoise)
         {
             if(sampleRate<8000 || sampleRate>96000) throw new ArgumentOutOfRangeException(nameof(sampleRate));
             rate=sampleRate;
+            if(reduceSteadyNoise) background=new double[BackgroundWindows];
             window=new float[(int)Math.Ceiling(rate*AnalysisSeconds)];
             preRoll=new float[(int)Math.Floor(rate*PreRollSeconds)];
             turn=new float[rate*MaximumSeconds];
@@ -40,10 +50,12 @@ namespace RobotHub
             Epoch=Interlocked.Increment(ref nextEpoch);
         }
         public long SetEnabled(bool enabled)
-        { Enabled=enabled; return Reset(); }
+        { Enabled=enabled; RelearnBackground(); return Reset(); }
+        internal void RelearnBackground() { backgroundCount=0; backgroundRms=0; }
         public long Reset()
         {
             ClearBuffers(); AwaitingReset=false;
+            if(background!=null) humFilter=BiQuadFilter.HighPassFilter(rate,160,.7071f);
             Epoch=Interlocked.Increment(ref nextEpoch); return Epoch;
         }
         void ClearBuffers()
@@ -100,22 +112,42 @@ namespace RobotHub
                 float value=mono[sample];
                 if(float.IsNaN(value) || float.IsInfinity(value)) return Discard("invalid-audio");
                 value=Math.Max(-1,Math.Min(1,value));
-                window[windowCount++]=value; windowEnergy+=(double)value*value;
+                window[windowCount++]=value;
+                // Weight the activity detector only. Transcription receives the original PCM.
+                double detection=humFilter?.Transform(value) ?? value;
+                windowEnergy+=detection*detection;
                 if(windowCount<window.Length) continue;
                 double rms=Math.Sqrt(windowEnergy/windowCount);
-                if(!Speaking && rms>=StartRms) { BeginTurn(); started=true; }
+                if(MeasuringBackground)
+                {
+                    background[backgroundCount++]=rms;
+                    if(!MeasuringBackground)
+                    {
+                        Array.Sort(background);
+                        backgroundRms=background[background.Length/2];
+                    }
+                    windowCount=0; windowEnergy=0;
+                    continue;
+                }
+                double onset=background==null ? StartRms : Math.Max(StartRms,2*backgroundRms);
+                double continuation=background==null ? ContinueRms : Math.Max(NoisyRoomContinueRms,1.55*backgroundRms);
+                if(!Speaking && rms>=onset) { BeginTurn(); started=true; }
                 if(Speaking)
                 {
                     int count=Math.Min(windowCount,turn.Length-turnCount);
                     Array.Copy(window,0,turn,turnCount,count); turnCount+=count;
-                    if(rms>=ContinueRms) { voicedSamples+=count; quietSamples=0; }
+                    if(rms>=continuation) { voicedSamples+=count; quietSamples=0; }
                     else quietSamples+=count;
                     // Stop after the first end-of-turn; never upload the remainder
                     // of a large capture buffer as a second automatic request.
                     if(turnCount==turn.Length) return Finish(started,"maximum-duration");
                     if(quietSamples>=silenceSamples) return Finish(started,"silence");
                 }
-                else RememberQuietWindow();
+                else
+                {
+                    RememberQuietWindow();
+                    if(background!=null) backgroundRms+=.01*(rms-backgroundRms);
+                }
                 Array.Clear(window,0,window.Length); windowCount=0; windowEnergy=0;
             }
             return new AutomaticVoiceDecision(started,null,false,"");

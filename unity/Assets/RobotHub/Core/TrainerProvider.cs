@@ -22,7 +22,9 @@ namespace RobotHub
     // Exact phrase fixture, deliberately not NLU. It only reads the session-owned request snapshot.
     public sealed class LocalTrainerProvider : ITrainerProvider
     {
-        public const string Revision="fixture-v6-routines";
+        public const string Revision="fixture-v7-reachy-coaching";
+        internal static string ReachyOptOut(bool justTalk) =>
+            justTalk ? "Of course. What's on your mind?" : "All right. We'll leave the exercises there.";
         public static string Prompt(SessionContext context)
         {
             PreviewActionProfiles.For(context);
@@ -48,13 +50,15 @@ namespace RobotHub
                     "The last simulated preview attempt was "+motion.Action+". Its verified outcome was "+motion.Outcome+". This says nothing about your performance.");
             }
             else if(input=="done" || input=="i'm done" || input=="finished")
-                result=new TrainerReply(TrainerReplyKind.Talk,"Thanks for letting me know. We can just talk or end here. I cannot observe your posture, repetitions or fitness.");
+                result=new TrainerReply(TrainerReplyKind.Talk,context.RobotId=="reachy" ? ReachyOptOut(false) :
+                    "Thanks for letting me know. We can just talk or end here. I cannot observe your posture, repetitions or fitness.");
             else if(input=="hello" || input=="hi" || input=="just talk" || input=="let's just talk" || input=="no thanks" || input=="no exercise today, just a chat.")
                 result=new TrainerReply(TrainerReplyKind.Talk,context.RobotId=="reachy" ?
-                    "I am the Reachy activity-preview trainer. We can just talk, or you can request an elbow demo. You can stop at any time." :
+                    (input=="hello" || input=="hi" ? "Hi, I'm Reachy. How are you feeling today?" : ReachyOptOut(input!="no thanks")) :
                     "I am the Spot room-exercise preview trainer. You can request LEFT, CENTER or RIGHT in simulation, or choose to stop.");
             else if(input=="again" || input=="easier" || input=="another" || input=="repeat")
-                result=new TrainerReply(TrainerReplyKind.Clarify,"Which preview would you like? Automatic repeat and exercise variations are not available yet.");
+                result=new TrainerReply(TrainerReplyKind.Clarify,context.RobotId=="reachy" ? "Which movement did you have in mind?" :
+                    "Which preview would you like? Automatic repeat and exercise variations are not available yet.");
             else
             {
                 string action=null;
@@ -77,7 +81,9 @@ namespace RobotHub
                     if(input=="show the body-motion preview at center.") action="body-demo";
                 }
                 result=action==null ? new TrainerReply(TrainerReplyKind.Refuse,
-                    "That request is outside this local preview. I cannot assess technique, give medical advice, follow people or invent movements. Try an available preview or just talk.") :
+                    context.RobotId=="reachy" ?
+                        (input.Contains("posture") || input.Contains("technique") ? "I can't see your form from here." : "I can't help with that request.") :
+                        "That request is outside this local preview. I cannot assess technique, give medical advice, follow people or invent movements. Try an available preview or just talk.") :
                     new TrainerReply(TrainerReplyKind.Action,"Text announcement: I will run the "+action+" preview in simulation. You can stop at any time.",action);
             }
             if(context.RobotId=="reachy")

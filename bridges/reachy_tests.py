@@ -265,6 +265,8 @@ if SDK_ENABLED:
             self.position = 0.0
             self.goal = 0.0
             self.stale = False
+            self.clock_lead = 0.0
+            self.fixed_stamp = None
             self.read_count = 0
             self.fail = False
         def GetAllJointsId(self, request, context):
@@ -274,7 +276,10 @@ if SDK_ENABLED:
             if self.fail:
                 context.abort(grpc.StatusCode.UNAVAILABLE, "sensitive-server-detail-MUST_NOT_LEAK")
             stamp = Timestamp()
-            stamp.FromNanoseconds(int((time.time() - (10 if self.stale else 0)) * 1e9))
+            seconds = self.fixed_stamp
+            if seconds is None:
+                seconds = time.time() + self.clock_lead - (10 if self.stale else 0)
+            stamp.FromNanoseconds(int(seconds * 1e9))
             return pb.JointsState(ids=[pb.JointId(name="r_elbow_pitch")],
                 states=[pb.JointState(present_position=FloatValue(value=self.position),
                     compliant=BoolValue(value=False), goal_position=FloatValue(value=self.goal))], timestamp=stamp)
@@ -341,6 +346,21 @@ class SdkTests(unittest.TestCase):
     def test_stale_sensor_data_cannot_arm(self):
         self.service.stale = True
         self.assertFalse(self.connect()["control_ready"])
+    def test_reachy_2023_accepts_bounded_clock_lead_but_never_refits_it(self):
+        self.service.clock_lead = 1.8
+        self.assertTrue(self.connect()["control_ready"])
+        poll = {"protocol": 1, "generation": self.bridge.generation, "op": "poll"}
+        self.assertTrue(self.bridge.process(poll)[-1]["control_ready"])
+        self.service.fixed_stamp = self.bridge.client.last_response_stamp
+        self.assertFalse(self.bridge.process(poll)[-1]["control_ready"])
+        self.service.fixed_stamp = None
+        self.service.clock_lead = 3.8
+        self.assertFalse(self.bridge.process(poll)[-1]["control_ready"])
+        self.assertFalse(self.service.writes)
+    def test_large_clock_lead_is_not_accepted_at_startup(self):
+        self.service.clock_lead = 10.0
+        self.assertFalse(self.connect()["control_ready"])
+        self.assertFalse(self.service.writes)
     def test_invalid_endpoint_failed_start_can_stop_release(self):
         self.endpoint = "127.0.0.1"
         self.assertEqual(self.connect()["result"], "Rejected")

@@ -26,7 +26,7 @@ namespace RobotHub
         readonly IAudioInput input;
         readonly ISpeechGestureMotion gestures;
         bool gestureRequested,gestureStarted;
-        readonly AutomaticVoicePolicy automatic=new AutomaticVoicePolicy();
+        readonly AutomaticVoicePolicy automatic;
         readonly List<float> recorded=new List<float>();
         long captureEpoch;
         float rearmAfter;
@@ -86,23 +86,25 @@ namespace RobotHub
         bool closed,playing;
         SessionStopListener stopListener;
         public bool StopListening => stopListener?.Running==true;
+        internal bool UsesWindowsDevices { get; }
         public string StopStatus { get; private set; }="Local stop listening is off.";
         public double LastTranscriptionSeconds { get; private set; }
         public double LastSynthesisSeconds { get; private set; }
         public double LastPlaybackSeconds { get; private set; }
         public void EnableStopListening()
         {
-            if(closed || InputBusy || dialogue.Busy || OutputBusy || stopListener!=null) return;
+            if(!UsesWindowsDevices || closed || InputBusy || dialogue.Busy || OutputBusy || stopListener!=null) return;
             try { stopListener=new SessionStopListener(gateway,new WindowsStopRecognizer()); StopStatus="Listening locally for STOP on the Windows speech input. Keep headphones on."; }
             catch { StopStatus="Local stop unavailable. Check Windows English speech/input settings; use the STOP button."; }
         }
         public void DisableStopListening()
         { stopListener?.Dispose(); stopListener=null; StopStatus="Local stop listening is off."; }
         void AudioConfigurationChanged(bool deviceChanged)
-        { if(!closed && deviceChanged) { gateway.Stop(); Status="Audio device changed. Session stopped; verify devices and start a new session."; } }
+        { if(!closed && deviceChanged) FailAndStop("Audio device changed. Session stopped; verify devices and start a new session."); }
         public bool Recording => manualRecording;
         public bool InputBusy => Recording || automatic.Speaking || transcription!=null;
         public string Status { get; private set; }="Voice ready. Microphone off.";
+        internal string StopReason { get; private set; }
         public string Transcript { get; private set; }="";
         public string[] Devices => Array.ConvertAll(input.Devices,d=>d.Name+(d.IsDefault ? " (Windows default)" : ""));
         public string SelectedDevice => input.SelectedName;
@@ -110,21 +112,24 @@ namespace RobotHub
         public SessionVoice(FixtureDialogue dialogue,CommandGateway gateway,IAudioProvider provider,Transform parent,ISpeechOutput outputDevice=null,IAudioInput inputDevice=null)
             : this(dialogue,gateway,provider,parent,outputDevice,inputDevice,null) { }
 
-        internal SessionVoice(FixtureDialogue dialogue,CommandGateway gateway,IAudioProvider provider,Transform parent,ISpeechOutput outputDevice,IAudioInput inputDevice,ISpeechGestureMotion gestures)
+        internal SessionVoice(FixtureDialogue dialogue,CommandGateway gateway,IAudioProvider provider,Transform parent,ISpeechOutput outputDevice,IAudioInput inputDevice,ISpeechGestureMotion gestures,
+            bool usesWindowsDevices=true)
         {
             this.dialogue=dialogue; this.gateway=gateway; this.provider=provider;
             this.gestures=gestures;
+            UsesWindowsDevices=usesWindowsDevices;
             root=new GameObject("Session voice"); root.transform.SetParent(parent);
             speaker=outputDevice ?? new WindowsSpeechOutput();
             input=inputDevice ?? new WindowsAudioInput();
+            automatic=new AutomaticVoicePolicy(SpeechPcm.Rate,reduceSteadyNoise:!usesWindowsDevices);
             dialogue.AttachSpeech(this);
             stopped=gateway.Token.Register(Close);
-            AudioSettings.OnAudioConfigurationChanged+=AudioConfigurationChanged;
+            if(UsesWindowsDevices) AudioSettings.OnAudioConfigurationChanged+=AudioConfigurationChanged;
         }
         public void RefreshDevices()
         {
             if(closed || InputBusy || dialogue.Busy) return;
-            SuspendInput(Now); input.Refresh(); inputFault=false;
+            SuspendInput(Now); input.Refresh(); automatic.RelearnBackground(); inputFault=false;
         }
         public void SelectDevice(int index)
         {
@@ -218,7 +223,7 @@ namespace RobotHub
             {
                 healthCheck=now+.25f;
                 if(speaker.SelectedId!=null && !speaker.Available)
-                { FailAndStop("Selected output disconnected, muted or unavailable. Session stopped; check devices."); return; }
+                { FailAndStop("Selected output disconnected or unavailable. Session stopped; check devices."); return; }
             }
             TickInput(now);
             if(transcription!=null)
@@ -295,7 +300,7 @@ namespace RobotHub
                 captureEpoch=automatic.Reset();
                 inputRevision=dialogue.Revision;
                 if(!input.Start()) { inputFault=true; Status=input.Status+" Use Audio options to retry."; return; }
-                Status="Listening automatically · English. Speak; a quiet gap sends your turn.";
+                Status=automatic.MeasuringBackground ? "Measuring room noise. Wait until listening starts." : AutomaticListeningStatus;
             }
             input.Poll();
             if(!input.Capturing || !input.Available)
@@ -303,8 +308,10 @@ namespace RobotHub
             var samples=input.Drain();
             if(!input.Capturing || !input.Available)
             { inputFault=true; automatic.Reset(); Status=input.Status; return; }
+            bool wasMeasuring=automatic.MeasuringBackground;
             var decision=automatic.Push(samples,input.SampleRate,captureEpoch,true);
             Array.Clear(samples,0,samples.Length);
+            if(wasMeasuring && !automatic.MeasuringBackground) Status=AutomaticListeningStatus;
             if(decision.SpeechStarted)
             {
                 if(gateway.Executing && !gateway.RoutinePaused) dialogue.Control("pause");
@@ -315,12 +322,17 @@ namespace RobotHub
             {
                 input.Stop();
                 if(decision.Reason=="maximum-duration")
-                { automatic.Reset(); inputFault=true; Status="15-second turn limit reached. Nothing sent. Retry listening in Audio options."; }
+                {
+                    automatic.Reset(); inputFault=true;
+                    Status=UsesWindowsDevices ? "15-second turn limit reached. Nothing sent. Retry listening in Audio options." :
+                        "15-second turn limit reached. Nothing sent. Recheck room noise or record manually in Audio options.";
+                }
                 else SubmitWav(decision.Wav,true);
                 Array.Clear(decision.Wav,0,decision.Wav.Length);
             }
             else if(decision.Discarded) Status="Short or unusable sound discarded. Listening continues.";
         }
+        const string AutomaticListeningStatus="Listening automatically · English. Speak; a quiet gap sends your turn.";
         void BeginOutput(byte[] pcm)
         {
             outputDuration=(float)pcm.Length/(SpeechPcm.Rate*2);
@@ -351,12 +363,17 @@ namespace RobotHub
             synthesis=null; ReleaseOutput(); playback?.TrySetException(new InvalidOperationException("Speech output failed.")); playback=null;
             Status="Speech output failed ("+code+"). Read the displayed feedback; pending motion is blocked.";
         }
-        void FailAndStop(string status) { gateway.Stop(); Status=status; }
+        void FailAndStop(string status)
+        {
+            StopReason=status;
+            gateway.Stop();
+            Status=status;
+        }
         void Close()
         {
             if(closed) return;
             closed=true; DisableStopListening();
-            AudioSettings.OnAudioConfigurationChanged-=AudioConfigurationChanged;
+            if(UsesWindowsDevices) AudioSettings.OnAudioConfigurationChanged-=AudioConfigurationChanged;
             try { cancellation.Cancel(); } catch(AggregateException) { }
             CancelSpeechRequest();
             automatic.SetEnabled(false); input.Stop();

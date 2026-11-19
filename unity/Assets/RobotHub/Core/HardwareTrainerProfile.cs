@@ -72,11 +72,10 @@ namespace RobotHub.Hardware
     {
         public static string Announcement(SessionContext context,string action,string exercise,string routine,int? count)
         {
-            if(context.RobotId=="reachy") {
-                if(action=="run_micro_break") return "I will demonstrate the prepared three-movement desk break. Each movement has its own instruction. You can pause, skip or stop.";
-                if(action=="repeat_last") return "I will repeat the last exercise confirmed complete by the robot in this session.";
-                var description=PreviewActionProfiles.Exercise(context,action=="demonstrate_exercise" ? exercise : action);
-                if(description!=null) return "I will "+description.Description+" using the reviewed robot motion. You can watch, pause, skip or stop. I do not assess your movement.";
+            if(context.RobotId=="reachy")
+            {
+                var announcement=Applications.Reachy.ReachyExerciseCatalog.Announcement(action,exercise,routine);
+                if(announcement!=null) return announcement;
             }
             return "I will request "+action.Replace('-',' ')+(count.HasValue ? " ("+count.Value+")" : "")+" using the current verified robot state and layout. Each segment is announced before motion. You can pause, skip or stop.";
         }

@@ -31,8 +31,10 @@ other surround channels remain silent. Supported mix formats are float32 or PCM
 unsupported mix or playback failure blocks the pending speech-gated motion.
 WASAPI is shared mode; other apps retain their audio access.
 
-Every 250 ms of application time, voice checks the pinned endpoint's active state
-and master mute/zero-volume state. Failure stops the session, requests and motion.
+Every 250 ms of application time, voice checks the pinned endpoint's active
+state. Failure stops the session, requests and motion. Following the owner's
+19 November decision, an active muted or zero-volume output continues playback
+and Windows applies the volume. The completion signal still comes from WASAPI.
 This is polling, not an acoustic stop-latency guarantee. Existing Unity audio-device
 notifications conservatively stop voice sessions too. A Windows per-application
 mixer mute, downstream virtual-device routing, disconnected physical speakers or
@@ -71,7 +73,7 @@ and resampler retain their external authorship.
 Core tests verify resampling duration/channel mapping/bounds and both robot
 sessions' endpoint selection, blocked switching during playback, recording exclusion,
 output-loss stop and late-completion rejection. `python tools/task.py output-smoke`
-initializes each available/unmuted render endpoint with silent PCM, waits for normal
+initializes each available render endpoint with silent PCM, waits for normal
 completion and checks cancellation of a subsequent stream. It never captures
 microphone/loopback audio or edits settings. These are driver/software results, not
 evidence that a person heard the right speaker.

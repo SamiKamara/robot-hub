@@ -343,13 +343,15 @@ def trainer(bridge_python):
         return 0 if record["passed"] else 1
 
 
-def live_acceptance(review=False):
+def live_acceptance(review=False, robot=None):
     """Explicit network test; Unity alone loads the saved DPAPI credential."""
     source = ROOT / "builds/windows"
     RESULTS.mkdir(exist_ok=True)
     log = RESULTS / "live-acceptance.log"
     log.unlink(missing_ok=True)
     command = [str(source / "RobotHub.exe"), "--live-acceptance", "--capture-dir", str(RESULTS), "-logFile", str(log)]
+    if robot:
+        command.extend(("--robot", robot))
     if review:
         (RESULTS / "live-synthetic-review.json").unlink(missing_ok=True)
         command.append("--review-synthetic")
@@ -362,7 +364,7 @@ def live_acceptance(review=False):
               "exit_code": result.returncode, "command": command, "cases": cases,
               "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
               "artifact_sha256": json.loads((source / "artifact.json").read_text())["sha256"],
-              "scope": "explicit live provider; synthetic text; both simulations; no audio/hardware; no settings writes"}
+              "scope": f"explicit live provider; synthetic text; {robot or 'both robots'} in simulation; no audio/hardware; no settings writes"}
     (RESULTS / "live-acceptance.json").write_text(json.dumps(record, indent=2))
     print(json.dumps(record, indent=2))
     return 0 if record["passed"] else 1
@@ -425,7 +427,7 @@ def output_smoke():
     record = {"passed": result.returncode == 0 and "HUB_OUTPUT_PASS:" in content,
               "exit_code": result.returncode, "command": command, "summary": summary,
               "artifact_sha256": artifact, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-              "scope": "silent PCM completion/cancellation on unmuted Windows render endpoints; no audible/microphone qualification"}
+              "scope": "silent PCM completion/cancellation on active Windows render endpoints, including the selected default; no audible/microphone qualification"}
     (RESULTS / "output-smoke.json").write_text(json.dumps(record, indent=2))
     print(json.dumps(record, indent=2))
     return 0 if record["passed"] else 1
@@ -472,13 +474,14 @@ def main():
     sub.add_parser("audio-diagnostics", help="Explicit fixed cloud TTS phase timings; no playback or microphone")
     live = sub.add_parser("live-acceptance", help="Explicit OpenAI requests using the saved in-app key; simulation only")
     live.add_argument("--review", action="store_true", help="Save fixed synthetic test replies locally for semantic review; never normal conversations")
+    live.add_argument("--robot", choices=["reachy", "spot"], help="Limit the review to one robot's simulator")
     args = parser.parse_args()
     if args.command == "doctor": return doctor()
     if args.command == "output-smoke": return output_smoke()
     if args.command == "input-smoke": return input_smoke()
     if args.command == "speech-acceptance": return speech_acceptance()
     if args.command == "audio-diagnostics": return audio_diagnostics()
-    if args.command == "live-acceptance": return live_acceptance(args.review)
+    if args.command == "live-acceptance": return live_acceptance(args.review, args.robot)
     if args.command == "status":
         sys.stdout.reconfigure(encoding="utf-8")
         print((ROOT / "docs/status/CURRENT.md").read_text(encoding="utf-8")); return 0

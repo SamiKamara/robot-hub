@@ -46,6 +46,29 @@ The SDK API protocol covers Reachy 2021/2023, not Reachy 2 or Mini. Hardware
 generation and robot service version must be inspected at the lab. Selecting a
 dependency version is not evidence that it matches the actual robot server.
 
+## Optional Reachy microphone and speaker
+
+Choose **Reachy → Personal Trainer Software → Hardware** and tick **Use
+Reachy's microphone and speaker** before starting the trainer. Every new Hub
+launch defaults to the computer audio. To change devices, end the trainer and
+start it again with the desired option. Voice still uses the configured live
+OpenAI provider.
+
+Robot audio uses SSH on the host selected for the SDK connection and ALSA's
+ReSpeaker device for each direction. Reachy needs working `arecord` and `aplay`
+on its onboard computer. The Windows build bundles its SSH client. Enter the
+robot's SSH user and password, or use a configured SSH key. The hardware save
+button protects passwords under the current Windows account. On initial
+successful login Hub remembers the robot host key in the local Hardware
+directory. A changed key requires re-verifying the robot before updating its
+known host entry. [Reachy 2023 SSH setup](https://pollen-robotics.github.io/reachy-2023-docs/docs/getting-started/connect/).
+
+The trainer suspends the robot microphone during replies and releases audio on
+STOP, voice Off, or session end. The audio relay sends mono 24 kHz PCM over SSH
+with no audio files saved. The optional local Windows STOP recognizer is
+available in computer audio mode. The trainer STOP button works in both modes.
+[Reachy 2023 audio hardware](https://forum.pollen-robotics.com/t/access-reachy-2023s-speakers/775).
+
 ## Audited API and provenance
 
 Primary sources checked 2026-10-03:

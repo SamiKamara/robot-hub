@@ -1,5 +1,11 @@
 # Reachy → Personal Trainer Software
 
+2026-11-19 owner update: Hardware setup offers **Use Reachy's microphone
+and speaker**. Each new Hub launch defaults to the computer's audio.
+Choosing Reachy audio for a session uses the SSH account on the same robot
+and its onboard ReSpeaker. Motion, dialogue and STOP use the existing trainer
+session. [Setup and verification](../../../../../bridges/reachy_README.md#optional-reachy-microphone-and-speaker).
+
 2026-11-13 owner update: the normal Hardware trainer starts with one click,
 using the included Reachy 2023 profile and SDK, and automatically prepares the
 arms and enables conversational gestures. Custom/participant profiles remain

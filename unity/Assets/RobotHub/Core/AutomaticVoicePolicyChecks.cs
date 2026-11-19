@@ -14,7 +14,8 @@ namespace RobotHub
             public readonly List<byte[]> Turns=new List<byte[]>();
             public int Starts, Discards;
             public string LastReason;
-            public Stream(int rate=SpeechPcm.Rate) { Policy=new AutomaticVoicePolicy(rate); Policy.SetEnabled(true); }
+            public Stream(int rate=SpeechPcm.Rate,bool reduceSteadyNoise=false)
+            { Policy=new AutomaticVoicePolicy(rate,reduceSteadyNoise); Policy.SetEnabled(true); }
             public void Feed(float[] samples,int rate=SpeechPcm.Rate,int chunk=731)
             {
                 for(int offset=0;offset<samples.Length;offset+=chunk)
@@ -59,6 +60,7 @@ namespace RobotHub
         public static void Run()
         {
             SilenceAndNaturalTurn();
+            ReachyRoomNoiseEndsTurn();
             ShortNoiseAndDurationCap();
             GatesAndEpochIsolation();
             StreamAndInputBoundaries();
@@ -95,6 +97,37 @@ namespace RobotHub
                 "long speech was unbounded, cut below the cap or split into automatic uploads");
             stream.Policy.Reset(); stream.Feed(Quiet(2));
             Require(stream.Turns.Count==1 && !stream.Policy.Speaking,"reset replayed the remainder of capped speech");
+        }
+        static void ReachyRoomNoiseEndsTurn()
+        {
+            var stream=new Stream(reduceSteadyNoise:true);
+            Require(stream.Policy.MeasuringBackground,"Reachy voice did not start measuring room noise");
+            stream.Feed(ReachyRoomNoise(17));
+            Require(!stream.Policy.MeasuringBackground && stream.Starts==0 && stream.Turns.Count==0,
+                "steady loud room noise started or uploaded a turn");
+            var speech=Speech(.5);
+            var overlap=ReachyRoomNoise(.5);
+            for(int i=0;i<speech.Length;i++) speech[i]=2.5f*speech[i]+overlap[i];
+            stream.Feed(speech);
+            Require(stream.Starts==1 && stream.Policy.Speaking,"speech over the hum did not start a turn");
+            stream.Feed(ReachyRoomNoise(1));
+            Require(stream.Turns.Count==1 && stream.LastReason=="silence","room noise prolonged the turn after speech stopped");
+            stream.Policy.Reset();
+            Require(!stream.Policy.MeasuringBackground,"every turn reset the learned room noise");
+            stream.Feed(Join(speech,ReachyRoomNoise(1)));
+            Require(stream.Turns.Count==2 && stream.LastReason=="silence","reopened capture missed the next speech turn");
+            stream.Policy.RelearnBackground(); stream.Policy.Reset();
+            Require(stream.Policy.MeasuringBackground,"explicit room-noise recheck retained the old baseline");
+        }
+        static float[] ReachyRoomNoise(double seconds)
+        {
+            var samples=new float[(int)Math.Round(seconds*SpeechPcm.Rate)];
+            for(int i=0;i<samples.Length;i++)
+            {
+                double t=2*Math.PI*i/SpeechPcm.Rate;
+                samples[i]=(float)(.08*Math.Sin(60*t)+.027*Math.Sin(375*t)+.008*Math.Sin(625*t));
+            }
+            return samples;
         }
         static void GatesAndEpochIsolation()
         {

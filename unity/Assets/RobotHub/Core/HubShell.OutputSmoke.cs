@@ -10,10 +10,12 @@ namespace RobotHub
         {
             // Explicit packaged Windows integration: silent PCM only, no capture/cloud/settings edits.
             int tested=0,unavailable=0;
+            bool defaultTested=false;
             using(var output=new WindowsSpeechOutput())
             {
                 output.Refresh();
                 if(output.Devices.Length==0 || output.SelectedId==null) throw new Exception("No Windows render endpoint.");
+                string defaultId=output.SelectedId;
                 foreach(var device in output.Devices)
                 {
                     output.Select(device.Id);
@@ -30,10 +32,11 @@ namespace RobotHub
                     if(!cancelled.IsCanceled) throw new Exception("Output stop did not cancel playback.");
                     yield return null; // deliver any late event before selecting another endpoint
                     tested++;
+                    if(device.Id==defaultId) defaultTested=true;
                 }
             }
-            if(tested==0) throw new Exception("No unmuted output tested.");
-            Debug.Log("HUB_OUTPUT_PASS: selected Windows WASAPI endpoints="+tested+"; unavailable/muted skipped="+unavailable+"; silent PCM completion/cancellation. Audible routing not verified.");
+            if(!defaultTested) throw new Exception("Default Windows output was not tested.");
+            Debug.Log("HUB_OUTPUT_PASS: selected Windows WASAPI endpoints="+tested+"; default completed/cancelled; unavailable skipped="+unavailable+"; silent PCM only.");
         }
     }
 }

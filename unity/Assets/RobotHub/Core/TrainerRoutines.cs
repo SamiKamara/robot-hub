@@ -89,7 +89,7 @@ namespace RobotHub
             {
                 narrationCancellation=CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
                 announcedAt=adapter.Clock;
-                try { narration=speech?.Speak((resumePending ? "We will resume this interrupted movement. " : "")+plan.Steps[step].Announcement,narrationCancellation.Token) ?? Task.CompletedTask; }
+                try { narration=speech?.Speak((resumePending ? "Let's pick up here. " : "")+plan.Steps[step].Announcement,narrationCancellation.Token) ?? Task.CompletedTask; }
                 catch { narration=Task.FromException(new InvalidOperationException("Routine speech failed.")); }
                 narration.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
                 Phase=ActionPhase.Running; Code="routine-announcing-"+plan.Steps[step].Command;

@@ -17,7 +17,7 @@ REQUIREMENTS = ROOT / "bridges/requirements-reachy.txt"
 
 def check(runtime):
     subprocess.run([str(runtime / "python.exe"), "-B", "-c",
-                    "import grpc; import google.protobuf; from reachy_sdk_api import joint_pb2_grpc, config_pb2_grpc"],
+                    "import grpc; import google.protobuf; import paramiko; from reachy_sdk_api import joint_pb2_grpc, config_pb2_grpc"],
                    check=True, timeout=30)
 
 
@@ -64,5 +64,5 @@ def package(destination):
             if previous.exists():
                 previous.rename(destination)
             raise
-    subprocess.run([str(destination / "python.exe"), "-B", "-c", "import reachy_bridge, reachy_trainer"],
+    subprocess.run([str(destination / "python.exe"), "-B", "-c", "import reachy_bridge, reachy_trainer, reachy_audio"],
                    check=True, timeout=30)

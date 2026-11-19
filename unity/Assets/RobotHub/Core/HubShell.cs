@@ -80,7 +80,7 @@ namespace RobotHub
             hardwareSession?.Poll();
             UpdateManualControl();
             hardwareTrainer?.Update();
-            if(hardwareTrainer!=null && (coordinator.Closing || hardwareTrainer.Adapter.Failure!=null)) EndSimulation();
+            if(hardwareTrainer!=null && (coordinator.Closing || hardwareTrainer.Adapter.EndRequested)) EndSimulation();
             if(hardwareSession!=null && coordinator.Closing) EndSimulation();
             coordinator.PollServices();
             if(coordinator.Error != null) sessionError=coordinator.Error;

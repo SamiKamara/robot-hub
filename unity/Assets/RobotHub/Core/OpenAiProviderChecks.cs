@@ -26,7 +26,7 @@ namespace RobotHub
                 RequestValid=request.RequestUri.AbsoluteUri=="https://api.openai.com/v1/responses" &&
                     request.Headers.Authorization.Scheme=="Bearer" && request.Headers.Authorization.Parameter=="test-key" &&
                     body.Contains("\"store\":false") && body.Contains("\"strict\":true") && body.Contains("json_schema") && body.Contains("\"minLength\":1") && body.Contains("\"maxLength\":500") &&
-                    body.Contains("reachy-routines-v10") && !body.Contains("test-key");
+                    body.Contains("reachy-routines-v11-coaching") && !body.Contains("test-key");
                 return new HttpResponseMessage(Status) { Content=new StringContent(Body ?? "ignored") };
             }
         }
@@ -38,6 +38,8 @@ namespace RobotHub
             Check(OpenAiTrainerProvider.FailureCode(new Exception("sensitive payload"))=="provider-failure","exception payload leaked");
             Check(OpenAiTrainerProvider.FailureCode(new FormatException("sensitive payload"))=="invalid-reply","parser payload leaked");
             var context=new SessionContext("reachy","personal-trainer","local",Backend.Simulated);
+            var hardwareContext=new SessionContext("reachy","personal-trainer","local",Backend.Hardware);
+            Check(LocalTrainerProvider.Prompt(hardwareContext).Contains("reachy-hardware-v2-coaching"),"Reachy hardware prompt revision");
             var http=new FakeHttp { Body=Envelope("{\"kind\":\"Action\",\"text\":\"I will show the elbow preview.\",\"action\":\"elbow-preset\"}") };
             using(var provider=new OpenAiTrainerProvider("test-key","test-model",http))
             {

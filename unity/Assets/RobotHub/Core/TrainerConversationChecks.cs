@@ -62,7 +62,8 @@ namespace RobotHub
                     Check(snapshot.Turns.Count==1,"snapshot mutated with later turn");
                     flow.Send("again");
                     Check(flow.Dialogue.LastReplyKind==(robot=="reachy" ? TrainerReplyKind.Action : TrainerReplyKind.Clarify),"repeat policy differs from catalog support");
-                    if(robot=="reachy") Check(flow.Dialogue.LastReplyAction=="repeat_last" && flow.Dialogue.Stage==FixtureStage.Completed,"eligible repeat failed");
+                    if(robot=="reachy") Check(flow.Dialogue.LastReplyAction=="repeat_last" && flow.Dialogue.Stage==FixtureStage.Completed &&
+                        spy.Seen.Turns.Count==1,"eligible repeat failed or reached the provider");
                     flow.Send("what did i ask last?");
                     Check(flow.Dialogue.Message.EndsWith("again",StringComparison.Ordinal),"previous user turn missing");
                     for(int i=0;i<12;i++) flow.Send("hello");
@@ -105,6 +106,7 @@ namespace RobotHub
                     using(var flow=new Flow(robot,misleading))
                     {
                         flow.Dialogue.Submit(followup);
+                        if(robot=="reachy") Check(misleading.Seen==null,"bare Reachy follow-up consulted the model");
                         misleading.Late.SetResult(new TrainerReply(TrainerReplyKind.Action,"Repeating now",robot=="reachy"?"elbow-preset":"right"));
                         for(int i=0;i<100;i++) flow.Tick();
                         Check(flow.Dialogue.LastReplyKind==TrainerReplyKind.Clarify && flow.Dialogue.Conversation.Snapshot().LastMotion==null,"bare follow-up dispatched model-inferred motion");

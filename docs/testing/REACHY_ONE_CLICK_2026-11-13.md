@@ -25,8 +25,10 @@ to cancel pending motion and verify the measured hold before releasing the sessi
   envelope than the reference manual controls. [Neutral Arms and pose presets](https://github.com/SamiKamara/reachy1-unityproject/blob/35bab2783c40ab704f93d99aac09914401ee7516/Assets/ReachyControlApp/Scripts/ReachyGrpcClient.cs#L2254), [reference joint ranges](https://github.com/SamiKamara/reachy1-unityproject/blob/35bab2783c40ab704f93d99aac09914401ee7516/Assets/ReachyControlApp/Scripts/ReachyRuntimeControlUI.cs#L3856).
 - The Reachy 2023 ROS 2 SDK sends `speed_limit` to the arm controller, which
   converts the value from radians per second. The Hub defaults request
-  0.30 rad/s for preparation and exercise moves, with the lower speech-gesture
-  ceiling of 0.15 rad/s. These are configured command values. [SDK bridge](https://github.com/pollen-robotics/reachy_2023/blob/7b3f0d376962d5bf145a33845b8f494c4e3eb451/reachy_sdk_server/reachy_sdk_server/body_control_ros_node.py), [arm controller](https://github.com/pollen-robotics/reachy_2023/blob/7b3f0d376962d5bf145a33845b8f494c4e3eb451/reachy_controllers/reachy_2023_controllers_rs/arm_controller/src/lib.rs).
+  0.30 rad/s for preparation, exercise moves and the updated built-in
+  [speech gesture](REACHY_SPEECH_GESTURES_2026-11-13.md). Saved custom
+  gesture profiles retain the 0.15 rad/s ceiling. These are configured command
+  values. [SDK bridge](https://github.com/pollen-robotics/reachy_2023/blob/7b3f0d376962d5bf145a33845b8f494c4e3eb451/reachy_sdk_server/reachy_sdk_server/body_control_ros_node.py), [arm controller](https://github.com/pollen-robotics/reachy_2023/blob/7b3f0d376962d5bf145a33845b8f494c4e3eb451/reachy_controllers/reachy_2023_controllers_rs/arm_controller/src/lib.rs).
 - The Windows build includes the x64 Python 3.14.3 embeddable distribution and
   the existing hash-pinned Reachy wheels. The build command downloads and checks
   the runtime and wheels once, then stages a relocatable copy. Running the

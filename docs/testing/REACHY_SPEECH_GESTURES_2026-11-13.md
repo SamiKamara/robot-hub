@@ -1,5 +1,22 @@
 # Reachy speech gestures — 2026-11-13
 
+**19 November update.** The built-in Reachy 2023 operator profile now uses
+a clear two-arm gesture, with the leading elbow at 0.54 rad and the other
+at 0.30 rad from rest. The shoulder pitch and roll add visible motion, and
+the first leading arm alternates between replies. The default uses the
+configured 0.30 rad/s rate and stays inside the existing exercise joint spans.
+Saved custom calibrations continue to use the smaller gesture documented
+below. [Comparison, verification and trial](../status/WORK_LOG.md#2026-11-19--clearer-reachy-speech-gestures).
+
+In the 15:39 EET operator trial, the owner saw clearer movement. The initial
+speech gesture verified its return to rest. The right-leading gesture in
+the second reply timed out, followed by a verified STOP and channel release.
+The corrected build `e9e67177…` allows small tracking errors in outward
+poses and verifies rest at the original tolerance. The same owner retested
+two replies in one wired session. Both gestures returned to neutral, and
+STOP verified the hold and released the channel.
+[Trace and regression](../status/WORK_LOG.md#2026-11-19--reachy-speech-gesture-tracking).
+
 The Reachy 1 application's alternating arm gestures during **Speech A** informed
 the Hub animation. Hub uses new arm poses for its visual model and maps separate
 physical poses through the reviewed arm calibration. [Reference implementation](https://github.com/SamiKamara/reachy1-unityproject/blob/35bab2783c40ab704f93d99aac09914401ee7516/Assets/ReachyControlApp/Scripts/ReachyRuntimeControlUI.cs#L3918)

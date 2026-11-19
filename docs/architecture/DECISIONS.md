@@ -1,5 +1,54 @@
 # Decisions
 
+## 2026-11-19 — Reachy operator speech gesture tracking
+
+Verify outward speech poses in the built-in operator profile with a 0.05 rad
+position tolerance and the existing 0.025 rad goal readback tolerance. At
+the outward deadline, an in-range, stiff and advancing sample with a matching
+goal and position error of at most 0.075 rad can trigger an early return
+to rest. The bridge verifies that return at 0.025 rad. A failed return,
+wrong goal or unreliable feedback uses the existing STOP path. Custom
+profiles, exercises and STOP keep their configured criteria.
+[Physical observation and regression](../status/WORK_LOG.md#2026-11-19--reachy-speech-gesture-tracking).
+
+## 2026-11-19 — Clearer arm gestures during Reachy speech
+
+Use Reachy 1's raised arms and alternating emphasis as a reference for the
+built-in Reachy 2023 operator mode. Hub uses authored fractions of its own
+calibrated elbow and shoulder spans and the profile rates. The existing
+playback lease, measured return to rest and priority STOP govern the gesture.
+Existing custom calibrations carry their original speech motion so their
+review refers to the same poses and rates.
+[Implementation and comparison](../status/WORK_LOG.md#2026-11-19--clearer-reachy-speech-gestures).
+
+## 2026-11-19 — Let Windows apply output mute and volume
+
+The owner requested normal playback timing while the active speaker is muted.
+The selected endpoint's active state determines availability, and Windows
+applies mute and volume to the stream. Use actual playback completion to gate
+motion. Real output loss still ends the session and the coordinator waits for
+verified stop and release.
+[Evidence](../status/WORK_LOG.md#2026-11-19--muted-output-and-automatic-hardware-cleanup).
+
+## 2026-11-19 — Reachy speaks as a conversational trainer
+
+Keep the live model focused on what the user said, use brief movement-specific
+coaching from the application catalog, and reserve capability explanations
+for relevant questions. The Reachy simulation and hardware workflows share
+the exercise and desk-break cues. Action admission, pre-motion narration
+gates and observed completion continue to determine which claims are valid.
+[Implementation and review](../status/WORK_LOG.md#2026-11-19--reachy-coaching-language).
+
+## 2026-11-19 — Align Reachy 2023 SDK response timestamps per connection
+
+The wired lab Reachy reported a clock lead of roughly 1.8 s and the Hub's
+100 ms future limit blocked preparation. Estimate a fixed offset only from a
+complete Reachy 2023 response received within 100 ms RTT with a positive lead
+between 100 ms and 5 s. Keep motion admission and measured verification tied
+to recent responses and advancing timestamps. Reachy 2023 stamps the RPC
+after consulting its state cache. Its timestamp describes the API reply.
+[Evidence](../testing/REACHY_REAL_ROBOT_2026-11-19.md).
+
 ## 2026-11-16 — Separate Fun Dance V3 option
 
 The owner supplied `spot_dance_sdk.py.zip` for a second Manual Control button.

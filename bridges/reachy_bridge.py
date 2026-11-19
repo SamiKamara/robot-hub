@@ -21,6 +21,8 @@ from wired_discovery import select, reachy_mdns_peers, CheckedClient, NetworkSel
 
 PROTOCOL = 1
 RPC_TIMEOUT = 1.0
+REACHY_2023_MAX_CLOCK_LEAD = 5.0
+REACHY_CLOCK_PROBE_MAX_RTT = 0.1
 ETHERNET_BOOT_SECONDS = 120.0
 ETHERNET_RETRY_SECONDS = 5.0
 # Allow the directed TCP probe to outlast ARP retries, then verify three SDK reads.
@@ -79,6 +81,9 @@ class ReachyRpcClient:
         self.stub = joint_pb2_grpc.JointServiceStub(self.channel)
         self.config = config_pb2_grpc.ConfigServiceStub(self.channel)
         self.joints = {}
+        self.generation = 0
+        self.response_clock_offset = None
+        self.last_response_stamp = 0.0
 
     def discover(self):
         response = self.stub.GetAllJointsId(self.empty.Empty(), timeout=RPC_TIMEOUT, wait_for_ready=False)
@@ -95,33 +100,55 @@ class ReachyRpcClient:
             # Old servers may not implement config discovery; they remain read-only.
             if exc.code() != self.grpc.StatusCode.UNIMPLEMENTED:
                 raise
+        self.generation = generation
         version = "reachy1-generation-" + (str(generation) if generation > 0 else "unknown")
         return self.joints, version
 
     def read(self):
         pb = self.pb
+        started = time.monotonic()
         response = self.stub.GetJointsState(pb.JointsStateRequest(
             ids=[pb.JointId(name=n) for n in self.joints],
             requested_fields=[pb.PRESENT_POSITION, pb.COMPLIANT, pb.GOAL_POSITION],
         ), timeout=RPC_TIMEOUT, wait_for_ready=False)
         received = time.monotonic()
+        wall_received = time.time()
         source_time = response.timestamp.seconds + response.timestamp.nanos / 1e9
         if len(response.ids) != len(response.states):
             raise Refusal("Mismatched joint-state identities")
         by_uid = {uid: name for name, uid in self.joints.items()}
-        samples = {}
+        values = {}
         for joint_id, state in zip(response.ids, response.states):
             identity = joint_id.WhichOneof("id")
             name = joint_id.name if identity == "name" else by_uid.get(joint_id.uid) if identity == "uid" else None
-            if name not in self.joints or name in samples or not state.HasField("present_position"):
+            if name not in self.joints or name in values or not state.HasField("present_position"):
                 raise Refusal("Incomplete or duplicate joint-state response")
             position = number(state.present_position.value, "physical position")
             compliant = state.compliant.value if state.HasField("compliant") else None
             goal = number(state.goal_position.value, "physical goal") if state.HasField("goal_position") else None
-            samples[name] = Sample(position, compliant, source_time, received, goal)
-        if set(samples) != set(self.joints):
+            values[name] = (position, compliant, goal)
+        if set(values) != set(self.joints):
             raise Refusal("Missing requested joint-state response")
-        return samples
+        source_time = self.align_response_stamp(source_time, wall_received, received - started)
+        return {name: Sample(position, compliant, source_time, received, goal)
+                for name, (position, compliant, goal) in values.items()}
+
+    def align_response_stamp(self, stamp, wall_received, round_trip):
+        if self.generation != 2023 or stamp <= 0:
+            return stamp
+        if self.response_clock_offset is None:
+            # Reachy 2023 stamps the RPC reply. Bind a small clock lead once,
+            # using a fast, complete startup read. Never make old data younger.
+            lead = stamp - wall_received
+            self.response_clock_offset = (
+                lead if 0.1 < lead <= REACHY_2023_MAX_CLOCK_LEAD
+                and round_trip <= REACHY_CLOCK_PROBE_MAX_RTT else 0.0
+            )
+        if self.response_clock_offset:
+            if stamp <= self.last_response_stamp:
+                return 0.0
+            self.last_response_stamp = stamp
+        return stamp - self.response_clock_offset
 
     def command(self, joint, position, rate):
         # Deliberately omit compliant/torque/PID fields. The operator prepares the
@@ -165,8 +192,8 @@ class ReachyBridge:
         self.network_sink = network_sink or self.network_events.extend
         self.network_update = None
 
-    def network_notice(self,result,endpoint=''):
-        self.network_sink([dict(self.output('network'),result=result,network_endpoint=endpoint)])
+    def network_notice(self,result,endpoint='',source=''):
+        self.network_sink([dict(self.output('network'),result=result,network_endpoint=endpoint,network_source=source)])
 
     def take_network_events(self):
         events = self.network_events[:]
@@ -292,7 +319,7 @@ class ReachyBridge:
         p = self.profile
         if self.clock() - sample.received > p.get("freshness", 0):
             return False
-        # No invented time synchronization or replacement of absent sensor time.
+        # The SDK response timestamp and local receipt must both be recent.
         age = self.wall() - sample.source_time
         if sample.source_time <= 0 or age < -0.1 or age > p.get("freshness", 0):
             return False
@@ -343,7 +370,7 @@ class ReachyBridge:
                     self.network_selection.ensure()
                     if not self.matches_ethernet_identity(self.joints, self.version) or not self.has_ethernet_positions(self.joints, self.samples):
                         raise NetworkSelectionError('Reachy identity or joint positions changed during Ethernet startup.')
-                    self.network_notice('EthernetSelected', self.network_selection.endpoint)
+                    self.network_notice('EthernetSelected', self.network_selection.endpoint, self.network_selection.source)
                 try:
                     self.validate_profile()
                     self.profile_error = ""

@@ -44,17 +44,20 @@ namespace RobotHub
                 if(capture>=0) { yield return new WaitForEndOfFrame();ScreenCapture.CaptureScreenshot(Path.Combine(args[capture+1],"p09-"+robot+"-ready.png"));yield return null; }
                 if(robot=="reachy") {
                     var output=new RoutineVoiceChecks.Output();
-                    trainer.EnableVoice(new RoutineVoiceChecks.Audio { Immediate=true,PcmBytes=SpeechPcm.Rate*4 },outputDevice:output);
+                    trainer.EnableVoice(new RoutineVoiceChecks.Audio { Immediate=true,PcmBytes=SpeechPcm.Rate*6 },outputDevice:output);
                     if(!trainer.Dialogue.Submit("just talk")) throw new Exception("Packaged Reachy speech gesture could not start a turn.");
                     var gesture=(ISpeechGestureMotion)trainer.Adapter;
                     deadline=Time.realtimeSinceStartupAsDouble+5;
                     while(!gesture.SpeechGestureBusy && trainer.Adapter.Failure==null && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
                     if(!gesture.SpeechGestureBusy || !output.Playing) throw new Exception("Packaged Reachy gesture did not follow audio start.");
-                    double audioEnds=Time.realtimeSinceStartupAsDouble+2.1;
+                    double audioEnds=Time.realtimeSinceStartupAsDouble+3.1;
                     deadline=Time.realtimeSinceStartupAsDouble+1.5;
-                    while(!trainer.Adapter.Summary.Contains("l_elbow_pitch=-0.12000") && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
-                    if(!trainer.Adapter.Summary.Contains("l_elbow_pitch=-0.12000"))
+                    while(!trainer.Adapter.Summary.Contains("l_elbow_pitch=-0.54000") && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
+                    if(!trainer.Adapter.Summary.Contains("l_elbow_pitch=-0.54000") || !trainer.Adapter.Summary.Contains("r_elbow_pitch=-0.30000"))
                         throw new Exception("Packaged Reachy bridge did not produce a measured gesture pose: "+trainer.Adapter.Summary+" "+trainer.Adapter.Failure);
+                    while(!trainer.Adapter.Summary.Contains("r_elbow_pitch=-0.54000") && Time.realtimeSinceStartupAsDouble<audioEnds) yield return null;
+                    if(!trainer.Adapter.Summary.Contains("r_elbow_pitch=-0.54000") || !output.Playing)
+                        throw new Exception("Packaged Reachy gesture did not alternate during playback.");
                     while(Time.realtimeSinceStartupAsDouble<audioEnds) yield return null;
                     output.Playback[0].SetResult(true);
                     deadline=Time.realtimeSinceStartupAsDouble+12;
@@ -78,9 +81,11 @@ namespace RobotHub
                 // transport and the real bridge's stop/release path run while Closing.
                 trainer.Dialogue.Submit(robot=="reachy" ? "show front_reach":"go right");
                 yield return new WaitForSecondsRealtime(1);
-                bool ended=EndSimulation();deadline=Time.realtimeSinceStartupAsDouble+20;
-                while(!ended && Time.realtimeSinceStartupAsDouble<deadline) { yield return null; ended=EndSimulation(); }
-                if(!ended || coordinator.Active!=null) throw new Exception("Packaged trainer Closing cleanup failed: "+robot+" "+trainer.Adapter.Failure+" "+sessionError);
+                if(robot=="reachy") trainer.Gateway.Stop(); // Same path as an internally received spoken STOP.
+                else EndSimulation();
+                deadline=Time.realtimeSinceStartupAsDouble+20;
+                while(coordinator.Active!=null && Time.realtimeSinceStartupAsDouble<deadline) yield return null;
+                if(coordinator.Active!=null) throw new Exception("Packaged trainer Closing cleanup failed: "+robot+" "+trainer.Adapter.Failure+" "+sessionError);
                 Debug.Log("HUB_P09_CASE_PASS: "+robot+"/Closing stop and release");
             }
             Debug.Log("HUB_P09_PACKAGED_PASS: both real trainer bridges, SDK and audio doubles with sockets disabled.");

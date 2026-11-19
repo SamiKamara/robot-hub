@@ -204,6 +204,8 @@ class BridgeIntegration(unittest.TestCase):
         msg=dict(protocol=1,op='connect',generation='1'*32,robot='reachy',application='personal-trainer',instance='synthetic',host='saved:50055',profile=valid_profile(),network=plan())
         with patch('reachy_bridge.select',return_value=chosen):rows=bridge.process(msg)
         self.assertEqual(hosts,['169.254.42.1:50055']);self.assertEqual(msg['host'],'saved:50055')
+        selected=next(row for row in rows if row['result']=='EthernetSelected')
+        self.assertEqual((selected['network_endpoint'],selected['network_source']),(chosen.endpoint,chosen.source))
         self.assertEqual(rows[-1]['kind'],'state');self.assertEqual(clients[0].commands,[])
     def test_reachy_rejects_identity_change_after_wired_selection(self):
         clock=Clock(); client=FakeClient('unused',clock); client.generation=2021

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Threading;
 using RobotHub.Simulation;
+using RobotHub.Applications.Reachy;
 using UnityEngine;
 
 namespace RobotHub
@@ -164,8 +165,9 @@ namespace RobotHub
             try
             {
                 var localReply=localOptOut
-                    ? new TrainerReply(TrainerReplyKind.Talk,adapter.Context.RobotId=="reachy" ?
-                        LocalTrainerProvider.ReachyOptOut(justTalk) : "We can just talk or end here. I cannot observe your posture, repetitions or fitness. No exercise is queued.")
+                    ? adapter.Context.RobotId=="reachy"
+                        ? new TrainerReply(TrainerReplyKind.Talk, LocalTrainerProvider.ReachyOptOut(justTalk), ReachyConversationTopic.OptOut)
+                        : new TrainerReply(TrainerReplyKind.Talk, "We can just talk or end here. I cannot observe your posture, repetitions or fitness. No exercise is queued.")
                     : ReachyFollowup(intent);
                 response=localReply!=null ? Task.FromResult(localReply) :
                     provider.Respond(adapter.Context,text,requestCancellation.Token,Conversation.Snapshot());

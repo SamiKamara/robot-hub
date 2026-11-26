@@ -1,5 +1,12 @@
 # Reachy → Personal Trainer Software
 
+2026-11-26: Reachy can occasionally offer a brief movement or short break
+when live conversation drifts. The trainer answers the current topic
+first, then can append a single speech-only offer after a random interval
+of 3–5 off-topic exchanges. Skipping an unsuitable opportunity draws a
+new interval. Explicitly choosing to chat pauses offers until the user
+reopens training. [Implementation evidence](../../../../../docs/status/WORK_LOG.md#2026-11-26--reachy-conversation-invitations).
+
 2026-11-19 owner update: Hardware setup offers **Use Reachy's microphone
 and speaker**. Each new Hub launch defaults to the computer's audio.
 Choosing Reachy audio for a session uses the SSH account on the same robot

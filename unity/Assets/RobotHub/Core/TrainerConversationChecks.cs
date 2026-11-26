@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using RobotHub.Applications.Reachy;
 using RobotHub.Simulation;
 using UnityEngine;
 
@@ -17,6 +18,17 @@ namespace RobotHub
             public readonly TaskCompletionSource<TrainerReply> Late=new TaskCompletionSource<TrainerReply>();
             public Task<TrainerReply> Respond(SessionContext c,string text,CancellationToken token,ConversationSnapshot history=null)
             { Seen=history; Token=token; return Defer ? Late.Task : new LocalTrainerProvider().Respond(c,text,token,history); }
+        }
+        sealed class CoachingProbe : ITrainerProvider
+        {
+            public int Offers;
+
+            public Task<TrainerReply> Respond(SessionContext context, string text, CancellationToken token, ConversationSnapshot history = null)
+            {
+                var topic = text == "What exercises do you know?" ? ReachyConversationTopic.Training : ReachyConversationTopic.OffTopic;
+                if (topic == ReachyConversationTopic.OffTopic && history?.ReachyCoachingOpportunity == true) Offers++;
+                return Task.FromResult(new TrainerReply(TrainerReplyKind.Talk, "I hear you.", topic));
+            }
         }
         sealed class Flow : IDisposable
         {
@@ -139,6 +151,19 @@ namespace RobotHub
             {
                 bool rejected=false; try { view.RequireOwner(other); } catch(ArgumentException) { rejected=true; }
                 Check(rejected,"snapshot crossed session/robot/app/backend");
+            }
+            var coaching = new CoachingProbe();
+            using (var flow = new Flow("reachy", coaching))
+            {
+                for (int i = 0; i < 5; i++) flow.Send("Let's talk about the film.");
+                Check(coaching.Offers == 1, "off-topic turns did not reach one coaching opportunity");
+                flow.Send("No thanks.");
+                for (int i = 0; i < 8; i++) flow.Send("The film had an interesting ending.");
+                Check(coaching.Offers == 1, "explicit opt-out was forgotten with bounded history");
+                flow.Send("What exercises do you know?");
+                for (int i = 0; i < 5; i++) flow.Send("Our weather has been cloudy.");
+                Check(coaching.Offers == 2 && flow.Adapter.MotionValue == 0 && flow.Adapter.Phase == ActionPhase.None,
+                    "training did not restore invitations, or an invitation moved the simulator");
             }
             memory.Close(); memory.Record("hello",new TrainerReply(TrainerReplyKind.Talk,"Hi"),ConversationOutcome.Talk);
             Check(memory.Count==0,"closed memory reopened");

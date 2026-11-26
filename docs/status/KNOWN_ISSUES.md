@@ -2,6 +2,7 @@
 
 | ID | State | Effect / next action |
 | --- | --- | --- |
+| UX-R-COACHING-025 | Software checks passed on a87bf42f | The application limits invitations to scheduled off-topic Talk turns. The live model decides whether an invitation fits the discussion. Naturalness and delivery on the actual Reachy remain unverified. [Release record](WORK_LOG.md#2026-11-26--reachy-conversation-invitations). |
 | HW-S-PACE-024 | 0.15 m/s default published in 0e37f041… | The packaged normal pace starts at 0.15 m/s and retains the 0.08 m/s slow option. Physical movement at the new pace remains unverified. The push-up offer uses the 5 cm target. [Release record](WORK_LOG.md#2026-11-26--spot-trainer-default-walking-pace). |
 | HW-S-MOTION-023 | Updated operator motion profile released on d2b67e22… | The 0.08/0.12 m/s requests and 5 cm push-up lowering at up to 2 cm/s passed software checks. Physical behavior at the new settings and H2-S remain open. [Release record](WORK_LOG.md#2026-11-26--spot-trainer-motion-update). |
 | HW-R-WIRED-022 | Startup guards verified with doubles | Recent traces stopped before joint preparation. A configured wired endpoint now waits for a late link and reports a wired failure when the endpoint is unavailable. Same-content CRLF profile verification passes. The cause of missing link or readback on the prior power-cycle trial remains unresolved. [Evidence](../testing/REACHY_CONTROLLER_CLOCK_2026-11-24.md#follow-up-after-the-power-cycle-test). |

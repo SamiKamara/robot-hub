@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-11-26 — Reachy coaching invitations
+
+Keep the invitation schedule in the Reachy session. The live provider
+supplies a topic classification and a separate optional short
+invitation. The application joins an invitation to a Talk reply only on
+a due off-topic turn. Training, neutral transitions and opt-out are
+handled in the session. The classified turn and invitation use the
+same request as the regular reply. [Release record](../status/WORK_LOG.md#2026-11-26--reachy-conversation-invitations).
+
 ## 2026-11-26 — Default Spot walking pace
 
 The prepared fixed-40cm profile starts at normal pace with a 0.15 m/s cap.

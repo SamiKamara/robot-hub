@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using RobotHub.Applications.Reachy;
 
 namespace RobotHub
 {
@@ -26,8 +27,9 @@ namespace RobotHub
         readonly SessionContext owner;
         public IReadOnlyList<ConversationTurn> Turns { get; }
         public bool Truncated { get; }
-        internal ConversationSnapshot(SessionContext owner,IEnumerable<ConversationTurn> turns,bool truncated)
-        { this.owner=owner; Turns=Array.AsReadOnly(turns.ToArray()); Truncated=truncated; }
+        internal bool? ReachyCoachingOpportunity { get; }
+        internal ConversationSnapshot(SessionContext owner,IEnumerable<ConversationTurn> turns,bool truncated,bool? reachyCoachingOpportunity)
+        { this.owner=owner; Turns=Array.AsReadOnly(turns.ToArray()); Truncated=truncated; ReachyCoachingOpportunity=reachyCoachingOpportunity; }
         public void RequireOwner(SessionContext context)
         { if(!owner.Matches(context)) throw new ArgumentException("Conversation belongs to another session."); }
         public ConversationTurn LastMotion => Turns.LastOrDefault(t=>t.Action!=null);
@@ -51,15 +53,21 @@ namespace RobotHub
         public const int MaxTurns=6, MaxCharacters=4096;
         readonly SessionContext owner;
         readonly List<ConversationTurn> turns=new List<ConversationTurn>();
+        readonly ReachyCoachingCadence reachyCoaching;
         public int Count => turns.Count;
         public int Characters { get; private set; }
         public bool Truncated { get; private set; }
         public bool Closed { get; private set; }
-        public TrainerConversation(SessionContext owner) { this.owner=owner ?? throw new ArgumentNullException(nameof(owner)); }
+        public TrainerConversation(SessionContext owner)
+        {
+            this.owner = owner ?? throw new ArgumentNullException(nameof(owner));
+            if (owner.RobotId == "reachy" && owner.ApplicationId == "personal-trainer")
+                reachyCoaching = new ReachyCoachingCadence();
+        }
         public ConversationSnapshot Snapshot()
         {
             if(Closed) throw new InvalidOperationException("Conversation ended.");
-            return new ConversationSnapshot(owner,turns,Truncated);
+            return new ConversationSnapshot(owner,turns,Truncated,reachyCoaching?.CanOffer);
         }
         internal void Record(string user,TrainerReply reply,ConversationOutcome outcome)
         {
@@ -76,6 +84,7 @@ namespace RobotHub
             if(reply.Count.HasValue && (reply.Action!="demonstrate_pushups" || owner.RobotId!="spot" || reply.Count<1 || reply.Count>3))
                 throw new ArgumentException("Invalid conversation repetitions.");
             turns.Add(new ConversationTurn(user,reply.Text,reply.Action,outcome,reply.ExerciseId,reply.RoutineId,reply.Count));
+            reachyCoaching?.Observe(reply, outcome);
             Characters+=user.Length+reply.Text.Length;
             while(turns.Count>MaxTurns || Characters>MaxCharacters)
             {

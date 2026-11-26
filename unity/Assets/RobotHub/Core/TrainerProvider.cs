@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using RobotHub.Applications.Reachy;
 using UnityEngine;
 
 namespace RobotHub
@@ -12,8 +13,11 @@ namespace RobotHub
         public readonly TrainerReplyKind Kind;
         public readonly string Text, Action, ExerciseId, RoutineId;
         public readonly int? Count;
+        internal ReachyConversationTopic ReachyTopic { get; }
         public TrainerReply(TrainerReplyKind kind,string text,string action=null,string exerciseId=null,string routineId=null,int? count=null)
         { Kind=kind; Text=text; Action=action; ExerciseId=exerciseId; RoutineId=routineId; Count=count; }
+        internal TrainerReply(TrainerReplyKind kind, string text, ReachyConversationTopic reachyTopic) : this(kind, text)
+        { ReachyTopic = reachyTopic; }
     }
     public interface ITrainerProvider
     {

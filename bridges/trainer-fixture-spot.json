@@ -20,14 +20,15 @@
     "step": 0.2,
     "arrival": 0.06,
     "heading_tolerance": 0.15,
-    "slow_speed": 0.05,
-    "max_speed": 0.05
+    "default_pace": "normal",
+    "slow_speed": 0.08,
+    "max_speed": 0.15
   },
   "body": {
     "allow_unknown_pushups": true,
-    "lower_height": -0.03,
+    "lower_height": -0.05,
     "celebration_pitch": 0.035,
-    "height_rate": 0.01,
+    "height_rate": 0.02,
     "pitch_rate": 0.01,
     "height_tolerance": 0.01
   }

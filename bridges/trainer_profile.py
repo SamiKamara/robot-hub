@@ -71,8 +71,8 @@ def validate(raw, robot):
         if type(allow_unknown) is not bool:
             raise ProfileError('Unknown-cell policy for push-ups must be true or false.')
         if allow_unknown and not (raw['operator_trial'] and raw['stations'].get('mode')=='native_fixed_40cm'
-                                  and body['lower_height']>=-.03 and body['height_rate']<=.01):
-            raise ProfileError('Push-ups with unknown cells require the fixed 40 cm operator profile, at most 3 cm of lowering and 1 cm/s.')
+                                  and body['lower_height']>=-.05 and body['height_rate']<=.02):
+            raise ProfileError('Push-ups with unknown cells require the fixed 40 cm operator profile, at most 5 cm of lowering and 2 cm/s.')
     return raw
 
 

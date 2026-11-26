@@ -82,7 +82,8 @@ Neutral Arms during Startup. [Lab evidence](../status/WORK_LOG.md#2026-11-16--re
 ## Spot H2-S
 
 For `native_fixed_40cm`, verify CENTER capture, fixed +/-0.40 m side goals under
-rotated headings, nominal 0.05 m/s request and unchanged native avoidance. The
+rotated headings, the reviewed profile paces and native avoidance. The updated
+operator profile starts at 0.15 m/s normal and offers 0.08 m/s slow. The
 Hub grid gate is not used for walking; unknown/missing grids must not prevent
 station setup. Test native refusal, stalled/expired goals, false early AT_GOAL
 feedback, measured arrival, localization loss and envelope escape. No automatic
@@ -90,7 +91,7 @@ station shift, replan or goal retry. Body trajectories require a separate fresh
 clearance check. For the opt-in stationary operator push-up, test measured
 four-foot support, settled CENTER, known obstacles, unknown obstacle cells,
 unavailable observations and the 12 s segment deadline. Qualify the routine at
-up to 3 cm lowering and 1 cm/s. Celebration retains three-layer clearance.
+up to the configured 5 cm lowering and 2 cm/s. Celebration retains three-layer clearance.
 Qualification requires its own evidence.
 
 For the retained `observed` station policy:

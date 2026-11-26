@@ -17,6 +17,9 @@ class Layout:
         self.native_fixed = policy.get('mode','observed') == 'native_fixed_40cm'
         if policy.get('mode','observed') not in ('observed','native_fixed_40cm'):
             raise ProfileError('Unknown station policy.')
+        self.default_pace = policy.get('default_pace', 'slow')
+        if self.default_pace not in ('slow', 'normal'):
+            raise ProfileError('Default walking pace must be slow or normal.')
         for key in ('radius', 'half_width', 'half_depth', 'minimum_leg', 'preferred_leg', 'step', 'arrival', 'heading_tolerance', 'max_speed', 'slow_speed', 'body_clearance'):
             if not finite(policy.get(key)) or policy[key] <= 0:
                 raise ProfileError('Review positive station search, footprint, pace and arrival limits.')
@@ -26,8 +29,8 @@ class Layout:
                 policy['slow_speed'] <= policy['max_speed'] <= .5):
             raise ProfileError('Station policy does not define a bounded usable envelope.')
         if self.native_fixed and (policy['minimum_leg'] != .4 or policy['preferred_leg'] != .4 or
-                                  policy['max_speed'] > .05 or policy['arrival'] > .06):
-            raise ProfileError('Native fixed stations require 0.40 m sides, speed at most 0.05 m/s and arrival at most 0.06 m.')
+                                  policy['max_speed'] > .15 or policy['arrival'] > .06):
+            raise ProfileError('Native fixed stations require 0.40 m sides, speed at most 0.15 m/s and arrival at most 0.06 m.')
         self.revision = 1
         self.stations = {'CENTER': (0., 0.)}
 

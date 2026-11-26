@@ -32,6 +32,7 @@ def profile(robot,mode='observed'):
             j.update(minimum=-.5,maximum=.5,rest=0.,span=.1,rate=.02,maximum_delta=.4)
         p.update(allow_stiffness=True,joint_fingerprint=fingerprint({j['name']:i for i,j in enumerate(p['joints'])}))
     elif mode=='observed':
+        p['stations'].pop('default_pace', None)
         # Preserve coverage of the retained observed-layout policy independently
         # from the new native-fixed hardware draft.
         p['stations'].update(mode='observed',minimum_leg=.8,preferred_leg=1.2,
@@ -46,8 +47,8 @@ class Profiles(unittest.TestCase):
         p['body']['allow_unknown_pushups']=True
         p['review_digest']=digest(p)
         validate(p,'spot')
-        for section,key,value in (('body','allow_unknown_pushups',1),('body','lower_height',-.04),
-                                  ('body','height_rate',.02),('stations','mode','observed')):
+        for section,key,value in (('body','allow_unknown_pushups',1),('body','lower_height',-.051),
+                                  ('body','height_rate',.021),('stations','mode','observed')):
             bad=copy.deepcopy(p)
             bad[section][key]=value
             bad['review_digest']=digest(bad)
@@ -597,7 +598,11 @@ class NativeFixedTests(unittest.TestCase):
         self.op('trainer_action','walk',preset='walk-1');rows=self.finish()
         self.assertTrue(any(r.get('result')=='Completed' for r in rows))
         self.assertEqual([g[0] for g in self.sdk.goals],[(0.,.4),(0.,0.),(0.,-.4),(0.,0.)])
-        self.assertTrue(all(g[2]==.05 and 18<=g[3]<=25 for g in self.sdk.goals))
+        self.assertTrue(all(g[2]==.15 and 18<=g[3]<=25 for g in self.sdk.goals))
+        self.op('trainer_pace', 'pace', preset='slow')
+        self.op('trainer_action', 'slow-walk', preset='left')
+        self.release_step()
+        self.assertEqual(self.sdk.goals[-1][2], .08)
         self.sdk.local_space.assert_not_called()
 
     def test_fixed_axes_survive_heading_change_and_repeated_resolution(self):
@@ -664,7 +669,7 @@ class NativeFixedTests(unittest.TestCase):
         self.op('trainer_action','body',preset='pushups-1')
         self.assertEqual(self.release_step()[0]['result'],'Running')
         self.sdk.local_space.assert_called_once_with(self.bridge.trainer['freshness'],stationary_pushup=True)
-        self.assertEqual(self.sdk.bodies,[(-.03,0.)])
+        self.assertEqual(self.sdk.bodies,[(-.05,0.)])
         self.sdk.data['feet_supported']=False
         self.assertTrue(any(r.get('code')=='body_unsettled' and r.get('result')=='Failed' for r in self.polls(1)))
         self.assertTrue(self.bridge.faulted)
@@ -696,7 +701,7 @@ class NativeFixedTests(unittest.TestCase):
         self.assertTrue(self.bridge.faulted);self.assertEqual(len(self.sdk.goals),1)
 
     def test_fixed_policy_rejects_longer_or_faster_goals(self):
-        for key,value in (('minimum_leg',.8),('preferred_leg',.8),('max_speed',.051),('arrival',.1),('mode','anything')):
+        for key,value in (('minimum_leg',.8),('preferred_leg',.8),('max_speed',.151),('arrival',.1),('mode','anything'),('default_pace','fast')):
             p=profile('spot','native_fixed_40cm');p['stations'][key]=value;p['review_digest']=digest(p)
             with self.subTest(key=key),self.assertRaises(ProfileError):validate(p,'spot')
 

@@ -1,5 +1,23 @@
 # Decisions
 
+## 2026-11-26 — Default Spot walking pace
+
+The prepared fixed-40cm profile starts at normal pace with a 0.15 m/s cap.
+It can switch to 0.08 m/s for subsequent goals. Profiles that omit
+the startup pace still begin slowly. The requested 15 cm push-up lowering
+lacks evidence for this Spot and stationary routine. The ready operator
+profile uses the existing 5 cm target.
+[Release record](../status/WORK_LOG.md#2026-11-26--spot-trainer-default-walking-pace).
+
+## 2026-11-26 — Spot walking pace and push-up depth
+
+Use distinct 0.08 and 0.12 m/s prepared paces and a 5 cm lowering target at
+up to 2 cm/s for the fixed-40cm trainer. Cap native-fixed walking at
+0.12 m/s. Scope the stationary unknown-cell allowance to the fixed-40cm
+operator profile, still requiring a usable fresh obstacle grid, measured
+four-foot support and CENTER. Per-action participant acceptance applies
+to the exact tested profile. [Release record](../status/WORK_LOG.md#2026-11-26--spot-trainer-motion-update).
+
 ## 2026-11-26 — Reachy startup at a configured wired endpoint
 
 The Reachy Ethernet override specifies the route required for the whole

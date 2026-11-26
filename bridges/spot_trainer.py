@@ -90,6 +90,7 @@ class SpotTrainerBridge(SpotBridge):
                     raise BridgeError('Body routine exceeds the bounded operator policy.')
                 if not self.ready(self.sample):
                     raise BridgeError('Readiness expired during station discovery; no automatic preparation retry.')
+                self.pace = self.layout.default_pace
                 self.prepared=True
                 description=('CENTER/initial heading captured; LEFT/RIGHT fixed at 0.40 m; Spot native avoidance ON.'
                              if self.layout.native_fixed else 'CENTER/initial heading fixed; LEFT and RIGHT automatically resolved.')

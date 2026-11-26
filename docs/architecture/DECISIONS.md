@@ -841,3 +841,12 @@ the reference neutral/directions and a bounded Reachy 2023 profile. Bind the
 joint map automatically from actual readback at startup. A custom saved profile
 can still override the default. Keep H2 evidence for participant use distinct
 from ordinary operation. [Implementation and tests](../testing/REACHY_ONE_CLICK_2026-11-13.md).
+
+## 2026-11-26 — Articulated Spot trainer preview
+
+Use the adapted Menagerie body and leg meshes as visual geometry in the
+existing Unity project. Drive the stance and diagonal steps from the simulator
+position and lower the trunk over planted feet during a push-up. Keep source
+licensing and provenance with the assets and in packaged notices. The motion is
+kinematic and physical trainer acceptance remains under H2-S.
+[Spot preview](SIMULATION.md#spot-preview).

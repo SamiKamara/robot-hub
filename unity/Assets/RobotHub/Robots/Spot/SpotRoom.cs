@@ -7,19 +7,19 @@ namespace RobotHub.Robots.Spot
     public sealed class SpotRoom
     {
         public const string Frame = "simulation-room-x-right-y-up-z-forward";
-        public const string Revision = "spot-room-v1";
+        public const string Revision = "spot-room-v2";
         public readonly float Left, Center, Right, ArrivalTolerance;
         public readonly double LegTimeout;
         readonly HashSet<string> routes;
         public bool Validated { get; }
         public bool HardwareValidated => false;
-        public SpotRoom(float left=-2, float center=0, float right=2, float tolerance=.02f,
+        public SpotRoom(float left=-.40f, float center=0, float right=.40f, float tolerance=.02f,
             double legTimeout=15, IEnumerable<string> allowedRoutes=null)
         {
             Left=left; Center=center; Right=right; ArrivalTolerance=tolerance; LegTimeout=legTimeout;
             routes=new HashSet<string>(allowedRoutes ?? new[]{"LEFT>CENTER","CENTER>LEFT","CENTER>RIGHT","RIGHT>CENTER"});
             Validated=Finite(left) && Finite(center) && Finite(right) && Finite(tolerance) &&
-                center==0 && left>=-2.4f && left<=-.5f && right>=.5f && right<=2.4f &&
+                center==0 && left>=-2.4f && left<=-.40f && right>=.40f && right<=2.4f &&
                 tolerance>0 && tolerance<=.05f && !double.IsNaN(legTimeout) && !double.IsInfinity(legTimeout) &&
                 legTimeout>=1 && legTimeout<=30;
             foreach(var route in routes)

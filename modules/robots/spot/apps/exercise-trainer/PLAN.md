@@ -9,6 +9,12 @@ fresh obstacle grid, no detected obstruction, settled CENTER, and measured
 four-foot contact. This configuration runs through normal trainer start.
 [Release record](../../../../../docs/status/WORK_LOG.md#2026-11-26--spot-trainer-default-walking-pace).
 
+The local simulator uses the same default walking paces, 0.40 m flank
+station distances and 5 cm push-up target at 2 cm/s. The articulated
+Spot model shows lateral steps and keeps its feet planted through the
+kinematic push-up preview.
+[Simulation details](../../../../../docs/architecture/SIMULATION.md#spot-preview).
+
 2026-11-12 physical baseline: `native_fixed_40cm` captures the starting
 CENTER and heading, with fixed LEFT/RIGHT 0.40 m on the initial sides. Walking
 uses native avoidance without Hub grid admission/adaptation; localization and

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -541,25 +542,50 @@ namespace RobotHub
             ScreenCapture.CaptureScreenshot(Path.Combine(folder,robot+"-moving.png"));
             yield return null;
             first.Stop(); float frozen=first.MotionValue; float visualFrozen=session.Visual.DisplayedMotionValue;
+            var stoppedSpot = session.Visual as Robots.Spot.SpotVisual;
+            var frozenFeet = stoppedSpot == null ? null : Enumerable.Range(0, 4).Select(stoppedSpot.FootPosition).ToArray();
             for(int i=0;i<100;i++) session.Step(.02);
             Simulation.SimulationChecks.Require(first.MotionValue==frozen,"visible session stopped");
             Simulation.SimulationChecks.Require(session.Visual.DisplayedMotionValue==visualFrozen,"stopped rendered transform remains frozen");
+            if (stoppedSpot != null)
+                Simulation.SimulationChecks.Require(frozenFeet.SequenceEqual(Enumerable.Range(0, 4).Select(stoppedSpot.FootPosition)),
+                    "stopped Spot foot poses remain frozen");
             yield return new WaitForEndOfFrame();
             ScreenCapture.CaptureScreenshot(Path.Combine(folder,robot+"-stopped.png"));
             yield return null;
             StartSimulation();
             Simulation.SimulationChecks.Require(!session.Adapter.Execute(first.Context,command),"old session command rejected after replacement");
             session.Adapter.Execute(session.Adapter.Context,command);
-            for(int i=0;i<600;i++) session.Step(.02);
+            var walkingSpot = session.Visual as Robots.Spot.SpotVisual;
+            float highestToe = 0;
+            for(int i=0;i<600;i++)
+            {
+                session.Step(.02);
+                if (walkingSpot != null)
+                    highestToe = Mathf.Max(highestToe, walkingSpot.FootPosition(0).y);
+            }
             Simulation.SimulationChecks.Require(session.Adapter.Phase==Simulation.ActionPhase.Completed,"rendered session completed");
+            if (walkingSpot != null)
+            {
+                Simulation.SimulationChecks.Require(highestToe > .07f, "Spot lifts its feet during lateral travel");
+                for (int i = 0; i < 4; i++)
+                    Simulation.SimulationChecks.Require(Mathf.Abs(walkingSpot.FootPosition(i).y - .035f) < .001f,
+                        "Spot lands all feet at its destination");
+            }
             yield return new WaitForEndOfFrame();
             ScreenCapture.CaptureScreenshot(Path.Combine(folder,robot+"-completed.png"));
             yield return null;
             if(robot=="spot")
             {
-                StartSimulation(); session.Adapter.Execute(session.Adapter.Context,"body-demo");
-                for(int i=0;i<85;i++) session.Step(.02);
-                Simulation.SimulationChecks.Require(session.Visual.DisplayedMotionValue<-.1f,"visible body preview lowered");
+                StartSimulation();
+                var spotVisual = (Robots.Spot.SpotVisual)session.Visual;
+                var standingFeet = Enumerable.Range(0, 4).Select(spotVisual.FootPosition).ToArray();
+                session.Adapter.Execute(session.Adapter.Context,"body-demo");
+                for(int i=0;i<135;i++) session.Step(.02);
+                Simulation.SimulationChecks.Require(session.Visual.DisplayedMotionValue<-.049f,"visible body preview lowered five centimetres");
+                for (int i = 0; i < standingFeet.Length; i++)
+                    Simulation.SimulationChecks.Require(Vector3.Distance(standingFeet[i], spotVisual.FootPosition(i)) < .001f,
+                        "Spot push-up keeps each foot planted");
                 session.Adapter.Pause();
                 yield return new WaitForEndOfFrame();
                 ScreenCapture.CaptureScreenshot(Path.Combine(folder,"spot-body.png"));

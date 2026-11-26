@@ -29,8 +29,11 @@ namespace RobotHub
                 bool refused=false; try { SpotBodyCatalog.CommandFor(count); } catch(ArgumentOutOfRangeException) { refused=true; }
                 Check(refused,"catalog count bound");
             }
-            Check(SpotBodyCatalog.PushupOffset(0)==0 && SpotBodyCatalog.PushupOffset(3)==0 &&
-                Math.Abs(SpotBodyCatalog.PushupOffset(1.5)-SpotBodyCatalog.PushupDepth)<.00001f,"authored lower/raise endpoints");
+            double repetition = SpotBodyCatalog.RepetitionDuration;
+            Check(SpotBodyCatalog.PushupOffset(0)==0 && SpotBodyCatalog.PushupOffset(repetition)==0 &&
+                Math.Abs(SpotBodyCatalog.PushupOffset(repetition/2)-SpotBodyCatalog.PushupDepth)<.00001f &&
+                Math.Abs(SpotBodyCatalog.PushupOffset(1)+SpotBodyCatalog.PushupHeightRate)<.00001f,
+                "authored push-up rate, depth and endpoints");
             Check(SpotBodyCatalog.CelebrationOffset(.6)>0 && SpotBodyCatalog.CelebrationOffset(2.4)==0,"separate celebration pose");
 
             foreach(int count in new[]{1,2,3}) using(var model=Create())
@@ -63,7 +66,7 @@ namespace RobotHub
             }
             using(var model=Create())
             {
-                model.Execute(model.Context,"pushups-3"); Step(model,200);
+                model.Execute(model.Context,"pushups-3"); Step(model,300);
                 Check(model.CompletedRepetitions==1 && model.BodyOffset<0,"partial repetition setup");
                 float held=model.BodyOffset;
                 Check(model.Pause(),"body pause"); Step(model,400);
@@ -79,7 +82,7 @@ namespace RobotHub
             }
             foreach(string recovery in new[]{"center","right"}) using(var model=Create())
             {
-                model.Execute(model.Context,"pushups-3"); Step(model,200);
+                model.Execute(model.Context,"pushups-3"); Step(model,300);
                 float held=model.BodyOffset; Check(model.Skip() && model.Phase==ActionPhase.Interrupted,"body skip"); Step(model,300);
                 Check(model.BodyOffset==held && model.CompletedRepetitions==1,"skip counted partial/returned body");
                 foreach(string command in new[]{"pushups-1","celebrate","walk-1"})

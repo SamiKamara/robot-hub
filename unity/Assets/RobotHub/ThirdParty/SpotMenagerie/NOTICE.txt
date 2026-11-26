@@ -1,0 +1,14 @@
+Boston Dynamics Spot visual meshes
+
+Copyright (c) 2021, Clearpath Robotics Inc.
+Source: Google DeepMind MuJoCo Menagerie, boston_dynamics_spot/assets.
+https://github.com/google-deepmind/mujoco_menagerie/tree/eea4c7431b63da8278b0ff31638e0b0e941cec0e/boston_dynamics_spot
+The original model is based on the published Spot ROS description.
+License: BSD 3-Clause. See the accompanying license text.
+
+Robot Hub retained the two base meshes and four visual meshes for each
+of the four legs (hip, two thigh surfaces, shin). OBJ geometry was
+welded, reduced, and reoriented for Unity. Original part origins were
+preserved. The Unity materials, scene, and leg animation are authored
+for Robot Hub. The asset package does not include the MuJoCo runtime,
+controllers, collision meshes, or Spot Arm parts.

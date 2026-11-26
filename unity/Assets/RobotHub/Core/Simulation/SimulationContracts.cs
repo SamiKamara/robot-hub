@@ -182,6 +182,8 @@ namespace RobotHub.Simulation
         public abstract Bounds Bounds { get; }
         public abstract float DisplayedMotionValue { get; }
         public virtual Vector3 ViewDirection => new Vector3(.25f,.5f,-1);
+        public virtual bool GroundShadows => false;
+        public virtual int RenderSamples => 1;
         public abstract void Refresh();
         public abstract void Dispose();
     }

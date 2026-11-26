@@ -18,10 +18,11 @@ namespace RobotHub.Applications.Spot
     // human repetition counts or physical safety limits. No choreography is reused.
     public static class SpotBodyCatalog
     {
-        public const string Revision="spot-body-preview-v1";
+        public const string Revision="spot-body-preview-v2";
         public const int MaxRepetitions=3;
-        public const double RepetitionDuration=3;
-        public const float PushupDepth=-.15f;
+        public const float PushupDepth=-.05f;
+        public const float PushupHeightRate=.02f;
+        public const double RepetitionDuration=-2.0 * PushupDepth / PushupHeightRate;
         public const double CelebrationDuration=2.4;
         public const float CelebrationHeight=.04f;
         public const float NeutralRecoveryRate=.1f;
@@ -49,7 +50,7 @@ namespace RobotHub.Applications.Spot
         {
             if(!Finite(repetitionSeconds)) throw new ArgumentOutOfRangeException(nameof(repetitionSeconds));
             if(repetitionSeconds<=0 || repetitionSeconds>=RepetitionDuration) return 0;
-            return (float)(PushupDepth*Math.Sin(Math.PI*repetitionSeconds/RepetitionDuration));
+            return -(float)(PushupHeightRate*Math.Min(repetitionSeconds,RepetitionDuration-repetitionSeconds));
         }
         public static float CelebrationOffset(double seconds)
         {

@@ -229,7 +229,7 @@ namespace RobotHub
 
             f=new Fixture("spot",true); adapter=(Robots.Spot.SpotSimulation)f.Adapter;
             Guid partial=f.Submit("demonstrate_pushups",count:3);
-            f.Until(()=>Math.Abs(adapter.BodyOffset)>.05,"partial body repetition");
+            f.Until(()=>Math.Abs(adapter.BodyOffset)>.025,"partial body repetition");
             float partialOffset=adapter.BodyOffset;
             Require(f.Gate.Interrupt() && adapter.CompletedRepetitions==0 && adapter.BodyOffset==partialOffset,
                 "skip counted unfinished repetition or teleported body");
@@ -252,18 +252,18 @@ namespace RobotHub
             f.Until(()=>adapter.Position<-.2f,"walking pace setup between CENTER and LEFT");
             string destination=adapter.Destination; float previous=adapter.Position;
             Require(destination=="LEFT" && adapter.RequestedRounds==2 && adapter.CompletedRounds==0,"walking pace setup count/destination");
-            Require(dialogue.Submit("slower") && adapter.Pace==.35f && adapter.Position==previous &&
+            Require(dialogue.Submit("slower") && adapter.Pace==Robots.Spot.SpotSimulation.SlowPace && adapter.Position==previous &&
                 adapter.Destination==destination && adapter.RequestedRounds==2 && !Terminal(f.Gate.FindResult(parent).Phase),
                 "slower discarded the walking parent, destination or count");
             f.Tick(10);
-            Require(Math.Abs((previous-adapter.Position)-.07f)<.002f && adapter.Destination==destination,
+            Require(Math.Abs((previous-adapter.Position)-.016f)<.002f && adapter.Destination==destination,
                 "slower did not apply to the remaining current leg");
             previous=adapter.Position;
-            Require(dialogue.Submit("normal pace") && adapter.Pace==.7f && adapter.Position==previous &&
+            Require(dialogue.Submit("normal pace") && adapter.Pace==Robots.Spot.SpotSimulation.NormalPace && adapter.Position==previous &&
                 adapter.Destination==destination && adapter.RequestedRounds==2 && !Terminal(f.Gate.FindResult(parent).Phase),
                 "normal pace discarded the walking parent, destination or count");
             f.Tick(10);
-            Require(Math.Abs((previous-adapter.Position)-.14f)<.002f && adapter.CompletedRounds==0,
+            Require(Math.Abs((previous-adapter.Position)-.030f)<.002f && adapter.CompletedRounds==0,
                 "normal pace did not apply without restarting the leg");
             Require(dialogue.Submit("pause"),"walking pace pause");
             float held=adapter.Position;

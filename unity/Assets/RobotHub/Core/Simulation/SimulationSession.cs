@@ -46,7 +46,11 @@ namespace RobotHub.Simulation
                 root = new GameObject("Simulation session " + context.Generation);
                 Visual = provider.CreateVisual(root.transform, Adapter);
                 foreach(var child in root.GetComponentsInChildren<Transform>(true)) child.gameObject.layer = 31;
-                Texture = new RenderTexture(960, 800, 24); Texture.Create();
+                Texture = new RenderTexture(960, 800, 24);
+                var target = Texture.descriptor;
+                target.msaaSamples = Visual.RenderSamples;
+                Texture.antiAliasing = SystemInfo.GetRenderTextureSupportedMSAASampleCount(target);
+                Texture.Create();
                 camera = new GameObject("Simulation view").AddComponent<Camera>(); camera.transform.SetParent(root.transform);
                 camera.targetTexture = Texture; camera.cullingMask = 1 << 31;
                 camera.clearFlags = CameraClearFlags.SolidColor; camera.backgroundColor = new Color(.075f,.11f,.14f);
@@ -63,6 +67,12 @@ namespace RobotHub.Simulation
                 var light = new GameObject("Simulation key light").AddComponent<Light>(); light.transform.SetParent(root.transform);
                 light.type = LightType.Directional; light.intensity = 1.25f; light.cullingMask = 1 << 31;
                 light.transform.rotation = camera.transform.rotation * Quaternion.Euler(15,-20,0);
+                if (Visual.GroundShadows)
+                {
+                    light.shadows = LightShadows.Soft;
+                    light.shadowStrength = .66f;
+                    light.shadowBias = .09f;
+                }
                 var fill = new GameObject("Simulation fill light").AddComponent<Light>(); fill.transform.SetParent(root.transform);
                 fill.type = LightType.Directional; fill.intensity = .45f; fill.cullingMask = 1 << 31;
                 fill.transform.rotation = camera.transform.rotation * Quaternion.Euler(-20,40,0);

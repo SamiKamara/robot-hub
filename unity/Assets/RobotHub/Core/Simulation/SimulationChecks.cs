@@ -77,8 +77,14 @@ namespace RobotHub.Simulation
             {
                 Require(!model.SetPace("unbounded") && model.SetPace("slow"),"pace whitelist");
                 Require(model.Execute(model.Context,"body-demo"),"body demo at CENTER");
-                Advance(model,80); Require(model.BodyOffset<-.05,"visible body motion");
-                Advance(model,120); Require(model.BodyOffset==0 && model.Phase==ActionPhase.Completed,"body preview completes");
+                float lowest = 0;
+                for (int i=0; i<270; i++)
+                {
+                    model.Tick(.02);
+                    lowest = Math.Min(lowest,model.BodyOffset);
+                }
+                Require(Math.Abs(lowest+.05)<.001,"five-centimetre body motion");
+                Require(model.BodyOffset==0 && model.Phase==ActionPhase.Completed,"body preview completes");
                 model.Execute(model.Context,"left"); Advance(model,700);
                 Require(!model.Execute(model.Context,"body-demo"),"body demo outside CENTER rejected");
                 model.Execute(model.Context,"center"); Advance(model,700);

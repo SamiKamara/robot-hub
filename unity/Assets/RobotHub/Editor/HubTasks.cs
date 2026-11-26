@@ -55,8 +55,34 @@ namespace RobotHub.Editor
                 if(asset is Mesh && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset,out string guid,out long id))
                     Debug.Log("MESH_ASSET " + asset.name + " -> " + id);
         }
+        [Serializable] sealed class SpotPreviewReference
+        {
+            public StationValues stations;
+            public BodyValues body;
+            [Serializable] public sealed class StationValues
+            {
+                public string default_pace;
+                public float preferred_leg, slow_speed, max_speed;
+            }
+            [Serializable] public sealed class BodyValues { public float lower_height, height_rate; }
+        }
+
+        static void CheckSpotPreviewDefaults()
+        {
+            var profile = JsonUtility.FromJson<SpotPreviewReference>(File.ReadAllText("../bridges/trainer-spot.example.json"));
+            var room = new Robots.Spot.SpotRoom();
+            if (profile.stations.default_pace != "normal" || room.Left != -profile.stations.preferred_leg ||
+                room.Right != profile.stations.preferred_leg || Robots.Spot.SpotSimulation.NormalPace != profile.stations.max_speed ||
+                Robots.Spot.SpotSimulation.SlowPace != profile.stations.slow_speed ||
+                Applications.Spot.SpotBodyCatalog.PushupDepth != profile.body.lower_height ||
+                Applications.Spot.SpotBodyCatalog.PushupHeightRate != profile.body.height_rate)
+                throw new InvalidOperationException("Spot simulation defaults differ from the prepared hardware trainer profile.");
+            Debug.Log("HUB_SPOT_DEFAULTS_PASS: station distances, walking paces and push-up depth/rate match the hardware template.");
+        }
+
         public static void Test()
         {
+            CheckSpotPreviewDefaults();
             CheckAllArmGeometry();
             ContractChecks.Run();
             Simulation.SimulationChecks.Run("reachy");
@@ -66,6 +92,7 @@ namespace RobotHub.Editor
         }
         public static void Build()
         {
+            CheckSpotPreviewDefaults();
             CheckAllArmGeometry();
             ContractChecks.Run();
             Simulation.SimulationChecks.Run("reachy");
@@ -130,6 +157,8 @@ namespace RobotHub.Editor
                     File.ReadAllText("../docs/testing/"+procedure).Replace("../../bridges/", ""));
             File.Copy("Assets/RobotHub/ThirdParty/ReachySimulator/LICENSE.txt", Path.Combine(notices, "Reachy-LICENSE.txt"), true);
             File.Copy("Assets/RobotHub/ThirdParty/ReachySimulator/NOTICE.txt", Path.Combine(notices, "Reachy-NOTICE.txt"), true);
+            File.Copy("Assets/RobotHub/ThirdParty/SpotMenagerie/LICENSE.txt", Path.Combine(notices, "Spot-Meshes-LICENSE.txt"), true);
+            File.Copy("Assets/RobotHub/ThirdParty/SpotMenagerie/NOTICE.txt", Path.Combine(notices, "Spot-Meshes-NOTICE.txt"), true);
             File.Copy("Assets/RobotHub/ThirdParty/NAudio/LICENSE.txt", Path.Combine(notices,"NAudio-LICENSE.txt"),true);
             File.Copy("Assets/RobotHub/ThirdParty/NAudio/provenance.json", Path.Combine(notices,"NAudio-provenance.json"),true);
             Debug.Log("HUB_BUILD_PASS: " + output);

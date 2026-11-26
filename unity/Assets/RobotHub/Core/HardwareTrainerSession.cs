@@ -204,7 +204,7 @@ namespace RobotHub.Hardware
                 // proxy while retaining the original state freshness watchdog.
                 double pollInterval=Context.RobotId=="spot" && !ending ? .4 : .2;
                 if(!released && !transport.Exited && !pollOutstanding && Clock-lastPoll>=pollInterval &&
-                    (Context.RobotId!="reachy" || ending || stage!="Connect and verify")) {
+                    (Context.RobotId!="reachy" || (ending ? actuationPossible && !passiveStop : stage!="Connect and verify"))) {
                     pollOutstanding=true; lastPoll=Clock; Send("poll",Guid.Empty);
                 }
             } catch { Fail("Hardware delivery or feedback is invalid; retain STOP and ownership controls."); }
@@ -253,10 +253,13 @@ namespace RobotHub.Hardware
             }
             if(data.kind=="error") {
                 if(ending) pollOutstanding=false;
+                if(ending && Context.RobotId=="reachy" && !actuationPossible) return;
                 if(ending && Context.RobotId=="reachy" && data.request==stopRequest.ToString("N"))
                     StopDetail=Diagnostic(data.message);
                 string detail=data.message!=null && data.message.Length<=600 ? " "+data.message : "";
-                Fail("Robot adapter reports failed or uncertain state. Verified STOP is required."+detail+" "+NetworkStatus); return;
+                string status=Context.RobotId=="reachy" && !actuationPossible ? "Reachy connection failed." :
+                    "Robot adapter reports failed or uncertain state. Verified STOP is required.";
+                Fail(status+detail+" "+NetworkStatus); return;
             }
             if(data.kind=="segment" && !ending && active!=Guid.Empty && data.request==active.ToString("N")) {
                 if(!int.TryParse(data.preset,out var serial) || serial<=segmentSerial) return;

@@ -30,9 +30,10 @@ namespace RobotHub
             public readonly HardwareTrainerSession Session;
             public double Time;
             long sequence;
-            public Trial(string robot)
+            public Trial(string robot,HardwareNetworkPlan networkPlan=null)
             {
                 Config=new HardwareConnection { instance="synthetic",profile=new HardwareMotionProfile { expected_version="synthetic-version",freshness=1.5 } };
+                Config.networkPlan=networkPlan;
                 Config.trainer.configuration_json="{\"schema\":1,\"robot\":\""+robot+"\",\"expected_version\":\"synthetic-version\",\"freshness\":1.5,\"timeout\":10}";
                 Config.trainer.Review(Config.profile);
                 Session=new HardwareTrainerSession(new SessionContext(robot,robot=="reachy" ? "personal-trainer":"exercise-trainer","synthetic",Backend.Hardware),Config,Wire,()=>Time);
@@ -93,6 +94,23 @@ namespace RobotHub
                 refusal.Session.Adapter.Feedback.Contains("Body clearance"),"pre-motion body refusal discarded a usable trainer session");
             Check(refusal.Session.Adapter.Execute(refusal.Session.Context,"left"),"body refusal blocked a new action");
             refusal.Close();
+            var cancelledReachy=new Trial("reachy",
+                new HardwareNetworkPlan { ethernet_first=true,ethernet_host="169.254.42.1:50055" });
+            cancelledReachy.Session.Start("","");
+            cancelledReachy.Time=31;
+            cancelledReachy.Session.Update();
+            Check(cancelledReachy.Wire.Count("stop")==0,"pinned Reachy startup timed out before the wired boot window");
+            cancelledReachy.Session.CancelPending();
+            cancelledReachy.Wire.Incoming.Enqueue(new HardwareEvent {protocol=1,kind="error",result="Failed",
+                message="Reachy connection cancelled by STOP.",generation=cancelledReachy.Session.Context.Generation.ToString("N")});
+            cancelledReachy.Reply("stop","ReadOnlyClosed");
+            Check(cancelledReachy.Session.TryStop() && cancelledReachy.Session.Adapter.Failure==null &&
+                cancelledReachy.Wire.Count("poll")==0 && cancelledReachy.Wire.Count("trainer_prepare")==0,
+                "cancelled wired startup was treated as a motion fault or polled without a connection");
+            cancelledReachy.Session.TryCleanup();
+            cancelledReachy.Wire.Exited=true;
+            cancelledReachy.Reply("release","Completed","released");
+            Check(cancelledReachy.Session.TryCleanup(),"cancelled wired startup did not release");
             foreach(string robot in new[]{"reachy","spot"}) {
                 // Priority STOP may consume an in-flight poll without returning
                 // its state. Cleanup must keep polling without requiring a UI retry.

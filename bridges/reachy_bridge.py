@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from wired_discovery import select, reachy_mdns_peers, CheckedClient, NetworkSelectionError
+from wired_discovery import select, split_endpoint, reachy_mdns_peers, CheckedClient, NetworkSelectionError
 
 PROTOCOL = 1
 RPC_TIMEOUT = 1.0
@@ -233,16 +233,17 @@ class ReachyBridge:
             raise NetworkSelectionError('Reachy connection cancelled by STOP.')
 
     def select_network(self, saved, plan):
-        # Keep the saved endpoint as a fallback, but give a wired Reachy time to
-        # obtain IPv4 and publish positions after a cold boot. Each search still
-        # has to finish before any wired endpoint may be selected.
         self.check_startup_stop()
-        wired = isinstance(plan, dict) and plan.get('ethernet_first') is True and (
-            plan.get('physical_link') is True or bool(plan.get('interfaces')))
-        if not wired:
+        ethernet_first = isinstance(plan, dict) and plan.get('ethernet_first') is True
+        endpoint_override = plan.get('ethernet_host', '') if ethernet_first else ''
+        if endpoint_override and split_endpoint(endpoint_override, 'reachy')[0] is None:
+            raise NetworkSelectionError('Enter a valid Reachy Ethernet IPv4 address with an optional service port.')
+        if not ethernet_first or not (endpoint_override or plan.get('physical_link') or plan.get('interfaces')):
             return select('reachy', saved, plan, self.ethernet_probe, stop=self.stop_pending,
                 notify=self.network_notice if isinstance(plan, dict) and 'ethernet_first' in plan else None)
 
+        # A saved Ethernet override pins this attempt to the lab cable and can
+        # wait for Windows to discover the adapter after startup.
         self.network_notice('CheckingEthernet')
         deadline = self.clock() + ETHERNET_BOOT_SECONDS
         waiting = False
@@ -259,6 +260,9 @@ class ReachyBridge:
                 return result
             remaining = deadline - self.clock() - ETHERNET_SEARCH_SECONDS
             if remaining <= 0:
+                if endpoint_override:
+                    self.network_notice('ReachyWiredUnavailable')
+                    raise NetworkSelectionError('Reachy did not answer with complete joint readback at the configured Ethernet endpoint.')
                 self.network_notice('EthernetUnavailable')
                 return result
             if not waiting:
@@ -269,7 +273,9 @@ class ReachyBridge:
             update = self.network_update
             if update is not None and update[0] == self.generation:
                 plan = update[1]
-                if not plan.get('physical_link') and not plan.get('interfaces'):
+                if endpoint_override:
+                    plan = dict(plan, ethernet_host=endpoint_override)
+                elif not plan.get('physical_link') and not plan.get('interfaces'):
                     self.network_notice('NoEthernet')
                     return result
 

@@ -29,7 +29,7 @@ def choose(robot_id,saved,plan,probe,**kwargs):
         else:
             kwargs['resolve']=lambda *_: {}
     return wired_discovery.select(robot_id,saved,plan,
-        lambda h,p:False if mode in ('no-match','cancel-boot') else h in ((primary,second) if mode=='ambiguous' else (primary,)) and probe(h,p),
+        lambda h,p:False if mode in ('no-match','cancel-boot','pinned-no-match') else h in ((primary,second) if mode=='ambiguous' else (primary,)) and probe(h,p),
         route=route,tcp=lambda *args:True,**kwargs)
 reachy_bridge.select=choose;spot_bridge.select=choose
 reachy_bridge.ETHERNET_BOOT_SECONDS=reachy_bridge.ETHERNET_SEARCH_SECONDS  # Collapse the no-match fallback wait.
@@ -38,7 +38,7 @@ for line in sys.stdin:
     if bridge is None:
         robot=msg['robot'];mode=msg['host']
         if robot=='reachy':
-            if mode in ('boot-retry','cancel-boot'):
+            if mode in ('boot-retry','cancel-boot','pinned-late-cable'):
                 # Exercise the production reader thread, network updates and STOP.
                 from reachy_trainer import ReachyTrainerBridge
                 reachy_bridge.ETHERNET_BOOT_SECONDS=120.0

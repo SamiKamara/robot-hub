@@ -30,7 +30,8 @@ namespace RobotHub.Hardware
         internal const double ReachyStartupTimeout = 130;
 
         internal static bool WaitForReachy(string robot, HardwareNetworkPlan plan) =>
-            robot == "reachy" && plan?.ethernet_first == true && (plan.physical_link || plan.interfaces.Length > 0);
+            robot == "reachy" && plan?.ethernet_first == true &&
+            (plan.physical_link || plan.interfaces.Length > 0 || !string.IsNullOrEmpty(plan.ethernet_host));
 
         internal static void RefreshReachyStartup(HardwareConnection connection, string generation, IHardwareTransport transport, double now, ref double nextRefresh)
         {
@@ -48,7 +49,7 @@ namespace RobotHub.Hardware
         }
         public static HardwareNetworkPlan Capture(HardwareConnection connection)
         {
-            var plan=new HardwareNetworkPlan { ethernet_first=connection.prefer_ethernet,ethernet_host=connection.ethernet_host ?? "",refreshInventory=true };
+            var plan=new HardwareNetworkPlan { ethernet_first=connection.prefer_ethernet,ethernet_host=connection.ethernet_host?.Trim() ?? "",refreshInventory=true };
             if(!plan.ethernet_first) return plan;
             var interfaces=new List<WiredInterface>();
             try {
@@ -98,6 +99,7 @@ namespace RobotHub.Hardware
                 case "WaitingForReachyEthernet": return "Waiting up to two minutes for Reachy's wired IPv4 address and joint positions. STOP cancels the connection.";
                 case "EthernetSelected": return "Ethernet robot verified: "+SafeEndpoint(data.network_endpoint)+". This session stays on the selected wired route.";
                 case "EthernetUnavailable": return "Ethernet has no verified robot; using the saved endpoint. Check cable, robot power and matching Ethernet IPv4 settings.";
+                case "ReachyWiredUnavailable": return "Configured Reachy Ethernet endpoint unavailable. Check robot power, the cable and compatible Ethernet IPv4 addresses, then start again.";
                 case "NoEthernet": return "No active Ethernet IPv4 link; using the saved endpoint.";
                 case "SavedEndpoint": return "Using the saved endpoint; automatic Ethernet priority is off.";
                 case "AmbiguousEthernet": return "Multiple matching robots were found on Ethernet. Set the intended Ethernet endpoint before connecting.";

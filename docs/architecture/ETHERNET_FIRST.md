@@ -10,7 +10,8 @@ catalog browsing or a simulator. It does not change motion/lease acceptance.
 1. Select robot/application and Hardware. Leave **Check Ethernet first when
    connecting** enabled (default, including migrated older profiles). An optional
    Ethernet endpoint override can identify one particular peer; blank discovers
-   automatically. Saving does not connect or scan.
+   automatically. A Reachy override requires verification at that wired
+   endpoint throughout the startup attempt. Saving does not connect or scan.
 2. Explicit **Connect / Read state** or **Start hardware trainer** captures active
    physical Ethernet IPv4 adapters and reads their existing neighbour entries.
    Wi-Fi, virtual/VPN adapters and down links do not count as an Ethernet cable.
@@ -29,10 +30,13 @@ catalog browsing or a simulator. It does not change motion/lease acceptance.
   each eligible wired IPv4 source. An on-link responder adds an address hint.
   Each TCP attempt at `169.254.42.1` allows up to four seconds for address
   resolution and connection. See [mDNS legacy unicast responses](https://www.rfc-editor.org/rfc/rfc6762.html#section-6.7).
-   STOP cancels the wait. No cable uses the saved endpoint immediately. If the
-   cable is unplugged during the wait or no verified robot appears within the
-   startup window, the saved endpoint is used. Spot falls back after its first
-   completed search with no match. Multiple matching robots or
+   STOP cancels the wait. With a Reachy override, Hub also waits when the
+   Ethernet adapter is initially absent. If the configured peer cannot be
+   verified in the window, the attempt shows an Ethernet failure and ends
+   before preparation. With automatic discovery, no cable uses the saved
+   endpoint immediately. Unplugging the cable during the wait or exhausting
+   the window with no verified robot also uses the saved endpoint. Spot falls
+   back after its first completed search with no match. Multiple matching robots or
    incomplete/timed-out discovery stops with an endpoint-selection reason.
    The saved host is not overwritten by a transient discovery result.
 5. The connection uses normal identity/readiness/control checks after selection.

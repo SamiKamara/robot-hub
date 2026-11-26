@@ -176,6 +176,17 @@ class ReachyTests(unittest.TestCase):
         self.assertAlmostEqual(self.client.commands[-1]['l_elbow_pitch'],-.54)
         self.assertAlmostEqual(self.client.commands[-1]['r_elbow_pitch'],-.30)
 
+    def test_reference_profile_accepts_windows_line_endings_with_review_digest(self):
+        self.use_reference_profile()
+        wire = self.reference_wire
+        source = wire['configuration_json'].replace('\n', '\r\n')
+        wire['configuration_json'] = source
+        wire['review_digest'] = hashlib.sha256((source + '\n{}').encode()).hexdigest()
+        self.connect_profile(wire)
+        self.assertEqual(self.connect[-1]['kind'], 'state')
+        self.assertEqual(self.client.commands, [])
+        self.prepare()
+
     def test_reference_speech_gesture_reaches_both_beats_at_the_reviewed_rate(self):
         self.use_reference_profile()
         self.connect_profile(self.reference_wire)

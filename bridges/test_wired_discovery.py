@@ -194,6 +194,39 @@ class BridgeIntegration(unittest.TestCase):
             with self.assertRaisesRegex(NetworkSelectionError,'cancelled by STOP'):
                 bridge.select_network('saved',plan())
         search.assert_called_once()
+    def test_reachy_explicit_ethernet_waits_for_a_late_cable_and_retains_the_target(self):
+        clock = Clock()
+        bridge = ReachyBridge(clock=clock)
+        bridge.generation = '1' * 32
+        no_cable = dict(plan(override='169.254.42.1:50055'), physical_link=False, interfaces=[])
+        chosen = Selection('169.254.42.1:50055', '169.254.42.2', 50055)
+
+        def cable_appears(delay):
+            clock.advance(delay)
+            bridge.network_update = (bridge.generation, plan())
+
+        with patch.object(bridge.stop_pending, 'wait', side_effect=cable_appears), \
+                patch('reachy_bridge.select', side_effect=[Selection('saved'), chosen]) as search:
+            self.assertEqual(bridge.select_network('saved', no_cable), chosen)
+        self.assertEqual(search.call_args.args[2]['ethernet_host'], no_cable['ethernet_host'])
+
+    def test_reachy_explicit_ethernet_timeout_never_opens_the_fallback(self):
+        clock = Clock()
+        factory = Mock()
+        bridge = ReachyBridge(factory, clock=clock)
+        msg = dict(protocol=1, op='connect', generation='1' * 32, robot='reachy',
+                   application='personal-trainer', instance='synthetic', host='saved:50055',
+                   network=dict(plan(override='169.254.42.1:50055'), physical_link=False, interfaces=[]))
+        with patch.object(bridge.stop_pending, 'wait', side_effect=clock.advance):
+            rows = bridge.process(msg)
+        factory.assert_not_called()
+        self.assertIn('ReachyWiredUnavailable', [row['result'] for row in rows])
+        self.assertEqual(rows[-1]['kind'], 'error')
+        stop = bridge.process(dict(protocol=1, op='stop', generation=msg['generation'], request='stop'))
+        release = bridge.process(dict(protocol=1, op='release', generation=msg['generation'], request='release'))
+        self.assertEqual(stop[0]['result'], 'ReadOnlyClosed')
+        self.assertEqual(release[0]['kind'], 'released')
+
     def test_reachy_selected_endpoint_is_used_and_saved_host_is_not_overwritten(self):
         from reachy_tests import Clock,FakeClient,valid_profile
         from reachy_bridge import ReachyBridge

@@ -295,7 +295,10 @@ class ReachyTrainerBridge(ReachyBridge):
         source=Path(__file__).with_name('trainer-reachy.reference.json')
         if not self.trainer['operator_trial']:
             raise Refusal('Use a device-specific accepted profile for participant sessions.')
-        if self.trainer.get('_source','').strip() != source.read_text(encoding='utf-8').strip():
+        # Unity reads the file with its original line endings. Its review digest
+        # binds that text, and Python's file reader normalizes Windows CRLF.
+        reviewed = self.trainer.get('_source', '').replace('\r\n', '\n')
+        if reviewed.strip() != source.read_text(encoding='utf-8').strip():
             raise Refusal('The built-in Reachy profile was changed.')
 
     def dispatch_gesture_pose(self):

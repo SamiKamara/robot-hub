@@ -1,5 +1,23 @@
 # Decisions
 
+## 2026-11-26 — Reachy startup at a configured wired endpoint
+
+The Reachy Ethernet override specifies the route required for the whole
+startup attempt, including the initial adapter wait. A failed attempt closes
+before preparation. Automatic discovery with a blank override retains the
+saved-endpoint fallback. The built-in profile comparison normalizes CRLF
+after verifying the review digest over the original text.
+[Network behavior](ETHERNET_FIRST.md).
+
+## 2026-11-24 — Reachy controller cache expiry
+
+Keep the Reachy 2023 arm and head hardware-interface clock correction in a
+robot-side ROS overlay. Pin Pollen Robotics' monotonic `cache_cache` 0.1.1
+for the two controllers and load the overlay through one reversible user
+service override. The stock workspace remains available for rollback. Hub
+continues to verify fresh stiffness and measured STOP through its existing
+SDK contract. [Deployment and physical verification](../testing/REACHY_CONTROLLER_CLOCK_2026-11-24.md).
+
 ## 2026-11-19 — Reachy operator speech gesture tracking
 
 Verify outward speech poses in the built-in operator profile with a 0.05 rad

@@ -17,7 +17,8 @@ No AI key, voice, microphone or cloud service is used.
 
 Keyboard W/S or Up/Down move forward/back, A/D strafe and Q/E or Left/Right turn.
 L locks/unlocks, F stands and V sits. Xbox left stick moves and right stick
-turns. Start locks/unlocks, X sits, B stands and Back stops/exits. Touch uses
+turns. Start locks/unlocks, X sits, Y stands and Back stops/exits. A starts
+Fun Dance V3 and B starts Play dance after preparation. Touch uses
 two virtual sticks and the same action buttons. Space/Esc and the visible STOP
 button invoke the shared stop/release lifecycle.
 
@@ -32,6 +33,11 @@ previous control lock setting. Both paths yield to priority STOP.
 `spot_dance_sdk.py.zip`. The original active rolls, body-height changes, bows,
 turns and walks run as fixed pose and velocity steps in the Manual Control
 bridge. The robot's current lease covers both dance options.
+Both Xbox dance bindings use the same admission as the screen buttons. They
+respond to a new focused press, never queue unavailable playback or repeat a
+held button, and baseline buttons on connection/reconnection. Back STOP wins
+over simultaneous dance requests. The previous B stand binding moved to Y on
+2026-11-18 at the owner's request for the dance shortcuts.
 
 For a reviewed SDK E-stop endpoint, Manual Control checks the recorded
 configuration and endpoint IDs, clear stop levels and the endpoint's own
@@ -85,9 +91,19 @@ arm control, Autowalk or Touch-to-Go. No equivalence to the proprietary tablet
 application or physical robot acceptance is claimed.
 
 Individual front-left/front-right/rear/side fisheye images use one asynchronous
-native-size JPEG request at a time. Old frames are hidden after 3 s. Front and
+native-size JPEG request at a time. The app also permits only one outstanding
+camera request, so optional video cannot queue behind a delayed state RPC.
+Only its correlated reply permits another image/source request.
+Old frames are hidden after 3 s. Front and
 right frames are oriented on display. Simulation uses a schematic
 local robot-frame kinematic view, not a physics/balance/avoidance simulation.
+
+After a correlated negative release reply, Manual Control retries the same
+release ID at most three times, with a two-second minimum interval. Verified
+STOP and fresh bridge-side safing validation remain required on every attempt.
+Ambiguous delivery and exhausted retries retain operator retry controls; no
+automatic control acquisition, motor startup or movement recovery occurs.
+See [the 18 November interruption](../testing/SPOT_LINK_RECOVERY_2026-11-18.md).
 
 ## Implementation and boundaries
 

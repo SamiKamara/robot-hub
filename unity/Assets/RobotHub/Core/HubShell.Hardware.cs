@@ -64,7 +64,7 @@ namespace RobotHub
         string HardwareField(string label,string value)
         {
             GUILayout.Label(label,body);
-            return GUILayout.TextField(value ?? "",4096,GUILayout.Height(28));
+            return TextField(value ?? "",4096);
         }
         double HardwareNumber(string label,string key,double value)
         {
@@ -81,28 +81,29 @@ namespace RobotHub
             var provider=SelectedHardwareProvider;
             if(provider==null) { GUILayout.Label("No operator hardware adapter registered.",body); return; }
             DrawTrainerPreparation();
-            GUILayout.Space(16);
-            GUILayout.Label("Diagnostic operator preparation · H1 pending · Dialogue and voice disabled",body);
+            GUILayout.Space(22);
+            PageHeading("Operator diagnostics");
+            GUILayout.Label("H1 pending · Dialogue and voice disabled",caption);
             hardwareConnection.instance=HardwareField("Robot instance label",hardwareConnection.instance);
             hardwareConnection.host=HardwareField("Endpoint (observed lab address; editable)",hardwareConnection.host);
-            hardwareConnection.prefer_ethernet=GUILayout.Toggle(hardwareConnection.prefer_ethernet,"Check Ethernet first when connecting (recommended)");
+            hardwareConnection.prefer_ethernet=CheckBox(hardwareConnection.prefer_ethernet,"Check Ethernet first when connecting (recommended)");
             hardwareConnection.ethernet_host=HardwareField("Optional Ethernet endpoint override (blank discovers automatically)",hardwareConnection.ethernet_host);
-            GUILayout.Label(hardwareRobot=="reachy" && hardwareConnection.prefer_ethernet &&
+            StatusPanel(ref contextScroll, Lines(hardwareRobot=="reachy" && hardwareConnection.prefer_ethernet &&
                 !string.IsNullOrWhiteSpace(hardwareConnection.ethernet_host)
                 ? "This Reachy connection requires the configured Ethernet endpoint. Hub waits up to two minutes for the cable and joint readback."
-                : "Ethernet is verified before the saved endpoint. A direct cable needs compatible IPv4 settings on PC and robot. No connection switching happens during a session.",body);
-            if(hardwareRobot=="reachy" && hardwareConnection.prefer_ethernet)
-                GUILayout.Label("With Ethernet connected, Reachy can take up to two minutes to publish joint positions after power-on.",body);
+                : "Ethernet is verified before the saved endpoint. A direct cable needs compatible IPv4 settings on PC and robot. No connection switching happens during a session.",
+                hardwareRobot=="reachy" && hardwareConnection.prefer_ethernet
+                    ? "With Ethernet connected, Reachy can take up to two minutes to publish joint positions after power-on." : null), 100);
             hardwareConnection.python=HardwareField("Bridge Python executable (see HardwareBridges/SETUP.md)",hardwareConnection.python);
             if(provider.RequiresCredentials)
             {
                 hardwareConnection.username=HardwareField("Robot username",hardwareConnection.username);
                 GUILayout.Label("Robot password (masked; blank keeps saved password)",body);
-                robotPassword=GUILayout.PasswordField(robotPassword,'*',4096,GUILayout.Height(28));
-                if(GUILayout.Button("Remove saved robot password",button)) hardwareSettings.RemovePassword(hardwareRobot);
+                robotPassword=PasswordField(robotPassword);
+                if(ActionButton("Remove saved robot password")) hardwareSettings.RemovePassword(hardwareRobot);
             }
-            if(GUILayout.Button(advancedHardware ? "Hide reviewed motion profile" : "Review operator motion profile",button)) advancedHardware=!advancedHardware;
-            if(provider.RequiresControlAcquisition && GUILayout.Button("Prepare H1 pitch trial: 2° at 0.4°/s (review before use)",button))
+            if(ActionButton(advancedHardware ? "Hide reviewed motion profile" : "Review operator motion profile", 270)) advancedHardware=!advancedHardware;
+            if(provider.RequiresControlAcquisition && ActionButton("Prepare H1 pitch trial: 2° at 0.4°/s (review before use)"))
             {
                 hardwareConnection.profile=hardwareConnection.profile.PrepareSpotPitchTrial();
                 advancedHardware=true; hardwareNumbers.Clear();
@@ -115,7 +116,7 @@ namespace RobotHub
                     GUILayout.Label("Proposed test: +2° pitch, about 5 s from neutral; ±5° admission envelope, maximum step 5°, completion tolerance 0.5°. These are trial settings, not calibrated mechanical limits. Review this robot/area before checking the review box.",body);
                 GUILayout.Label("Fill from the actual robot and the prepared H1 procedure. Blank/unreviewed profiles allow read-only connection.",body);
                 if(provider.RequiresControlAcquisition)
-                    p.stand_only=GUILayout.Toggle(p.stand_only,"Motor + standard stand only (custom pitch disabled)");
+                    p.stand_only=CheckBox(p.stand_only,"Motor + standard stand only (custom pitch disabled)");
                 p.expected_version=HardwareField("Expected robot/API version",p.expected_version);
                 if(p.stand_only && provider.RequiresControlAcquisition)
                 {
@@ -143,15 +144,15 @@ namespace RobotHub
                 {
                     p.expected_serial=HardwareField("Expected actual robot serial",p.expected_serial);
                     p.sdk_version=HardwareField("Reviewed SDK version",p.sdk_version);
-                    bool external=GUILayout.Toggle(p.emergency_mode=="external","Independent external power cutoff (empty SDK E-stop endpoint list)");
+                    bool external=CheckBox(p.emergency_mode=="external","Independent external power cutoff (empty SDK E-stop endpoint list)");
                     p.emergency_mode=external ? "external" : "endpoint";
                     p.estop_config_id=HardwareField("Observed E-stop configuration ID (may be empty in external-cutoff mode)",p.estop_config_id);
                     if(external) p.external_stop_description=HardwareField("Independent cutoff mechanism and operator",p.external_stop_description);
                     else p.estop_endpoint_id=HardwareField("Independent E-stop endpoint ID",p.estop_endpoint_id);
                     p.stop_mode=HardwareField("Reviewed stop mode (safe_power_off)",p.stop_mode);
                     p.stop_velocity_tolerance=HardwareNumber("Stopped velocity tolerance (SDK units)","stopvel",p.stop_velocity_tolerance);
-                    p.estop_verified=GUILayout.Toggle(p.estop_verified,"Independent emergency shutdown is available under SDK ownership");
-                    p.power_on_reviewed=GUILayout.Toggle(p.power_on_reviewed,"Motor startup reviewed: normal supported pose, clear area, external shutdown ready");
+                    p.estop_verified=CheckBox(p.estop_verified,"Independent emergency shutdown is available under SDK ownership");
+                    p.power_on_reviewed=CheckBox(p.power_on_reviewed,"Motor startup reviewed: normal supported pose, clear area, external shutdown ready");
                 }
                 else
                 {
@@ -159,73 +160,71 @@ namespace RobotHub
                     p.stop_tolerance=HardwareNumber("STOP stability tolerance (rad)","stoptol",p.stop_tolerance);
                     p.stop_interval=HardwareNumber("STOP sample interval (seconds)","stopinterval",p.stop_interval);
                 }
-                p.identity_reviewed=GUILayout.Toggle(p.identity_reviewed,"Actual robot identity and version reviewed");
-                p.stop_reviewed=GUILayout.Toggle(p.stop_reviewed,"Robot-specific stop and emergency procedure reviewed");
-                p.reviewed=GUILayout.Toggle(p.reviewed,p.stand_only ? "Standard stand scope, monitoring criteria and starting pose prepared with operator" :
+                p.identity_reviewed=CheckBox(p.identity_reviewed,"Actual robot identity and version reviewed");
+                p.stop_reviewed=CheckBox(p.stop_reviewed,"Robot-specific stop and emergency procedure reviewed");
+                p.reviewed=CheckBox(p.reviewed,p.stand_only ? "Standard stand scope, monitoring criteria and starting pose prepared with operator" :
                     "Preset, numeric limits and starting pose reviewed with operator");
-                if(!p.IsReviewed(out var reason)) GUILayout.Label(reason,body);
+                StatusPanel(ref detailScroll, p.IsReviewed(out var reason) ? "Motion profile reviewed" : reason, 64);
             }
             GUI.enabled=numericError==null && !isolatedSettings && !regressionMode && !Testing;
-            if(GUILayout.Button("Save hardware settings on this device",button))
+            if(ActionButton("Save hardware settings on this device"))
             { if(hardwareSettings.Save(hardwareRobot,hardwareConnection,robotPassword)) robotPassword=""; }
-            GUILayout.Label(hardwareSettings.Status,body);
-            if(hardwareConnection.profile.stand_only)
-                GUILayout.Label("Prepared scope: motor startup and standard SDK stand only. Custom body-pitch test is disabled.",body);
-            if(numericError!=null) GUILayout.Label(numericError,body);
+            StatusPanel(ref dialogueScroll, Lines(numericError, hardwareSettings.Status,
+                hardwareConnection.profile.stand_only ? "Prepared scope: motor startup and standard SDK stand only. Custom body-pitch test is disabled." : null,
+                lastHardwareFailureRobot==hardwareRobot && !string.IsNullOrEmpty(lastHardwareFailure) ? "Previous connection failure: "+lastHardwareFailure : null), 88);
             GUILayout.Label("Connect reads identity and state. It does not take control, restart, power on or move the robot.",body);
-            if(lastHardwareFailureRobot==hardwareRobot && !string.IsNullOrEmpty(lastHardwareFailure))
-                GUILayout.Label("Previous connection failure: "+lastHardwareFailure,body);
-            if(GUILayout.Button("Connect / Read state",button)) StartHardware();
+            if(ActionButton("Connect / Read state")) StartHardware();
             GUI.enabled=true;
         }
         void DrawHardwareSession()
         {
             var owned=hardwareSession;
-            GUILayout.BeginArea(new Rect(36,24,Screen.width-72,Screen.height-48));
-            GUILayout.Label(navigation.Robot.Name+" operator hardware",subtitle);
-            GUILayout.Label(navigation.Application.Name+" · "+owned.Context.InstanceId+" · Hardware · No AI/voice",body);
-            GUI.backgroundColor=new Color(.8f,.2f,.18f);
-            if(GUILayout.Button(coordinator.Closing ? "STOP / Retry verified stop" : "STOP",button))
+            BeginPanel(PageRect(1000));
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(navigation.Robot.Name+" operator hardware",title);
+            GUILayout.FlexibleSpace();
+            if(ActionButton(coordinator.Closing ? "STOP / Retry verified stop" : "STOP", 222, stopButton, 44))
             { owned.RetryStop(); EndSimulation(); }
-            GUI.backgroundColor=new Color(.20f,.33f,.43f);
+            GUILayout.EndHorizontal();
             if(hardwareSession==null) { GUILayout.EndArea(); return; }
-            scroll=GUILayout.BeginScrollView(scroll);
-            GUILayout.Label(owned.Feedback,body);
-            GUILayout.Label(owned.Summary,body);
-            if(!string.IsNullOrEmpty(owned.NetworkStatus)) GUILayout.Label(owned.NetworkStatus,body);
-            if(!string.IsNullOrEmpty(owned.EvidenceStatus)) GUILayout.Label(owned.EvidenceStatus,body);
-            if(sessionError!=null) GUILayout.Label(sessionError,body);
+            StatusPanel(ref contextScroll, Lines(navigation.Application.Name+" · Hardware · No AI or voice", "Robot instance: " + owned.Context.InstanceId), 58);
+            GUILayout.Space(12);
+            BeginPageScroll();
+            PageHeading("Connection status");
+            bool requiresControl = SelectedHardwareProvider.RequiresControlAcquisition;
+            StatusPanel(ref statusScroll, Lines(owned.Feedback, sessionError,
+                requiresControl && !owned.CanPowerOn && !owned.CanMove ? owned.AcquireBlockReason : null,
+                owned.Summary, owned.NetworkStatus, owned.EvidenceStatus), 146);
+            GUILayout.Space(12);
+            PageHeading("Operator controls");
             GUI.enabled=!coordinator.Closing && owned.CanAcquire;
-            if(SelectedHardwareProvider.RequiresControlAcquisition && GUILayout.Button("Acquire control (explicit handover)",button)) owned.Acquire();
-            GUI.enabled=true;
-            if(SelectedHardwareProvider.RequiresControlAcquisition && !owned.CanPowerOn && !owned.CanMove)
-                GUILayout.Label(owned.AcquireBlockReason,body);
+            if(requiresControl && ActionButton("Acquire control (explicit handover)")) owned.Acquire();
             GUI.enabled=!coordinator.Closing && owned.CanPowerOn;
-            if(SelectedHardwareProvider.RequiresControlAcquisition && GUILayout.Button("Start motors (no stand command)",button)) owned.PowerOn();
+            if(requiresControl && ActionButton("Start motors (no stand command)")) owned.PowerOn();
             GUI.enabled=!coordinator.Closing && owned.CanMove;
-            if(SelectedHardwareProvider.RequiresControlAcquisition && GUILayout.Button("Operator test: stand",button)) owned.Execute("stand");
+            if(requiresControl && ActionButton("Operator test: stand")) owned.Execute("stand");
             GUI.enabled=!coordinator.Closing && owned.CanExecutePreset;
-            if(!owned.StandOnly && GUILayout.Button("Operator test: reviewed preset",button)) owned.Execute();
+            if(!owned.StandOnly && ActionButton("Operator test: reviewed preset")) owned.Execute();
             GUI.enabled=true;
-            if(!owned.StandOnly && SelectedHardwareProvider.RequiresControlAcquisition)
-                GUILayout.Label(owned.PresetDescription+". One pitch attempt per H1 session after completed standard stand. Further pitch requires STOP, verified release and a new connection. Operator test: stand returns to SDK neutral; it does not rearm pitch.",body);
+            if(!owned.StandOnly && requiresControl)
+                StatusPanel(ref detailScroll, owned.PresetDescription+". One pitch attempt per H1 session after completed standard stand. Further pitch requires STOP, verified release and a new connection. Operator test: stand returns to SDK neutral; it does not rearm pitch.", 96);
             if(owned.StandOnly) GUILayout.Label("Stand-only trial: custom body-pitch motion is disabled.",body);
             GUILayout.Label("H1 trial only. Trainer hardware actions remain disabled until physical qualification.",body);
-            if(SelectedHardwareProvider.RequiresControlAcquisition)
+            if(requiresControl)
                 GUILayout.Label(owned.StandOnly ? "Acquire control → Start motors → Operator test: stand → STOP / safe power off." :
                     "Connect / Read state → reviewed profile and emergency shutdown → Acquire control → Start motors → Stand → reviewed pitch test → STOP / safe power off.",body);
             GUILayout.Label("STOP ends this session. An unresolved stop or release retains these controls and blocks switching.",body);
-            if(SelectedHardwareProvider.RequiresControlAcquisition)
+            if(requiresControl)
             {
                 GUILayout.Label("H1 fault trials: use a NEW session with motors OFF. Acquire without Start motors, then interrupt lease check-ins below OR manually disconnect this PC from Spot for 5 seconds and restore the link. Expected: controls lock, no automatic restart, verify motor-off cleanup, release; reconnect explicitly for the next trial.",body);
                 GUI.enabled=!coordinator.Closing && owned.CanTestLeaseLoss;
-                if(GUILayout.Button("H1 fault test: interrupt lease check-ins (motors OFF only)",button)) owned.TestLeaseLoss();
+                if(ActionButton("H1 fault test: interrupt lease check-ins (motors OFF only)")) owned.TestLeaseLoss();
                 GUI.enabled=true;
                 GUILayout.Label("Mid-motion STOP: in a separate powered trial press the reviewed pitch preset, then STOP during the slow movement. Independent radio-cutoff test is manual; record its result separately.",body);
             }
-            if(GUILayout.Button("Disconnect / Complete cleanup",button)) { owned.RetryRelease(); EndSimulation(); }
-            if(GUILayout.Button("End and change robot",button) && EndSimulation()) { navigation.ChangeRobot(); hardwareRobot=null; }
-            GUILayout.EndScrollView(); GUILayout.EndArea();
+            if(ActionButton("Disconnect / Complete cleanup")) { owned.RetryRelease(); EndSimulation(); }
+            if(ActionButton("End and change robot") && EndSimulation()) { navigation.ChangeRobot(); hardwareRobot=null; }
+            EndPageScroll(); GUILayout.EndArea();
         }
 
         IEnumerator HardwareSmoke()

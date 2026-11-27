@@ -30,20 +30,20 @@ namespace RobotHub
             public readonly HardwareTrainerSession Session;
             public double Time;
             long sequence;
-            public Trial(string robot,HardwareNetworkPlan networkPlan=null)
+            public Trial(string robot,HardwareNetworkPlan networkPlan=null,bool confirmSpotRestart=false)
             {
                 Config=new HardwareConnection { instance="synthetic",profile=new HardwareMotionProfile { expected_version="synthetic-version",freshness=1.5 } };
                 Config.networkPlan=networkPlan;
                 Config.trainer.configuration_json="{\"schema\":1,\"robot\":\""+robot+"\",\"expected_version\":\"synthetic-version\",\"freshness\":1.5,\"timeout\":10}";
                 Config.trainer.Review(Config.profile);
-                Session=new HardwareTrainerSession(new SessionContext(robot,robot=="reachy" ? "personal-trainer":"exercise-trainer","synthetic",Backend.Hardware),Config,Wire,()=>Time);
+                Session=new HardwareTrainerSession(new SessionContext(robot,robot=="reachy" ? "personal-trainer":"exercise-trainer","synthetic",Backend.Hardware),Config,Wire,()=>Time,confirmSpotRestart:confirmSpotRestart);
             }
-            public void State(bool owned=false,bool powered=false,bool ready=false,string generation=null)
+            public void State(bool owned=false,bool powered=false,bool ready=false,string generation=null,bool held=false,bool? acquireAllowed=null,bool stationary=false,double age=0)
             {
                 Wire.Incoming.Enqueue(new HardwareEvent { protocol=1,kind="state",generation=generation ?? Session.Context.Generation.ToString("N"),
-                    instance="synthetic",version="synthetic-version",sequence=++sequence,age_seconds=0,capability=true,
-                    acquire_allowed=!owned,control_owned=owned,motors_on=powered,motors_off=!powered,
-                    power_on_allowed=owned && !powered,trainer_ready=ready });
+                    instance="synthetic",version="synthetic-version",sequence=++sequence,age_seconds=age,capability=true,
+                    acquire_allowed=acquireAllowed ?? !owned,control_owned=owned,motors_on=powered,motors_off=!powered,
+                    power_on_allowed=owned && !powered,trainer_ready=ready,trainer_stationary=stationary,held=held });
                 Session.Update();
             }
             public void Reply(string op,string result,string kind="result",string generation=null,string code=null,string message=null)
@@ -205,7 +205,177 @@ namespace RobotHub
                 t.Time=56;t.State(true,true,true);
                 Check(!t.Session.Adapter.Accepting && t.Session.Adapter.Failure!=null,"silent command with fresh state never timed out");t.Close();
             }
-            Debug.Log("HUB_P09_CONTRACT_PASS: neutral gateway, one-start lifecycle, review reuse/invalidation, duplicate/context isolation, verified pause/resume, Closing cleanup and no fault restart; doubles only.");
+            CheckSpotTelemetryRecovery();
+            CheckSpotQueuedTelemetryRecovery();
+            CheckSpotInterruptedWalkStand();
+            CheckSpotBodyDeadlineReconnect();
+            CheckRecoverableSpotTrials();
+            Debug.Log("HUB_P09_CONTRACT_PASS: one-start lifecycle, verified pause/resume and cleanup, Spot held telemetry recovery and read-only restart admission; doubles only.");
+        }
+
+        static void CheckSpotTelemetryRecovery()
+        {
+            var t=new Trial("spot"); t.Ready();
+            var adapter=t.Session.Adapter;
+            var memory=t.Session.Dialogue.Conversation;
+            memory.Record("Hello",new TrainerReply(TrainerReplyKind.Talk,"Hello."),ConversationOutcome.Talk);
+            Check(adapter.Execute(t.Session.Context,"right") && adapter.Pause(),"failed to arrange a paused Spot action");
+            t.Reply("trainer_pause","Held");
+            Check(t.Session.Dialogue.Control("skip"),"skip after verified hold refused");
+            t.Reply("trainer_skip","Held",message:"Exercise skipped.");
+            Check(adapter.State==ActivityState.Idle && adapter.Feedback=="Exercise skipped." && !adapter.Resume(),"skipped work was still resumable");
+            t.State(true,true,true,held:true);
+            t.Time=2; t.Session.Update();
+            Check(adapter.WaitingForSpotTelemetry && !adapter.Accepting && !memory.Closed && memory.Count==1 &&
+                t.Wire.Count("stop")==0,"temporary delay ended the held session or cleared its conversation");
+            Check(t.Session.Gateway.Submit(t.Session.Gateway.Proposal("left")).Phase==ActionPhase.Rejected &&
+                t.Wire.Count("trainer_action")==1 && t.Wire.Count("stop")==0,"waiting allowed movement or treated a refused action as STOP");
+            t.State(true,true,true,held:true);
+            Check(adapter.Accepting && !adapter.WaitingForSpotTelemetry && !adapter.Resume() && t.Wire.Count("trainer_action")==1 && memory.Count==1,
+                "fresh held telemetry replayed work, cleared memory or failed to restore readiness");
+
+            t.Wire.Incoming.Enqueue(new HardwareEvent {protocol=1,kind="telemetry_wait",generation=t.Session.Context.Generation.ToString("N")});
+            t.Time=2.5; t.Session.Update();
+            Check(adapter.WaitingForSpotTelemetry && !adapter.Accepting,"bridge delay did not pause controls");
+            t.Time=11; t.Session.Update();
+            Check(adapter.WaitingForSpotTelemetry && !adapter.Accepting && t.Wire.Count("stop")==0 && !memory.Closed,
+                "verified stationary hold cut motor power during its readback window");
+            t.Time=15.6; t.Session.Update();
+            Check(adapter.ReconnectAfterFault && !adapter.VerifiedStopAndRelease && memory.Closed && t.Wire.Count("stop")==1,
+                "prolonged delay did not request verified shutdown before reconnect");
+            t.Close();
+            Check(adapter.VerifiedStopAndRelease,"reconnect remained blocked after verified STOP and release");
+
+            var restart=new Trial("spot",confirmSpotRestart:true);
+            restart.Session.Start("",""); restart.State();
+            var rearmed=restart.Session.Adapter;
+            Check(!restart.Session.Context.Matches(t.Session.Context) && rearmed.CanConfirmRestart && restart.Session.Dialogue==null &&
+                restart.Wire.Count("acquire")==0 && restart.Wire.Count("power_on")==0,"automatic reconnect started actuation or reused the old conversation");
+            restart.Time=2; restart.Session.Update();
+            rearmed.ConfirmRestart();
+            Check(!rearmed.CanConfirmRestart && restart.Wire.Count("acquire")==0,"stale read-only state admitted a restart");
+            restart.State(acquireAllowed:false);
+            Check(!rearmed.CanConfirmRestart,"read-only state refused control but enabled restart");
+            restart.Time=2.1; restart.State(age:1.578);
+            Check(rearmed.AwaitingRestartConfirmation && !rearmed.CanConfirmRestart && restart.Wire.Count("stop")==0,
+                "one stale read-only snapshot closed or armed the reconnect");
+            restart.State(); rearmed.ConfirmRestart(); rearmed.ConfirmRestart();
+            Check(restart.Wire.Count("acquire")==1 && restart.Wire.Count("power_on")==0,"confirmation duplicated prepare or bypassed lease acquisition");
+            restart.State(true); restart.Reply("power_on","Completed"); restart.Reply("move","Completed");
+            restart.Reply("trainer_prepare","Prepared"); restart.State(true,true,true);
+            Check(rearmed.Accepting && restart.Session.Dialogue.Conversation.Count==0,"confirmed restart failed to reach a fresh trainer session");
+            restart.Close();
+        }
+
+        static void CheckSpotQueuedTelemetryRecovery()
+        {
+            var t=new Trial("spot"); t.Ready();
+            var adapter=t.Session.Adapter;
+            t.State(true,true,true,stationary:true);
+            Check(adapter.Execute(t.Session.Context,"left"),"Spot walk did not queue");
+            string generation=t.Session.Context.Generation.ToString("N");
+            t.Wire.Incoming.Enqueue(new HardwareEvent { protocol=1,kind="segment",generation=generation,
+                request=t.Wire.Last("trainer_action").request,preset="1",message="Head left." });
+            t.Session.Update();
+            var sequence=(ISequencedSimulation)adapter;
+            t.Time=1.6; t.Session.Update();
+            Check(adapter.WaitingForSpotTelemetry && t.Wire.Count("stop")==0 && !sequence.ReleaseAnnouncedStep(),
+                "a late stationary snapshot closed the session or released queued motion");
+            t.Time=2;
+            t.State(true,true,true,stationary:true);
+            Check(adapter.Accepting && sequence.WaitingForAnnouncement && t.Wire.Count("trainer_release_step")==0,
+                "fresh stationary data bypassed the segment announcement gate");
+            Check(sequence.ReleaseAnnouncedStep(),"fresh segment could not be released explicitly");
+            t.Wire.Incoming.Enqueue(new HardwareEvent {protocol=1,kind="telemetry_wait",generation=generation});
+            t.Time=2.7; t.Session.Update();
+            Check(!adapter.WaitingForSpotTelemetry && t.Wire.Count("stop")==0,"single missed read faulted a still-fresh moving session");
+            t.Time=3.6; t.Session.Update();
+            Check(t.Wire.Count("stop")==1 && adapter.ReconnectAfterFault && !adapter.WaitingForSpotTelemetry,
+                "in-flight walking received an extended telemetry deadline");
+            t.Close();
+        }
+
+        static void CheckSpotBodyDeadlineReconnect()
+        {
+            var t=new Trial("spot"); t.Ready();
+            var adapter=t.Session.Adapter;
+            Check(adapter.Execute(t.Session.Context,"pushups-1"),"body deadline test did not start");
+            t.Reply("trainer_action","Failed",kind:"error",code:"body_deadline",message:"Push-up height did not settle.");
+            Check(adapter.ReconnectAfterFault && !adapter.VerifiedStopAndRelease && t.Wire.Count("stop")==1 &&
+                t.Wire.Count("release")==0 && adapter.Failure=="Push-up height did not settle.","body deadline skipped safing or hid the reason");
+            t.Close();
+            Check(adapter.VerifiedStopAndRelease && t.Wire.Count("trainer_action")==1,"body timeout replayed an exercise");
+        }
+
+        static void CheckSpotInterruptedWalkStand()
+        {
+            foreach(bool verified in new[]{true,false}) {
+                var t=new Trial("spot"); t.Ready();
+                var adapter=t.Session.Adapter;
+                Check(adapter.Execute(t.Session.Context,"left"),"interrupted walk test did not start");
+                t.Time=1.2;
+                t.Reply("trainer_action","Running",kind:"telemetry_hold");
+                Check(adapter.WaitingForTelemetryStand && !adapter.Accepting && !adapter.Resume() &&
+                    adapter.State==ActivityState.Paused,"stand acknowledgment unlocked controls before verification");
+                t.Time=2; t.Session.Update();
+                Check(t.Wire.Count("stop")==0 && adapter.WaitingForTelemetryStand,"verified command admission did not allow stand verification");
+                if(verified) {
+                    t.Reply("trainer_action","Standing",kind:"telemetry_hold");
+                    t.Time=5.5; t.Session.Update();
+                    Check(t.Wire.Count("stop")==0 && !adapter.Accepting && !adapter.Resume(),
+                        "SDK-only standing failed to preserve the bounded measured-readback wait");
+                    t.State(true,true,true,held:true);
+                    t.Reply("trainer_action","Held",kind:"telemetry_hold");
+                    Check(!adapter.WaitingForTelemetryStand && adapter.Accepting && adapter.State==ActivityState.Paused &&
+                        t.Wire.Count("trainer_resume")==0,"fresh stand feedback replayed motion or did not restore controls");
+                    Check(adapter.Resume() && t.Wire.Count("trainer_resume")==1,"explicit resume after walking interruption was refused");
+                } else {
+                    t.Time=4.3; t.Session.Update();
+                    Check(t.Wire.Count("stop")==1 && adapter.ReconnectAfterFault && !adapter.VerifiedStopAndRelease &&
+                        t.Wire.Count("trainer_resume")==0,"unverified interrupted-walk stand did not request full STOP");
+                }
+                t.Close();
+            }
+        }
+
+        static void CheckRecoverableSpotTrials()
+        {
+            var startup=new Trial("spot"); startup.Session.Start("",""); startup.State(); startup.State(true);
+            startup.Reply("power_on","Completed");
+            startup.Time=2;
+            startup.Reply("move","",kind:"telemetry_wait");
+            Check(startup.Wire.Count("stop")==0 && startup.Wire.Count("move")==1 && startup.Wire.Count("trainer_prepare")==0,
+                "late startup read launched another stand or ended the session");
+            startup.Reply("move","Completed"); startup.State(true,true,true); startup.Reply("trainer_prepare","Prepared");
+            AutomaticVoiceSessionChecks.CheckSpotAudioFailure(startup.Session);
+
+            var codes=new[]{"walk_center","action_unqualified","action_layout","action_readback","body_clearance"};
+            for(int i=0;i<40;i++) {
+                var code=codes[i%codes.Length];
+                Check(startup.Session.Adapter.Execute(startup.Session.Context,"walk-1"),"previous refusal locked the next request");
+                startup.Reply("trainer_action","Unavailable",code:code,message:"Synthetic recoverable refusal.");
+                Check(startup.Session.Adapter.Accepting && startup.Session.Adapter.ActionUnavailableCode==code &&
+                    startup.Wire.Count("stop")==0,"recoverable refusal caused shutdown");
+            }
+            Check(startup.Session.Adapter.Execute(startup.Session.Context,"center"),"return to fixed CENTER was blocked after refusal");
+            startup.Reply("trainer_action","Completed");
+            startup.Session.CancelPending(); startup.Reply("stop","StopVerified"); startup.Session.TryCleanup();
+            var release=startup.Wire.Last("release");
+            for(int attempt=0;attempt<4;attempt++) {
+                startup.Reply("release","Rejected",code:"release_deferred",message:"Fresh safing evidence needed.");
+                startup.Session.TryCleanup();
+                Check(!startup.Session.Adapter.VerifiedStopAndRelease && startup.Wire.Count("release")==attempt+1,
+                    "lease retry used old safeguarding evidence or no backoff");
+                startup.Time+=2.5; startup.Session.TryCleanup();
+                Check(startup.Wire.Count("release")==attempt+1,"lease retry did not wait for a new verified stop");
+                startup.Reply("stop","StopVerified"); startup.Session.TryCleanup();
+                Check(startup.Wire.Count("release")==Math.Min(attempt+2,4) && startup.Wire.Last("release").request==release.request,
+                    "release retry exceeded its limit or changed the request ID");
+            }
+            Check(startup.Wire.Count("stop")==1,"recoverable lease errors replayed motor-off");
+            startup.Session.Adapter.RetryCleanup(); startup.Session.TryCleanup();
+            startup.Wire.Exited=true; startup.Reply("release","Completed","released");
+            Check(startup.Session.TryCleanup(),"explicit cleanup retry failed after the automatic budget");
         }
     }
 }

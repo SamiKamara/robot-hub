@@ -27,7 +27,7 @@ namespace RobotHub.Hardware
         public double velocity, sample_stamp;
         public bool capability, control_ready, control_owned, power_on_allowed, acquire_allowed, pitch_allowed;
         public bool fault_test_allowed, motors_on, motors_off;
-        public bool trainer_ready, held;
+        public bool trainer_ready, trainer_stationary, held;
         public int revision;
         public string network_endpoint,network_source;
         public bool manual_ready;

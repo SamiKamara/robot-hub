@@ -12,8 +12,6 @@ namespace RobotHub
     {
         CatalogNavigation navigation;
         string startupError;
-        GUIStyle title, subtitle, button, body;
-        Vector2 scroll;
         SessionCoordinator coordinator = new SessionCoordinator();
         int quitVetoes;
         sealed class CleanupFaultService : ISessionService
@@ -81,7 +79,11 @@ namespace RobotHub
             hardwareSession?.Poll();
             UpdateManualControl();
             hardwareTrainer?.Update();
-            if(hardwareTrainer!=null && (coordinator.Closing || hardwareTrainer.Adapter.EndRequested)) EndSimulation();
+            var trainer=hardwareTrainer;
+            if(trainer!=null && (coordinator.Closing || trainer.Adapter.EndRequested)) {
+                if(EndSimulation() && trainer.Adapter.ReconnectAfterFault && trainer.Adapter.VerifiedStopAndRelease)
+                    StartHardwareTrainer(confirmSpotRestart:true);
+            }
             if(hardwareSession!=null && coordinator.Closing) EndSimulation();
             coordinator.PollServices();
             if(coordinator.Error != null) sessionError=coordinator.Error;
@@ -98,6 +100,7 @@ namespace RobotHub
         bool WantsToQuit()
         {
             connectionCancellation?.Cancel();
+            hardwareTrainer?.Adapter.CancelAutomaticReconnect();
             bool result = EndSimulation();
             if (!result) quitVetoes++;
             return result;
@@ -106,11 +109,14 @@ namespace RobotHub
         bool EndSimulation()
         {
             RetainHardwareFailure(hardwareSession);
-            if(hardwareTrainer?.Adapter.Failure!=null) {
-                lastHardwareFailure=hardwareTrainer.Adapter.Failure;
-                lastHardwareFailureRobot=hardwareTrainer.Context.RobotId;
+            var trainer=hardwareTrainer;
+            bool ended = coordinator.End();
+            if(trainer?.Adapter.Failure!=null) {
+                lastHardwareFailure="Trainer ended. " + trainer.Adapter.Failure +
+                    (ended && trainer.Adapter.VerifiedStopAndRelease ? " Stop and control release verified." : "");
+                lastHardwareFailureRobot=trainer.Context.RobotId;
             }
-            bool ended = coordinator.End(); sessionError = coordinator.Error; return ended;
+            sessionError = coordinator.Error; return ended;
         }
         void StartSimulation()
         {
@@ -347,16 +353,27 @@ namespace RobotHub
                     foreach (var app in navigation.Catalog.ForRobot(robot.Id))
                     {
                         navigation.SelectApplication(app.Id);
+                        string prefix = app.Id == "manual-control" ? "spot-manual" : robot.Id;
                         yield return new WaitForEndOfFrame();
-                        ScreenCapture.CaptureScreenshot(Path.Combine(directory, robot.Id + "-session.png"));
+                        ScreenCapture.CaptureScreenshot(Path.Combine(directory, prefix + "-session.png"));
                         yield return null;
                         navigation.SelectBackend(Backend.Hardware);
                         yield return new WaitForEndOfFrame();
-                        ScreenCapture.CaptureScreenshot(Path.Combine(directory, robot.Id + "-hardware.png"));
+                        ScreenCapture.CaptureScreenshot(Path.Combine(directory, prefix + "-hardware.png"));
                         yield return null;
                     }
                     navigation.ChangeRobot();
                 }
+                navigation.SelectRobot("reachy");
+                navigation.SelectApplication("personal-trainer");
+                OpenSettings();
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(directory, "settings-short.png"));
+                yield return null;
+                connectionStatus = string.Join("\n", Enumerable.Range(1, 20).Select(index =>
+                    $"Connection diagnostic line {index}. This deliberately long offline message exercises the status scrollbar."));
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(directory, "settings-long.png"));
             }
             yield return null;
             yield return null;
@@ -660,206 +677,245 @@ namespace RobotHub
         }
         void OnGUI()
         {
-            if (title == null)
-            {
-                title = new GUIStyle(GUI.skin.label) { fontSize = 34, fontStyle = FontStyle.Bold };
-                subtitle = new GUIStyle(GUI.skin.label) { fontSize = 21, wordWrap = true };
-                body = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = true };
-                button = new GUIStyle(GUI.skin.button) { fontSize = 19, padding = new RectOffset(20,20,14,14) };
-            }
-            GUI.backgroundColor = new Color(.20f, .33f, .43f);
-            if (hardwareTrainer != null) { DrawHardwareTrainer(); return; }
+            if (title == null) InitializeLayout();
+            ResetPageScroll();
             if (manualSession != null) { DrawManualControl(); return; }
-            if (hardwareSession != null) { DrawHardwareSession(); return; }
-            if (session != null) { DrawSimulation(); return; }
-            GUILayout.BeginArea(new Rect(36, 24, Screen.width - 72, Screen.height - 48));
-            scroll = GUILayout.BeginScrollView(scroll);
+
+            float scale = Mathf.Min(1, Screen.width / 760f, Screen.height / 480f);
+            if (scale <= 0) return;
+            uiWidth = Screen.width / scale;
+            uiHeight = Screen.height / scale;
+            var matrix = GUI.matrix;
+            GUI.matrix = matrix * Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            try
+            {
+                Fill(new Rect(0, 0, uiWidth, uiHeight), PageColor);
+                if (hardwareTrainer != null) DrawHardwareTrainer();
+                else if (hardwareSession != null) DrawHardwareSession();
+                else if (session != null) DrawSimulation();
+                else DrawLibrary();
+            }
+            finally { GUI.matrix = matrix; }
+        }
+
+        void DrawLibrary()
+        {
+            bool hasRobot = navigation?.Robot != null;
+            bool hasApp = navigation?.Application != null;
+            BeginPanel(PageRect(1000));
+            GUILayout.BeginHorizontal();
             GUILayout.Label("Robot Hub", title);
-            GUILayout.Label("Robot applications and operator tools", subtitle);
-            if(showSettings)
+            GUILayout.FlexibleSpace();
+            bool wasSettings = showSettings;
+            if (!wasSettings && ActionButton("Settings / AI provider")) OpenSettings();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(14);
+            BeginPageScroll();
+            if (wasSettings)
             {
                 DrawSettings();
-                GUILayout.EndScrollView(); GUILayout.EndArea(); return;
+                EndPageScroll();
+                StatusPanel(ref noticeScroll, connectionStatus, 62);
+                GUILayout.Space(8);
+                GUI.enabled = !Testing;
+                if (ActionButton("Back to robot library")) { keyInput = ""; showSettings = false; }
+                GUI.enabled = true;
+                GUILayout.EndArea();
+                return;
             }
-            if(GUILayout.Button("Settings / AI provider",button)) OpenSettings();
-            GUILayout.Space(22);
-            if (startupError != null) GUILayout.Label("Catalog unavailable: " + startupError, body);
+
+            if (startupError != null)
+                StatusPanel(ref statusScroll, "Catalog unavailable: " + startupError, 110);
+            else if (navigation.Robot == null)
+            {
+                PageHeading("Choose a robot");
+                foreach (var robot in navigation.Catalog.Robots)
+                    if (ActionButton(robot.Name + "  ›", 160, height: 50)) navigation.SelectRobot(robot.Id);
+            }
+            else if (navigation.Application == null)
+            {
+                GUILayout.Label("Robots / " + navigation.Robot.Name, caption);
+                PageHeading(navigation.Robot.Name + " application library");
+                foreach (var app in navigation.Catalog.ForRobot(navigation.Robot.Id))
+                    if (ActionButton(app.Name + "  ›", height: 50)) navigation.SelectApplication(app.Id);
+            }
             else
             {
-                GUILayout.Label("Robots" + (navigation.Robot == null ? "" : "  /  " + navigation.Robot.Name) +
-                    (navigation.Application == null ? "" : "  /  " + navigation.Application.Name), body);
-                GUILayout.Space(24);
-                if (navigation.Robot == null)
-                {
-                    GUILayout.Label("Choose a robot", subtitle);
-                    foreach (var robot in navigation.Catalog.Robots)
-                        if (GUILayout.Button(robot.Name + "  >", button, GUILayout.Height(66))) navigation.SelectRobot(robot.Id);
-                }
-                else if (navigation.Application == null)
-                {
-                    GUILayout.Label(navigation.Robot.Name + " application library", subtitle);
-                    foreach (var app in navigation.Catalog.ForRobot(navigation.Robot.Id))
-                        if (GUILayout.Button(app.Name + "  >", button, GUILayout.Height(66))) navigation.SelectApplication(app.Id);
-                }
+                GUILayout.Label("Robots / " + navigation.Robot.Name, caption);
+                PageHeading(navigation.Application.Name);
+                int selected = ChoiceGrid((int)navigation.Backend, new[] { "Simulation", "Hardware" }, 2, 276);
+                if (selected != (int)navigation.Backend) navigation.SelectBackend((Backend)selected);
+                GUILayout.Space(16);
+                if (navigation.Application.Id == "manual-control") DrawManualSetup();
+                else if (navigation.Backend == Backend.Hardware) DrawHardwareSettings();
                 else
                 {
-                    GUILayout.Label(navigation.Application.Name, subtitle);
-                    GUILayout.Space(16);
-                    GUILayout.Label("Selected backend: " + (navigation.Backend == Backend.Simulated ? "Simulation" : "Hardware"), body);
-                    int selected = GUILayout.SelectionGrid((int)navigation.Backend,
-                        new[] { "Simulation", "Hardware" }, 2, button);
-                    if (selected != (int)navigation.Backend) navigation.SelectBackend((Backend)selected);
-                    GUILayout.Space(18);
-                    GUILayout.Label(navigation.Application.Id=="manual-control" ? "Manual operator utility. Prepare and qualify this control separately from trainer use." : navigation.Readiness, body);
-                    if(navigation.Application.Id=="manual-control") DrawManualSetup();
-                    else if(navigation.Backend==Backend.Hardware) DrawHardwareSettings();
-                    else
-                    {
-                        var preference=providerSettings.For(SelectedContext);
-                        GUILayout.Label(preference.live ? "Dialogue: OpenAI / "+preference.model : "Dialogue: local fixture (offline)", body);
-                        GUILayout.Label(providerSettings.VoiceEnabled ? "Voice starts automatically with Windows default input and output in ready OpenAI simulations. English turns are sent after a quiet gap; replies use an AI-generated voice. Recordings are not saved." : "Voice is off. You can turn it on in Settings or during a session.",body);
-                        GUILayout.Label("Robot instance: local preview   |   Session: inactive", body);
-                        GUI.enabled = string.IsNullOrEmpty(navigation.Readiness);
-                        if (GUILayout.Button("Start local simulation", button)) StartSimulation();
-                        GUI.enabled = true;
-                    }
-                    if (sessionError != null) GUILayout.Label(sessionError, body);
-                }
-                GUILayout.Space(26);
-                if (navigation.Robot != null)
-                {
-                    GUILayout.BeginHorizontal();
-                    if (GUILayout.Button("Back", button)) navigation.Back();
-                    if (GUILayout.Button("Change robot", button)) navigation.ChangeRobot();
-                    GUILayout.EndHorizontal();
+                    var preference = providerSettings.For(SelectedContext);
+                    string readiness = navigation.Readiness;
+                    GUI.enabled = string.IsNullOrEmpty(readiness);
+                    if (ActionButton("Start local simulation", style: primaryButton)) StartSimulation();
+                    GUI.enabled = true;
+                    GUILayout.Space(8);
+                    StatusPanel(ref statusScroll, Lines(readiness,
+                        preference.live ? "Dialogue: OpenAI / " + preference.model : "Dialogue: local fixture (offline)",
+                        providerSettings.VoiceEnabled ? "Ready OpenAI simulations use the default Windows microphone and output. English turns are sent after a quiet gap. Replies use an AI-generated voice. Recordings are not saved." : "Voice is off. You can turn it on in Settings or during a session."), 100);
                 }
             }
-            GUILayout.Space(30);
-            GUILayout.Label("Development preview · No active robot session", body);
-            GUILayout.Label("Trainer simulations and prepared hardware trials. Physical qualification is per action.", body);
-            GUILayout.EndScrollView();
+            EndPageScroll();
+            if (hasApp)
+                StatusPanel(ref noticeScroll, sessionError ?? "Session inactive", 46);
+            if (hasRobot)
+            {
+                GUILayout.Space(8);
+                GUILayout.BeginHorizontal();
+                if (ActionButton("Back")) navigation.Back();
+                if (ActionButton("Change robot")) navigation.ChangeRobot();
+                GUILayout.EndHorizontal();
+            }
             GUILayout.EndArea();
         }
 
         void DrawSettings()
         {
-            GUILayout.Space(12);
-            GUILayout.Label("Settings / AI provider",subtitle);
+            PageHeading("Settings / AI provider");
             if(isolatedSettings) GUILayout.Label("ISOLATED TEST STORAGE · Network disabled",body);
-            GUILayout.Label("One OpenAI key is shared by Reachy and Spot on this Windows account.",body);
-            bool voiceOn=GUILayout.Toggle(providerSettings.VoiceEnabled,"Automatic voice on (both trainers)");
+            bool voiceOn=CheckBox(providerSettings.VoiceEnabled,"Automatic voice on (both trainers)");
             if(voiceOn!=providerSettings.VoiceEnabled) providerSettings.SaveVoiceEnabled(voiceOn);
-            GUILayout.Label(providerSettings.VoiceStatus,body);
-            GUILayout.Label(providerSettings.Status,body);
+            StatusPanel(ref statusScroll, Lines(providerSettings.VoiceStatus, providerSettings.Status), 68);
+            GUILayout.Space(14);
+            PageHeading("OpenAI key");
+            GUILayout.Label("One OpenAI key is shared by Reachy and Spot on this Windows account.",body);
             GUI.enabled=!Testing;
             GUILayout.Label("API key (hidden; leave blank to keep the saved key)",body);
-            keyInput=GUILayout.PasswordField(keyInput,'*',4096,GUILayout.Height(30));
-            if(GUILayout.Button("Save on this device",button))
+            keyInput=PasswordField(keyInput);
+            GUILayout.BeginHorizontal();
+            if(ActionButton("Save on this device", style: primaryButton))
             {
                 if(providerSettings.SaveKey(keyInput)) { keyInput=""; connectionStatus="Connection not tested."; }
             }
-            if(GUILayout.Button("Remove saved key",button))
+            if(ActionButton("Remove saved key"))
             {
                 if(providerSettings.RemoveKey()) { keyInput=""; connectionStatus="Connection not tested."; }
             }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(14);
+            PageHeading("Provider and model");
             var context=SelectedContext;
             if(context==null) GUILayout.Label("Select a robot and application to configure its provider/model and test connection.",body);
             else
             {
                 GUILayout.Label(navigation.Robot.Name+" / "+navigation.Application.Name+" / "+navigation.Backend,body);
-                liveInput=GUILayout.SelectionGrid(liveInput ? 1 : 0,new[]{"Local fixture","OpenAI live"},2,button)==1;
+                liveInput=ChoiceGrid(liveInput ? 1 : 0,new[]{"Local fixture","OpenAI live"},2,276)==1;
                 GUILayout.Label("Model ID",body);
-                modelInput=GUILayout.TextField(modelInput,120,GUILayout.Height(30));
-                if(GUILayout.Button("Save provider and model",button) && providerSettings.SavePreference(context,liveInput,modelInput))
+                modelInput=TextField(modelInput,120);
+                if(ActionButton("Save provider and model", style: primaryButton) && providerSettings.SavePreference(context,liveInput,modelInput))
                     connectionStatus="Connection not tested.";
-                if(providerSettings.PreferenceStatus!=null) GUILayout.Label(providerSettings.PreferenceStatus,body);
                 var saved=providerSettings.For(context);
-                GUILayout.Label("Saved selection: "+(saved.live ? "OpenAI / "+saved.model : "Local fixture")+". Test connection uses saved model: "+saved.model,body);
+                StatusPanel(ref detailScroll, Lines(providerSettings.PreferenceStatus,
+                    "Saved selection: "+(saved.live ? "OpenAI / "+saved.model : "Local fixture")+". Test connection uses saved model: "+saved.model), 72);
                 GUILayout.Label("Test connection sends a fixed greeting to OpenAI. Saving alone sends nothing.",body);
                 GUILayout.Label("Live text sends recent session turns with each request. Memory stays local until sent and clears on STOP or session end.",body);
                 GUI.enabled=!Testing && providerSettings.HasKey && !isolatedSettings;
-                if(GUILayout.Button("Test connection",button)) TestConnection();
+                GUILayout.BeginHorizontal();
+                if(ActionButton("Test connection")) TestConnection();
+                GUI.enabled=Testing;
+                if(ActionButton("Cancel connection test")) { connectionCancellation.Cancel(); connectionStatus="Cancelling connection test…"; }
+                GUILayout.EndHorizontal();
             }
-            GUI.enabled=true;
-            GUILayout.Label(connectionStatus,body);
-            if(Testing && GUILayout.Button("Cancel connection test",button)) { connectionCancellation.Cancel(); connectionStatus="Cancelling connection test…"; }
-            GUI.enabled=!Testing;
-            if(GUILayout.Button("Back to robot library",button)) { keyInput=""; showSettings=false; }
             GUI.enabled=true;
         }
 
         void DrawSimulation()
         {
-            var adapter = session.Adapter;
-            float panelWidth = Mathf.Min(410, Screen.width * .43f);
-            GUILayout.BeginArea(new Rect(22,18,panelWidth-24,Screen.height-36));
-            GUILayout.Label(navigation.Robot.Name + " simulation", subtitle);
-            GUILayout.Label(navigation.Application.Name, body);
-            GUILayout.Label(liveProvider ? "Simulated · OpenAI live · "+(session.Voice==null ? "Text" : "Voice enabled") : "Simulated · Fixture controls · Text-test", body);
-            GUI.backgroundColor = new Color(.8f,.2f,.18f);
-            if(GUILayout.Button(coordinator.Closing ? "STOP / Retry shutdown" : "STOP",button))
+            var active = session;
+            var adapter = active.Adapter;
+            float panelWidth = Mathf.Clamp(uiWidth * .4f, 420, 500);
+            BeginPanel(new Rect(20, 18, panelWidth, uiHeight - 36));
+            GUILayout.Label(navigation.Robot.Name + " simulation", title);
+            GUILayout.Label(navigation.Application.Name, caption);
+            GUILayout.Label(liveProvider ? "OpenAI live · " + (active.Voice == null ? "Text" : "Voice enabled") : "Local fixture · Text-test", caption);
+            GUILayout.Space(5);
+            if(ActionButton(coordinator.Closing ? "STOP / Retry shutdown" : "STOP", 222, stopButton, 44))
             {
-                session.Gateway.Stop();
+                active.Gateway.Stop();
                 if (coordinator.Closing) EndSimulation();
             }
-            GUI.backgroundColor = new Color(.20f,.33f,.43f);
             if(session==null) { GUILayout.EndArea(); return; }
             GUI.enabled=!coordinator.Closing && adapter.Accepting;
+            DrawTrainerControls(active);
+            GUI.enabled=true;
+            GUILayout.Space(8);
+            BeginPageScroll();
+            PageHeading("Trainer dialogue");
+            StatusPanel(ref dialogueScroll, Lines(sessionError, "State: " + adapter.State + " / " + adapter.Phase + " · " + active.Dialogue.Stage,
+                active.Dialogue.Message, active.Gateway.RoutineMessage == active.Dialogue.Message ? null : active.Gateway.RoutineMessage,
+                "Session memory: " + active.Dialogue.Conversation.Count + " / " + TrainerConversation.MaxTurns + " turns" +
+                (active.Dialogue.Conversation.Truncated ? " (older turns discarded)" : "")), 134);
             GUILayout.BeginHorizontal();
-            if(GUILayout.Button("Pause",button)) session.Dialogue.Control("pause");
-            if(GUILayout.Button("Resume",button)) session.Dialogue.Control("resume");
-            if(GUILayout.Button("Skip",button)) session.Dialogue.Control("skip");
+            fixtureInput=TextField(fixtureInput,128,contentWidth - 138);
+            GUI.enabled=active.Voice?.InputBusy!=true && active.Dialogue.CanSubmit && adapter.Accepting;
+            if(ActionButton("Send test text", 124, primaryButton)) { active.Dialogue.Submit(fixtureInput); fixtureInput=""; }
+            GUI.enabled=true;
             GUILayout.EndHorizontal();
-            if(GUILayout.Button("Just talk",button)) session.Dialogue.Submit("just talk");
-            GUI.enabled=true;
-            if (sessionError != null) GUILayout.Label(sessionError, body);
-            scroll = GUILayout.BeginScrollView(scroll);
-            GUILayout.Space(10);
-            GUILayout.Label("State: " + adapter.State + " / " + adapter.Phase, body);
-            GUILayout.Label(adapter.Telemetry, body);
-            GUILayout.Label((liveProvider ? "OpenAI live · " : "Local text fixture · ") + session.Dialogue.Stage,body);
-            GUILayout.Label("Session memory: "+session.Dialogue.Conversation.Count+" / "+TrainerConversation.MaxTurns+" turns"+
-                (session.Dialogue.Conversation.Truncated ? " (older turns discarded)" : ""),body);
-            GUILayout.Label(session.Dialogue.Message,body);
-            if(session.Gateway.RoutineMessage.Length>0 && session.Gateway.RoutineMessage!=session.Dialogue.Message) GUILayout.Label(session.Gateway.RoutineMessage,body);
-            fixtureInput=GUILayout.TextField(fixtureInput,128);
-            GUI.enabled=session.Voice?.InputBusy!=true && session.Dialogue.CanSubmit && adapter.Accepting;
-            if(GUILayout.Button("Send test text",button)) { session.Dialogue.Submit(fixtureInput); fixtureInput=""; }
-            GUI.enabled=true;
-            DrawVoice();
-            GUILayout.Space(10);
-            GUI.enabled = !coordinator.Closing && session.Voice?.InputBusy!=true && !session.Dialogue.Busy && adapter.Accepting && adapter.State == Simulation.ActivityState.Idle;
-            GUILayout.Label("Direct simulation controls · routes and routines announce each segment",body);
-            foreach(var command in adapter.Commands)
-                if(GUILayout.Button(command.Label, button)) session.Gateway.Submit(session.Gateway.Proposal(command.Id));
-            if(adapter is Simulation.IExerciseSession && GUILayout.Button("Start three-movement break",button))
-                session.Dialogue.Submit("micro-break");
+            if(liveProvider) DrawVoice(active);
+            GUILayout.Space(14);
+            PageHeading("Direct simulation controls");
+            GUILayout.Label("Routes and routines announce each segment.", caption);
+            GUI.enabled = !coordinator.Closing && active.Voice?.InputBusy!=true && !active.Dialogue.Busy && adapter.Accepting && adapter.State == Simulation.ActivityState.Idle;
+            float commandWidth = (contentWidth - 12) / 2;
+            for (int i = 0; i < adapter.Commands.Count; i++)
+            {
+                if (i % 2 == 0) GUILayout.BeginHorizontal();
+                var command = adapter.Commands[i];
+                if (ActionButton(command.Label, commandWidth, height: 46)) active.Gateway.Submit(active.Gateway.Proposal(command.Id));
+                if (i % 2 != 0 || i == adapter.Commands.Count - 1) GUILayout.EndHorizontal();
+            }
+            if(adapter is Simulation.IExerciseSession && ActionButton("Start three-movement break"))
+                active.Dialogue.Submit("micro-break");
             GUI.enabled = !coordinator.Closing && adapter.Accepting;
-            if(adapter is Simulation.IPaceControl pace)
+            if(adapter is Simulation.IPaceControl)
             {
                 GUILayout.BeginHorizontal();
-                if(GUILayout.Button("Slow",button) && session.Dialogue.Control("pace-slow")) settings.SetPace(session.Context,"slow");
-                if(GUILayout.Button("Normal",button) && session.Dialogue.Control("pace-normal")) settings.SetPace(session.Context,"normal");
+                if(ActionButton("Slow") && active.Dialogue.Control("pace-slow")) settings.SetPace(active.Context,"slow");
+                if(ActionButton("Normal") && active.Dialogue.Control("pace-normal")) settings.SetPace(active.Context,"normal");
                 GUILayout.EndHorizontal();
             }
             GUI.enabled = true;
-            GUILayout.Label(adapter.Feedback, body);
-            GUILayout.Space(10);
-            GUILayout.Label("Next command fault (test controls)",body);
+            GUILayout.Space(14);
+            PageHeading("Simulation details");
+            StatusPanel(ref statusScroll, Lines(adapter.Feedback, adapter.Telemetry), 144);
+            if(!liveProvider) DrawVoice(active);
+            GUILayout.Space(14);
+            PageHeading("Test controls");
+            GUILayout.Label("Next command fault", caption);
             GUI.enabled = adapter.Accepting && adapter.State == Simulation.ActivityState.Idle;
-            adapter.NextFault = (Simulation.FaultMode)GUILayout.SelectionGrid((int)adapter.NextFault,
-                Enum.GetNames(typeof(Simulation.FaultMode)),3);
+            adapter.NextFault = (Simulation.FaultMode)ChoiceGrid((int)adapter.NextFault, Enum.GetNames(typeof(Simulation.FaultMode)), 3, 328);
             GUI.enabled = true;
-            GUILayout.Label("Ignored stale replies: " + adapter.IgnoredStaleReplies,body);
-            if(GUILayout.Button("New simulation",button)) StartSimulation();
-            if(GUILayout.Button("End and return to library",button) && EndSimulation()) navigation.Back();
-            if(GUILayout.Button("Change robot",button) && EndSimulation()) navigation.ChangeRobot();
-            GUILayout.EndScrollView(); GUILayout.EndArea();
+            StatusPanel(ref detailScroll, "Ignored stale replies: " + adapter.IgnoredStaleReplies, 35);
+            if(ActionButton("New simulation")) StartSimulation();
+            GUILayout.BeginHorizontal();
+            if(ActionButton("End and return to library") && EndSimulation()) navigation.Back();
+            if(ActionButton("Change robot") && EndSimulation()) navigation.ChangeRobot();
+            GUILayout.EndHorizontal();
+            EndPageScroll(); GUILayout.EndArea();
             if(session == null) return;
-            var rect = new Rect(panelWidth+12,18,Screen.width-panelWidth-34,Screen.height-100);
-            GUI.DrawTexture(rect, session.Texture, ScaleMode.ScaleToFit);
-            GUI.Label(new Rect(panelWidth+12,Screen.height-72,Screen.width-panelWidth-34,60),
-                "SIMULATION ONLY\nSchematic motion; no balance, collision or physical safety validation.",body);
+            var preview = new Rect(panelWidth + 34, 18, uiWidth - panelWidth - 54, uiHeight - 36);
+            Fill(preview, InsetColor);
+            Fill(new Rect(preview.x, preview.y, preview.width, 1), RuleColor);
+            GUI.Label(new Rect(preview.x + 12, preview.y + 8, preview.width - 24, 26), "Local preview", subtitle);
+            GUI.DrawTexture(new Rect(preview.x + 8, preview.y + 40, preview.width - 16, preview.height - 116), session.Texture, ScaleMode.ScaleToFit);
+            GUI.Label(new Rect(preview.x + 12, preview.yMax - 68, preview.width - 24, 62),
+                "SIMULATION ONLY\nSchematic motion; no balance, collision or physical safety validation.", caption);
+        }
+
+        void DrawTrainerControls(ITrainerRuntime active)
+        {
+            GUILayout.BeginHorizontal();
+            if (ActionButton("Pause", 72)) active.Dialogue.Control("pause");
+            if (ActionButton("Resume", 86)) active.Dialogue.Control("resume");
+            if (ActionButton("Skip", 72)) active.Dialogue.Control("skip");
+            if (ActionButton("Just talk", 90)) active.Dialogue.Submit("just talk");
+            GUILayout.EndHorizontal();
         }
     }
 }

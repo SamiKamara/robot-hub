@@ -5,16 +5,12 @@ namespace RobotHub
     public sealed partial class HubShell
     {
         bool headphonesConfirmed, showAudioOptions;
-        void DrawVoice(ITrainerRuntime trainer=null)
+        void DrawVoice(ITrainerRuntime session)
         {
-            var session=trainer ?? (ITrainerRuntime)this.session;
-            DrawVoiceControls(session);
-        }
-        void DrawVoiceControls(ITrainerRuntime session)
-        {
-            GUILayout.Space(10);
+            GUILayout.Space(14);
+            PageHeading("Voice");
             // Off remains usable during recording, requests, instructions and movement.
-            bool wanted=GUILayout.Toggle(providerSettings.VoiceEnabled,"Voice on · automatic English turns");
+            bool wanted=CheckBox(providerSettings.VoiceEnabled,"Voice on · automatic English turns");
             if(wanted!=providerSettings.VoiceEnabled)
             {
                 bool saved=providerSettings.SaveVoiceEnabled(wanted);
@@ -26,63 +22,68 @@ namespace RobotHub
                 else if(saved && liveProvider && !regressionMode && !isolatedSettings && session.TrainerAdapter.Accepting && !session.Dialogue.Busy)
                     session.EnableVoice(new OpenAiAudioProvider(providerSettings.Credential),true);
             }
-            GUILayout.Label(providerSettings.VoiceStatus,body);
-            if(session.Voice==null)
+            var voice=session.Voice;
+            StatusPanel(ref voiceStatusScroll, Lines(providerSettings.VoiceStatus, voice?.Status,
+                !string.IsNullOrEmpty(voice?.Transcript) ? "Heard: " + voice.Transcript : null,
+                voice == null ? null : "Input: " + voice.SelectedDevice + "\nOutput: " + voice.SelectedOutputName,
+                voice == null && !liveProvider ? "Voice needs the saved OpenAI key and OpenAI live provider. Local fixture stays offline." : null), 122);
+            if(voice==null)
             {
-                if(!liveProvider) GUILayout.Label("Voice needs the saved OpenAI key and OpenAI live provider. Local fixture stays offline.",body);
-                else if(providerSettings.VoiceEnabled)
+                if(liveProvider && providerSettings.VoiceEnabled)
                 {
                     GUI.enabled=session.TrainerAdapter.Accepting && !session.Dialogue.Busy && !regressionMode && !isolatedSettings;
-                    if(GUILayout.Button("Start automatic voice",button)) session.EnableVoice(new OpenAiAudioProvider(providerSettings.Credential),true);
+                    if(ActionButton("Start automatic voice")) session.EnableVoice(new OpenAiAudioProvider(providerSettings.Credential),true);
                     GUI.enabled=true;
                 }
                 return;
             }
-            var voice=session.Voice;
-            GUILayout.Label(voice.Status,body);
-            GUILayout.Label("Input: "+voice.SelectedDevice+"\nOutput: "+voice.SelectedOutputName,body);
-            GUILayout.Label("Audio is sent to OpenAI after a quiet gap. Listening pauses during replies. Speech pauses movement; Resume is explicit.",body);
-            if(!string.IsNullOrEmpty(voice.Transcript)) GUILayout.Label("Heard: "+voice.Transcript,body);
-            showAudioOptions=GUILayout.Toggle(showAudioOptions,"Audio options / manual recording");
+            if(voice.Closed) {
+                GUI.enabled=liveProvider && providerSettings.VoiceEnabled && session.TrainerAdapter.Accepting && !session.Dialogue.Busy;
+                if(ActionButton("Retry voice")) session.DisableVoice();
+                GUI.enabled=true;
+                return;
+            }
+            GUILayout.Label("Audio is sent to OpenAI after a quiet gap. Listening pauses during replies. Speech pauses movement. Resume explicitly.",caption);
+            showAudioOptions=CheckBox(showAudioOptions,"Audio options / manual recording");
             if(!showAudioOptions) return;
             GUI.enabled=session.TrainerAdapter.Accepting && !voice.InputBusy && !voice.OutputBusy && !session.Dialogue.Busy;
-            bool automatic=GUILayout.Toggle(voice.AutomaticEnabled,"Automatic listening");
+            bool automatic=CheckBox(voice.AutomaticEnabled,"Automatic listening");
             if(automatic!=voice.AutomaticEnabled) voice.SetAutomaticListening(automatic);
-            if(GUILayout.Button(voice.UsesWindowsDevices ? "Refresh / retry microphones" : "Recheck room noise",button)) voice.RefreshDevices();
+            if(ActionButton(voice.UsesWindowsDevices ? "Refresh / retry microphones" : "Recheck room noise", 244)) voice.RefreshDevices();
             if(voice.Devices.Length>0)
             {
                 int selected=voice.SelectedInputIndex;
-                int choice=GUILayout.SelectionGrid(selected,voice.Devices,1);
+                int choice=ChoiceGrid(selected,voice.Devices,1,FormWidth,52);
                 if(choice!=selected) voice.SelectDevice(choice);
             }
-            if(GUILayout.Button("Refresh outputs",button)) voice.RefreshOutputs();
+            if(ActionButton("Refresh outputs")) voice.RefreshOutputs();
             var names=System.Array.ConvertAll(voice.Outputs,d=>d.Name);
             int output=System.Array.FindIndex(voice.Outputs,d=>d.Id==voice.SelectedOutputId);
             if(names.Length>0)
             {
-                int choice=GUILayout.SelectionGrid(output,names,1);
+                int choice=ChoiceGrid(output,names,1,FormWidth,52);
                 if(choice!=output) { voice.SelectOutput(choice); headphonesConfirmed=false; }
             }
-            if(GUILayout.Button("Test selected output",button)) voice.TestOutput();
+            if(ActionButton("Test selected output")) voice.TestOutput();
             GUI.enabled=true;
             GUILayout.Label("Endpoints stay selected for this session. A missing input suspends listening. An unavailable output blocks speech and following motion.",body);
-            GUILayout.Label(voice.InputStatus,body);
+            StatusPanel(ref inputStatusScroll, voice.InputStatus, 74);
             GUI.enabled=session.TrainerAdapter.Accepting && session.Dialogue.CanSubmit && !voice.InputBusy && !voice.OutputBusy;
-            if(GUILayout.Button("Record a turn manually",button)) voice.StartRecording();
+            if(ActionButton("Record a turn manually")) voice.StartRecording();
             GUI.enabled=voice.Recording;
-            if(GUILayout.Button("Finish & send audio",button)) voice.FinishRecording();
-            if(GUILayout.Button("Discard recording",button)) voice.DiscardRecording();
+            if(ActionButton("Finish & send audio")) voice.FinishRecording();
+            if(ActionButton("Discard recording")) voice.DiscardRecording();
             GUI.enabled=true;
             if(voice.UsesWindowsDevices) {
                 GUI.enabled=session.TrainerAdapter.Accepting && !voice.InputBusy && !voice.OutputBusy && !session.Dialogue.Busy;
-                headphonesConfirmed=GUILayout.Toggle(headphonesConfirmed,"Headphones for optional local STOP listening");
+                headphonesConfirmed=CheckBox(headphonesConfirmed,"Headphones for optional local STOP listening");
                 if(!headphonesConfirmed && voice.StopListening) voice.DisableStopListening();
                 GUI.enabled=GUI.enabled && headphonesConfirmed && !voice.StopListening;
-                if(GUILayout.Button("Enable local STOP listening",button)) voice.EnableStopListening();
+                if(ActionButton("Enable local STOP listening")) voice.EnableStopListening();
                 GUI.enabled=voice.StopListening;
-                if(GUILayout.Button("Disable local STOP listening",button)) voice.DisableStopListening();
+                if(ActionButton("Disable local STOP listening")) voice.DisableStopListening();
                 GUI.enabled=true;
-                GUILayout.Label(voice.StopStatus,body);
+                StatusPanel(ref stopStatusScroll, voice.StopStatus, 74);
                 GUILayout.Label("Local STOP uses Windows English speech input and can miss speech. The STOP button remains available.",body);
             }
             GUILayout.Label(string.Format("Last audio stages: STT {0:F2}s · TTS {1:F2}s · playback {2:F2}s",voice.LastTranscriptionSeconds,voice.LastSynthesisSeconds,voice.LastPlaybackSeconds),body);

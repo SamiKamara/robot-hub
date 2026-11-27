@@ -16,6 +16,16 @@ namespace RobotHub.Applications.Reachy
 
         internal bool CanOffer => !optedOut && offTopicTurns + 1 >= nextOffer;
 
+        internal static bool IsChatPreference(string text)
+        {
+            string value = (text ?? "").Trim().ToLowerInvariant().Replace('’', '\'');
+            return value == "just chat" || value == "let's just chat" || value == "let's chat" || value == "can we just talk" ||
+                value.StartsWith("i'd rather just chat", StringComparison.Ordinal) ||
+                value.StartsWith("i'd rather just talk", StringComparison.Ordinal) ||
+                value.StartsWith("i just want to chat", StringComparison.Ordinal) ||
+                value.StartsWith("i just want to talk", StringComparison.Ordinal);
+        }
+
         internal void Observe(TrainerReply reply, ConversationOutcome outcome)
         {
             if (outcome == ConversationOutcome.Interrupted || outcome == ConversationOutcome.ProviderFailed) return;

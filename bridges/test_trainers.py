@@ -554,6 +554,30 @@ class SpotTests(unittest.TestCase):
         self.op('trainer_pause','pause');self.polls();self.polls()
         self.assertTrue(self.bridge.held);self.assertEqual(len(self.sdk.goals),1)
         self.op('trainer_resume','resume');self.assertTrue(self.bridge.work['waiting'])
+
+    def test_skip_reuses_verified_hold_and_reports_delayed_telemetry_without_replay(self):
+        from bosdyn.client.exceptions import TimedOutError
+        self.op('trainer_action','motion',preset='left');self.release_step()
+        self.op('trainer_pause','pause')
+        rows=self.polls(8)
+        self.assertEqual(sum(row.get('result')=='Held' for row in rows),1)
+        self.assertTrue(self.bridge.held)
+        skipped=self.op('trainer_skip','skip')
+        self.assertEqual(skipped[-1]['result'],'Held')
+        self.assertIn('Exercise skipped',skipped[-1]['message'])
+        self.assertEqual(self.sdk.held_calls,1)
+        self.assertEqual(self.op('trainer_resume','resume')[0]['result'],'Rejected')
+        real_sample=self.sdk.sample
+        self.sdk.sample=Mock(side_effect=TimedOutError(None,'Synthetic transient timeout'))
+        self.assertEqual(self.polls(1)[-1]['kind'],'telemetry_wait')
+        self.sdk.sample=real_sample
+        self.sdk.data['age_seconds']=1.2
+        self.assertEqual(self.polls(1)[-1]['kind'],'telemetry_wait')
+        self.sdk.data['age_seconds']=.01
+        self.assertTrue(self.polls(1)[-1]['trainer_ready'])
+        self.assertEqual(len(self.sdk.goals),1)
+        self.sdk.data.update(age_seconds=1.2,estop_none=False)
+        self.assertEqual(self.polls(1)[-1]['kind'],'error')
     def test_blocked_center_or_unknown_space_holds_without_fake_success(self):
         self.op('trainer_action','motion',preset='body-demo');self.release_step()
         self.sdk.free=lambda x,y,r:False
@@ -570,6 +594,96 @@ class SpotTests(unittest.TestCase):
         self.op('stop','stop');self.sdk.stop_complete=True;self.sdk.data.update(powered=False,power_off=True)
         self.polls();self.assertTrue(self.bridge.stop_verified)
         self.assertEqual(len(self.sdk.goals),1)
+
+
+class SpotStartupTests(unittest.TestCase):
+    op=SpotTests.op
+    polls=SpotTests.polls
+
+    def setUp(self):
+        self.clock=Clock()
+        self.sdk=SpotFake()
+        self.sdk.data.update(powered=False, power_off=True, estop_config_id='changed-config')
+        self.endpoint=self.sdk.data['estop_endpoints'][0]
+        self.endpoint.update(id='changed-id', name='Robot Hub Manual Control', role='PDB_rooted', age=120., timeout=5.)
+        self.sdk.prepare_estop=Mock(side_effect=self.recover_estop)
+        self.bridge=SpotTrainerBridge(lambda:self.sdk,clock=self.clock)
+        self.connection=dict(protocol=1,op='connect',generation=GEN,robot='spot',application='exercise-trainer',
+            instance='SYNTHETIC-SERIAL',host='never-used',username='synthetic',password='synthetic',
+            profile=dict(stand_only_profile(),external_stop_description='Independent physical cutoff'),
+            trainer_json=json.dumps(profile('spot','native_fixed_40cm')))
+
+    def recover_estop(self, hardware):
+        self.assertEqual(hardware.estop_config_id,'changed-config')
+        self.assertEqual(hardware.estop_endpoint_id,'changed-id')
+        self.sdk.calls.append('prepare_estop')
+        self.sdk.prepared_estop_keepalive=object()
+        self.endpoint['age']=1.2  # Within the E-stop watchdog, beyond the motion freshness budget.
+        return hardware.estop_config_id, hardware.estop_endpoint_id
+
+    def test_one_start_reuses_hub_endpoint_and_reaches_fixed_center(self):
+        state=self.bridge.handle(self.connection)[-1]
+        self.assertTrue(state['acquire_allowed'])
+        self.assertIn('software E-stop',state['message'])
+        self.sdk.prepare_estop.assert_not_called()
+        self.assertTrue(self.op('acquire','acquire')[-1]['power_on_allowed'])
+        self.assertEqual(self.op('power_on','power')[0]['result'],'Accepted')
+        self.sdk.power_complete=True
+        self.sdk.data.update(powered=True,power_off=False)
+        self.assertTrue(any(row.get('result')=='Completed' for row in self.polls()))
+        self.assertEqual(self.op('move','stand',preset='stand')[0]['result'],'Accepted')
+        self.sdk.command_complete=True
+        self.polls()
+        prepared=self.op('trainer_prepare','prepare')
+        self.assertTrue(prepared[0]['trainer_ready'])
+        self.assertEqual(prepared[1]['result'],'Prepared')
+        self.assertEqual([call for call in self.sdk.calls if call in ('prepare_estop','acquire','power_on','stand')],
+                         ['prepare_estop','acquire','power_on','stand'])
+        self.assertEqual(self.sdk.goals,[])
+        self.assertEqual(self.sdk.bodies,[])
+        self.assertEqual(self.sdk.operator_seen,self.clock.now)
+        self.op('stop','stop')
+        self.sdk.stop_complete=True
+        self.sdk.data.update(powered=False,power_off=True)
+        self.polls()
+        self.assertTrue(self.bridge.stop_verified)
+        self.assertEqual(self.op('release','release')[-1]['result'],'Completed')
+
+    def test_active_stop_or_other_controller_refuses_preparation(self):
+        for change in ({'level_none':False},{'name':'Other controller'}):
+            with self.subTest(change=change):
+                self.setUp()
+                self.endpoint.update(change)
+                self.assertFalse(self.bridge.handle(self.connection)[-1]['acquire_allowed'])
+                self.assertEqual(self.op('acquire','acquire')[-1]['result'],'Rejected')
+                self.sdk.prepare_estop.assert_not_called()
+                self.assertNotIn('acquire',self.sdk.calls)
+
+    def test_diagnostic_connect_keeps_separate_reviewed_stop_policy(self):
+        self.connection.pop('trainer_json')
+        self.assertFalse(self.bridge.handle(self.connection)[-1]['acquire_allowed'])
+        self.sdk.prepare_estop.assert_not_called()
+
+    def test_transient_startup_stand_reply_does_not_repeat_or_complete_motion(self):
+        from bosdyn.client.exceptions import TimedOutError
+        self.bridge.handle(self.connection)
+        self.op('acquire','acquire'); self.op('power_on','power')
+        self.sdk.power_complete=True; self.sdk.data.update(powered=True,power_off=False)
+        self.polls(); self.op('move','stand',preset='stand')
+        self.sdk.command_complete=True
+        sample=self.sdk.sample
+        self.sdk.sample=Mock(side_effect=TimedOutError(None,'Synthetic startup read timeout'))
+        self.assertEqual(self.polls(1)[-1]['kind'],'telemetry_wait')
+        self.sdk.sample=sample
+        for age in (-.014,1.2):
+            self.sdk.feedback_age=age
+            rows=self.polls(6)
+            self.assertTrue(any(row.get('result')=='Running' for row in rows))
+            self.assertFalse(self.bridge.standing_verified or self.bridge.faulted)
+        self.sdk.feedback_age=.04; self.polls(8)
+        self.assertTrue(self.bridge.standing_verified)
+        self.assertEqual(self.sdk.calls.count('stand'),1)
+        self.assertNotIn('safe_stop',self.sdk.calls)
 
 
 class NativeFixedTests(unittest.TestCase):
@@ -594,6 +708,79 @@ class NativeFixedTests(unittest.TestCase):
         self.assertEqual(self.sdk.goals,[]);self.sdk.local_space.assert_not_called()
         self.assertIn('native obstacle avoidance ON',self.bridge.state_event(self.bridge.sample)['summary'])
 
+    def test_repeated_requests_off_center_leave_session_ready_for_explicit_return(self):
+        self.op('trainer_action','left',preset='left'); self.finish()
+        for attempt in range(40):
+            rows=self.op('trainer_action','walk-off-center-'+str(attempt),preset='walk-1')
+            self.assertEqual((rows[0]['result'],rows[0]['code']),('Unavailable','walk_center'))
+            self.assertTrue(self.bridge.prepared and not self.bridge.faulted)
+            self.assertEqual(len(self.sdk.goals),1)
+        self.op('trainer_action','return-center',preset='center'); self.finish()
+        self.assertEqual(self.sdk.goals[-1][0],(0.,0.))
+        self.assertEqual(self.op('trainer_action','round-after-return',preset='walk-1')[0]['result'],'Accepted')
+
+    def test_temporary_idle_read_failure_does_not_fault_or_dispatch(self):
+        from bosdyn.client.exceptions import TimedOutError
+        sample=self.sdk.sample
+        for outage in ('timeout','stale'):
+            with self.subTest(outage=outage):
+                if outage=='timeout':
+                    self.sdk.sample=Mock(side_effect=TimedOutError(None,'Synthetic transient timeout'))
+                else:
+                    self.sdk.data['age_seconds']=1.2
+                events=self.op('trainer_action','walk-without-'+outage,preset='walk-1')
+                self.assertEqual((events[0]['result'],events[0]['code']),('Unavailable','action_readback'))
+                self.assertEqual(events[-1]['kind'],'telemetry_wait')
+                self.assertEqual(self.sdk.goals,[])
+                self.sdk.sample=sample; self.sdk.data['age_seconds']=.01
+                self.assertTrue(self.polls(1)[0]['trainer_ready'])
+
+    def test_retryable_navigation_feedback_requests_stand_but_native_failure_faults(self):
+        from bosdyn.client.exceptions import TimedOutError
+        for feedback_failure in ('timeout','stamp','native'):
+            with self.subTest(feedback_failure=feedback_failure):
+                self.setUp()
+                self.op('trainer_action','left',preset='left'); self.release_step()
+                if feedback_failure=='timeout':
+                    self.sdk.nav_feedback=Mock(side_effect=TimedOutError(None,'Synthetic delayed nav feedback'))
+                if feedback_failure=='stamp':
+                    self.sdk.feedback_age=1.2
+                if feedback_failure=='native':
+                    self.sdk.feedback_failed=True
+                row=self.polls(1)[-1]
+                self.assertEqual(row['kind'],'error' if feedback_failure=='native' else 'telemetry_hold')
+                self.assertEqual(len(self.sdk.goals),1)
+
+    def test_stop_indication_and_ownership_loss_block_next_motion(self):
+        for failure in ('estop','lease','localization'):
+            with self.subTest(failure=failure):
+                self.setUp()
+                self.op('trainer_action','left',preset='left')
+                if failure=='estop':self.sdk.data['estop_none']=False
+                if failure=='lease':self.sdk.alive=False
+                if failure=='localization':self.sdk.data['pose'].x=5.
+                self.assertEqual(self.polls(1)[-1]['kind'],'error')
+                self.assertEqual(self.sdk.goals,[])
+                self.assertFalse(self.bridge.prepared)
+
+    def test_release_deferral_requires_new_stop_evidence_and_never_replays_motor_off(self):
+        from bosdyn.client.exceptions import TimedOutError
+        self.op('stop','stop'); self.sdk.stop_complete=True
+        self.sdk.data.update(powered=False,power_off=True)
+        self.polls(10)
+        self.assertTrue(self.bridge.stop_verified)
+        sample=self.sdk.sample
+        self.sdk.sample=Mock(side_effect=TimedOutError(None,'Synthetic pre-release read timeout'))
+        row=self.op('release','release')[0]
+        self.assertEqual((row['result'],row['code']),('Rejected','release_deferred'))
+        self.assertEqual(self.sdk.calls.count('release'),0)
+        self.assertTrue(self.bridge.owned)
+        self.sdk.sample=sample; self.polls(10)
+        self.assertTrue(self.bridge.stop_verified)
+        self.assertEqual(self.op('release','release')[-1]['kind'],'released')
+        self.assertEqual(self.sdk.calls.count('release'),1)
+        self.assertEqual(self.sdk.calls.count('safe_stop'),1)
+
     def test_full_walk_round_keeps_fixed_goals_and_native_speed(self):
         self.op('trainer_action','walk',preset='walk-1');rows=self.finish()
         self.assertTrue(any(r.get('result')=='Completed' for r in rows))
@@ -604,6 +791,97 @@ class NativeFixedTests(unittest.TestCase):
         self.release_step()
         self.assertEqual(self.sdk.goals[-1][2], .08)
         self.sdk.local_space.assert_not_called()
+
+    def test_stale_pre_dispatch_read_reannounces_without_sending_a_goal(self):
+        self.op('trainer_action','walk',preset='walk-1')
+        original_token=self.bridge.segment_token
+        self.assertTrue(self.polls(1)[0]['trainer_stationary'])
+        self.sdk.data['age_seconds']=1.15
+        events=self.release_step()
+        self.assertEqual([event['kind'] for event in events],['segment','telemetry_wait'])
+        self.assertGreater(self.bridge.segment_token,original_token)
+        self.assertEqual(self.sdk.goals,[])
+        self.assertEqual(self.polls(1)[-1]['kind'],'telemetry_wait')
+        self.sdk.data['age_seconds']=.05
+        self.assertTrue(self.polls(1)[0]['trainer_stationary'])
+        self.assertEqual(self.op('trainer_release_step','old-segment',preset=str(original_token))[0]['result'],'Rejected')
+        self.assertEqual(self.sdk.goals,[])
+        self.assertEqual(self.release_step()[0]['result'],'Running')
+        self.assertEqual(len(self.sdk.goals),1)
+        self.assertFalse(self.polls(1)[0]['trainer_stationary'])
+        self.sdk.data['age_seconds']=1.15
+        self.assertEqual(self.polls(1)[-1]['kind'],'error')
+        self.assertEqual(len(self.sdk.goals),1)
+
+    def test_missed_read_during_native_walk_stands_then_waits_for_resume(self):
+        from bosdyn.client.exceptions import TimedOutError
+        self.op('trainer_action','left',preset='left');self.release_step()
+        stands=self.sdk.calls.count('stand')
+        sample=self.sdk.sample
+        self.sdk.sample=Mock(side_effect=TimedOutError(None,'Synthetic missed snapshot'))
+        row=self.polls(1)[-1]
+        self.assertEqual((row['kind'],row['result'],row['request']),('telemetry_hold','Running','left'))
+        self.assertEqual(self.sdk.calls.count('stand'),stands+1)
+        self.assertFalse(self.bridge.held)
+        self.sdk.command_complete=False
+        self.assertEqual(self.polls(1)[-1]['kind'],'telemetry_wait')
+        self.sdk.sample=sample
+        self.assertFalse(any(row.get('result')=='Held' for row in self.polls(5)))
+        self.sdk.command_complete=True
+        rows=self.polls(8)
+        self.assertTrue(any(row.get('kind')=='telemetry_hold' and row.get('result')=='Held' for row in rows))
+        self.assertEqual(len(self.sdk.goals),1)
+        self.assertEqual(self.op('trainer_resume','resume')[0]['result'],'Completed')
+        self.assertEqual(len(self.sdk.goals),1)
+        self.release_step()
+        self.assertEqual(len(self.sdk.goals),2)
+        self.assertEqual(self.sdk.goals[0][0],self.sdk.goals[1][0])
+
+    def test_stand_feedback_buys_one_bounded_window_for_stalled_snapshots(self):
+        from bosdyn.client.exceptions import TimedOutError
+        self.op('trainer_action','left',preset='left');self.release_step()
+        sample=self.sdk.sample
+        error=TimedOutError(None,'Synthetic missed snapshot')
+        error.telemetry_service='robot state'
+        self.sdk.sample=Mock(side_effect=error)
+        self.assertIn('robot state',self.polls(1)[-1]['message'])
+        base_deadline=self.bridge.holding['deadline']
+        row=self.polls(1)[-1]
+        self.assertEqual((row['kind'],row['result']),('telemetry_hold','Standing'))
+        deadline=self.bridge.holding['deadline']
+        self.assertEqual(deadline,base_deadline+3)
+        self.assertFalse(self.bridge.held)
+        self.clock.now=base_deadline+.5
+        self.assertEqual(self.polls(1)[-1]['kind'],'telemetry_wait')
+        self.assertEqual(self.bridge.holding['deadline'],deadline)
+        self.sdk.sample=sample
+        self.assertTrue(any(row.get('result')=='Held' for row in self.polls(8)))
+        self.assertEqual(len(self.sdk.goals),1)
+
+    def test_sdk_stand_alone_never_unlocks_motion(self):
+        from bosdyn.client.exceptions import TimedOutError
+        self.op('trainer_action','left',preset='left');self.release_step()
+        self.sdk.sample=Mock(side_effect=TimedOutError(None,'Synthetic missed snapshot'))
+        self.assertEqual(self.polls(1)[-1]['result'],'Running')
+        self.assertEqual(self.polls(1)[-1]['result'],'Standing')
+        self.clock.now=self.bridge.holding['deadline']
+        self.assertEqual(self.polls(1)[-1]['code'],'telemetry_hold_failed')
+        self.assertFalse(self.bridge.held)
+        self.assertEqual(len(self.sdk.goals),1)
+
+    def test_unverified_stand_after_missed_read_faults_without_repeating_motion(self):
+        from bosdyn.client.exceptions import TimedOutError
+        self.op('trainer_action','left',preset='left');self.release_step()
+        sample=self.sdk.sample
+        self.sdk.sample=Mock(side_effect=TimedOutError(None,'Synthetic missed snapshot'))
+        self.assertEqual(self.polls(1)[-1]['kind'],'telemetry_hold')
+        self.sdk.sample=sample
+        self.sdk.command_complete=False
+        self.clock.now+=3
+        row=self.polls(1)[-1]
+        self.assertEqual((row['kind'],row['code']),('error','telemetry_hold_failed'))
+        self.assertFalse(self.bridge.prepared)
+        self.assertEqual(len(self.sdk.goals),1)
 
     def test_fixed_axes_survive_heading_change_and_repeated_resolution(self):
         p=profile('spot','native_fixed_40cm')['stations'];layout=Layout((10,20,math.pi/2),p)
@@ -674,6 +952,44 @@ class NativeFixedTests(unittest.TestCase):
         self.assertTrue(any(r.get('code')=='body_unsettled' and r.get('result')=='Failed' for r in self.polls(1)))
         self.assertTrue(self.bridge.faulted)
 
+    def test_pushup_measures_from_current_neutral_and_returns_to_that_height(self):
+        self.bridge.trainer['body']['allow_unknown_pushups']=True
+        self.sdk.local_space.side_effect=None
+        self.sdk.local_space.return_value=lambda *_:True
+        self.sdk.data['pose'].z=.509
+        self.op('trainer_action','body',preset='pushups-2')
+        self.assertEqual(self.release_step()[0]['result'],'Running')
+        self.assertAlmostEqual(self.bridge.work['pushup_reference_z'],.509)
+        for offset in (-.039,.011,-.039,.011):
+            self.sdk.data['pose'].z=.5+offset
+            rows=self.polls(8)
+            self.assertTrue(any(r.get('result')=='SegmentCompleted' for r in rows))
+            if self.bridge.work:
+                self.assertAlmostEqual(self.bridge.work['pushup_reference_z'],.509)
+                self.assertEqual(self.release_step()[0]['result'],'Running')
+        self.assertEqual(self.sdk.bodies,[(-.05,0.),(0.,0.),(-.05,0.),(0.,0.)])
+        self.assertTrue(any(r.get('result')=='Completed' for r in rows))
+        self.op('trainer_action','next-set',preset='pushups-1')
+        self.assertEqual(self.release_step()[0]['result'],'Running')
+
+    def test_pushup_rejects_an_already_lowered_start_and_times_out_if_depth_is_short(self):
+        self.bridge.trainer['body']['allow_unknown_pushups']=True
+        self.sdk.local_space.side_effect=None
+        self.sdk.local_space.return_value=lambda *_:True
+        self.sdk.data['pose'].z=.47
+        self.op('trainer_action','already-low',preset='pushups-1')
+        self.assertEqual(self.release_step()[0]['code'],'body_unsettled')
+        self.assertEqual(self.sdk.bodies,[])
+        self.sdk.data['pose'].z=.509
+        self.op('trainer_action','short',preset='pushups-1')
+        self.assertEqual(self.release_step()[0]['result'],'Running')
+        self.sdk.data['pose'].z=.479
+        self.assertFalse(any(r.get('result')=='SegmentCompleted' for r in self.polls(8)))
+        self.clock.now+=12
+        self.assertEqual(self.polls(1)[-1]['code'],'body_deadline')
+        self.assertTrue(self.bridge.faulted)
+        self.assertEqual(self.sdk.bodies,[(-.05,0.)])
+
     def test_unknown_pushups_opt_in_does_not_affect_celebration(self):
         self.bridge.trainer['body']['allow_unknown_pushups']=True
         self.op('trainer_action','celebration',preset='celebrate')
@@ -709,6 +1025,32 @@ class NativeFixedTests(unittest.TestCase):
 class ActualSdk(unittest.TestCase):
     def setUp(self):
         self.sdk=TrainerSDK();self.sdk.command_client=Mock();self.sdk.command_client.robot_command.return_value=123
+    def test_runtime_snapshot_issues_all_reads_before_waiting_and_honors_stop(self):
+        from concurrent.futures import Future
+        from spot_bridge import PollInterrupted
+        self.sdk.id_client=Mock()
+        self.sdk.state_client=Mock()
+        self.sdk.estop_client=Mock()
+        reads=(self.sdk.id_client.get_id_async,self.sdk.state_client.get_robot_state_async,
+               self.sdk.estop_client.get_config_async,self.sdk.estop_client.get_status_async)
+        for index,read in enumerate(reads):
+            future=Mock(spec=Future)
+            future.done.return_value=True
+            def result(value=index):
+                self.assertTrue(all(call.called for call in reads))
+                return value
+            future.result.side_effect=result
+            read.return_value=future
+        self.assertEqual(self.sdk.read_snapshot(),(0,1,2,3))
+        self.assertTrue(all(0<read.call_args.kwargs['timeout']<=.7 for read in reads))
+        pending=Future()
+        reads[0].return_value=pending
+        def stop(**kwargs):
+            self.sdk.stop_requested.set()
+            return Future()
+        reads[-1].side_effect=stop
+        with self.assertRaises(PollInterrupted): self.sdk.read_snapshot()
+        self.assertTrue(pending.cancelled())
     def test_native_navigation_wire_keeps_avoidance_on_and_limits(self):
         from bosdyn.api.spot import robot_command_pb2 as p
         self.sdk.navigate((.5,.2),.1,.12,5)

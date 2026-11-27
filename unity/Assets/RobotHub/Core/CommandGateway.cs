@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using RobotHub.Hardware;
 using RobotHub.Simulation;
 
 namespace RobotHub
@@ -67,6 +68,7 @@ namespace RobotHub
         }
         public void Poll()
         {
+            if(adapter is HardwareTrainerAdapter hardware && (hardware.WaitingForSpotTelemetry || hardware.WaitingForTelemetryStand)) return;
             if(routine!=null)
             {
                 routine.Poll();
@@ -84,7 +86,7 @@ namespace RobotHub
                 if(stepSpeech==null)
                 {
                     stepCancellation=CancellationTokenSource.CreateLinkedTokenSource(Token); stepAnnouncedAt=adapter.Clock;
-                    try { stepSpeech=speech?.Speak((resumeAfterSpeech ? "We will explicitly resume the held segment. " : "")+sequence.StepAnnouncement,stepCancellation.Token) ?? Task.CompletedTask; }
+                    try { stepSpeech=speech?.Speak((resumeAfterSpeech ? "Let's pick up here. " : "")+sequence.StepAnnouncement,stepCancellation.Token) ?? Task.CompletedTask; }
                     catch { stepSpeech=Task.FromException(new InvalidOperationException()); }
                     stepSpeech.ContinueWith(t=> { var observed=t.Exception; },TaskContinuationOptions.OnlyOnFaulted);
                 }
@@ -121,6 +123,11 @@ namespace RobotHub
                 stepCancellation.Dispose(); stepCancellation=null;
             }
             stepSpeech=null;
+        }
+        internal void SuspendPendingResume()
+        {
+            CancelStepSpeech();
+            resumeAfterSpeech=false;
         }
         public bool Interrupt(string code="skipped")
         {

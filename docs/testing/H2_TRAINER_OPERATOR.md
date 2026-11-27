@@ -81,6 +81,28 @@ Neutral Arms during Startup. [Lab evidence](../status/WORK_LOG.md#2026-11-16--re
 
 ## Spot H2-S
 
+### Recovery and shutdown checks
+
+Run the offline trainer and bridge suites before the next physical trial. The
+lab's separate manual emergency cutoff requires local operator verification.
+The software checks inject the E-stop and lease states available to Hub.
+
+| Scenario | Required outcome |
+| --- | --- |
+| Start, then request a round at LEFT or after Pause and Skip between stations | The round is refused, dialogue and motor power stay available, and an explicit **Return to CENTER** is offered. After measured arrival, a fresh round is available. |
+| Delayed initial stand feedback and one missed read | Keep waiting for the original stand. Preparation advances only after fresh SDK and measured stand evidence. Invalid SDK status or a persistent timeout still ends preparation. |
+| Missed idle or verified-hold snapshots | Motion stays disabled during the bounded readback wait. Fresh stationary state restores controls without clearing conversation. |
+| Missed snapshot or navigation feedback during native walking | Request standard stand. Fresh measured stand can restore **Resume** and **Skip**. The old goal stays interrupted until explicit Resume with a new cue. |
+| Audio endpoint disappears or transcription times out | Keep the trainer open and make text controls available. A pending spoken command expires and current movement pauses. |
+| Active stop indication, lost lease or pose outside the approved envelope | Block further movement. Keep verified STOP and release in the cleanup path. |
+| Temporary loss during pre-release verification | Verify motor-off again, then retry the same release request within its retry budget. Uncertain SDK lease-return results require retained cleanup. |
+
+For the first physical retest, exercise the normal round, then **Pause** and
+**Skip** after leaving CENTER. Request a new round before using **Return to
+CENTER** and verify that the session stays available. Use recorded or
+synthetically injected delays for the longer fault cases. Record any naturally
+observed delay, SDK feedback, motor state and lease result separately.
+
 For `native_fixed_40cm`, verify CENTER capture, fixed +/-0.40 m side goals under
 rotated headings, the reviewed profile paces and native avoidance. The updated
 operator profile starts at 0.15 m/s normal and offers 0.08 m/s slow. The

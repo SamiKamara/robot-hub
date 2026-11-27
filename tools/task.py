@@ -101,6 +101,8 @@ def smoke():
     screenshot = RESULTS / "shell.png"
     captures = [screenshot] + [RESULTS / f"{robot}-{page}.png"
         for robot in ("reachy", "spot") for page in ("library", "session", "hardware")]
+    captures.extend(RESULTS / name for name in ("spot-manual-session.png", "spot-manual-hardware.png",
+                                                 "settings-short.png", "settings-long.png"))
     log.unlink(missing_ok=True)
     for capture in captures:
         capture.unlink(missing_ok=True)
@@ -332,7 +334,7 @@ def trainer(bridge_python):
         result = subprocess.run(command, cwd=copied, timeout=300)
         content = log.read_text(errors="replace") if log.exists() else ""
         cases = [line.split("HUB_P09_CASE_PASS: ", 1)[1] for line in content.splitlines() if line.startswith("HUB_P09_CASE_PASS: ")]
-        record = {"command": command, "passed": result.returncode == 0 and "HUB_P09_PACKAGED_PASS:" in content and len(cases) == 11,
+        record = {"command": command, "passed": result.returncode == 0 and "HUB_P09_PACKAGED_PASS:" in content and len(cases) == 12,
                   "exit_code": result.returncode, "cases": cases,
                   "artifact_sha256": json.loads((source / "artifact.json").read_text())["sha256"],
                   "scope": "real Unity/bridge trainer lifecycle with SDK and audio doubles, sockets disabled"}

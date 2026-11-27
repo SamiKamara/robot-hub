@@ -49,6 +49,10 @@ namespace RobotHub.Hardware
         bool IsManualControl => Context.RobotId=="spot" && Context.ApplicationId=="manual-control";
         long manualSequence;
         Guid manualRequest;
+        Guid cameraRequest;
+        double releaseSent;
+        bool manualReleaseRetryPending;
+        int manualReleaseRetries;
         public long ManualAccepted { get; private set; }
         double manualSent;
         bool danceAcknowledged;
@@ -84,8 +88,10 @@ namespace RobotHub.Hardware
         }
         public bool ManualSit() { bool sent=ManualDrive(0,0,0,"sit");if(sent)manualReady=false;return sent; }
         public void ManualCamera(string source) {
-            if(!IsManualControl || stopping || !receivedState) return;
-            try { transport.Send(Request("camera",Guid.NewGuid(),source)); } catch { Fail("Camera transport failed."); }
+            if(!IsManualControl || stopping || !receivedState || cameraRequest!=Guid.Empty) return;
+            // Optional video must not accumulate behind a slow state RPC.
+            cameraRequest=Guid.NewGuid();
+            try { transport.Send(Request("camera",cameraRequest,source)); } catch { Fail("Camera transport failed."); }
         }
         void PauseManualInput(string message) {
             manualReady=false;
@@ -270,6 +276,11 @@ namespace RobotHub.Hardware
                 }
                 string failure = transport.Failure;
                 if (failure != null && !released) Fail("Hardware bridge is unavailable; retained session requires cleanup.");
+                if(IsManualControl && manualReleaseRetryPending && Stopped && !released && !SafeExited() &&
+                    manualReleaseRetries<3 && time-releaseSent>=2) {
+                    manualReleaseRetries++;
+                    RetryRelease();
+                }
                 double pollInterval=Context.ApplicationId=="manual-control" ? .4 : .2;
                 if (!SafeExited() && !released && !pollOutstanding && time - lastPoll >= pollInterval)
                 { lastPoll = time; pollOutstanding = true; transport.Send(Request("poll")); }
@@ -287,6 +298,8 @@ namespace RobotHub.Hardware
                 return;
             }
             if(IsManualControl && data.kind=="camera") {
+                if(data.request!=cameraRequest.ToString("N")) return;
+                cameraRequest=Guid.Empty;
                 if(!string.IsNullOrEmpty(data.image) && data.image.Length<=200000) {
                     CameraImage=data.image;CameraSource=data.camera;
                     CameraTime=HardwareProfile.Finite(data.age_seconds) && data.age_seconds>=0 ? time-data.age_seconds : -100;
@@ -372,6 +385,8 @@ namespace RobotHub.Hardware
                 return;
             }
             if (data.kind == "error") {
+                if(IsManualControl && releaseRequested && data.request==releaseRequest.ToString("N"))
+                    manualReleaseRetryPending=true;
                 string detail = (Context.RobotId == "reachy" || Context.ApplicationId=="manual-control") &&
                     data.message != null && data.message.Length <= 600 ? " " + data.message : "";
                 Fail("Hardware bridge reported a failure; retained session requires cleanup." + detail + " " + NetworkStatus); return;
@@ -552,7 +567,10 @@ namespace RobotHub.Hardware
             if (releaseRequested) return;
             if (releaseRequest == Guid.Empty) releaseRequest = Guid.NewGuid();
             releaseRequested = true;
-            // Delivery may have happened even if Send throws; only the operator retries this request.
+            releaseSent=lastClock;
+            manualReleaseRetryPending=false;
+            // An explicit negative reply permits bounded manual-utility retries.
+            // Ambiguous delivery still requires an operator retry.
             transport.Send(Request("release", releaseRequest));
         }
         public void RetryRelease()

@@ -1,10 +1,14 @@
 """P09 trainer over the existing non-takeover Spot ownership/safing lifecycle."""
 import json
 import math
-from spot_bridge import SpotBridge, BridgeError, PollInterrupted
+from spot_bridge import BridgeError, PollInterrupted, number
+from spot_preparation import PreparedSpotBridge
 from spot_trainer_sdk import TrainerSDK
 from spot_layout import Layout
 from trainer_profile import validate, admitted, finite, ProfileError, load_wire
+
+TELEMETRY_STAND_TIMEOUT=3.
+TELEMETRY_STAND_READBACK=3.
 
 
 class TrainerCondition(BridgeError):
@@ -13,7 +17,7 @@ class TrainerCondition(BridgeError):
         super().__init__(message)
 
 
-class SpotTrainerBridge(SpotBridge):
+class SpotTrainerBridge(PreparedSpotBridge):
     def __init__(self,sdk_factory=TrainerSDK,**kwargs):
         super().__init__(sdk_factory=sdk_factory,**kwargs)
         self.trainer=None
@@ -29,8 +33,12 @@ class SpotTrainerBridge(SpotBridge):
         self.space=None
         self.segment_token=0
 
+    @property
+    def prepared_application(self):
+        return self.trainer is not None
+
     def handle(self,msg):
-        if isinstance(msg,dict) and msg.get('op')=='connect' and msg.get('trainer_json'):
+        if isinstance(msg,dict) and msg.get('op')=='connect' and not self.generation and msg.get('trainer_json'):
             msg=dict(msg)
             try:
                 self.trainer=validate(load_wire(msg.pop('trainer_json'),msg.get('profile',{})),'spot')
@@ -68,7 +76,23 @@ class SpotTrainerBridge(SpotBridge):
             if len(self.trainer_seen)>256:
                 raise BridgeError('End the session before more trainer requests.')
             self.require_sdk()
-            self.sample=self.read_sample()
+            from bosdyn.client.exceptions import RetryableRpcError
+            defer_step=(op=='trainer_release_step' and self.work is not None and self.work['waiting']
+                        and msg.get('preset')==str(self.segment_token) and not self.holding)
+            try:
+                self.sample=self.read_sample()
+            except RetryableRpcError as error:
+                if defer_step and self.sdk.control_alive() and not self.incoming_stop.is_set():
+                    return self.defer_segment()
+                if op=='trainer_action' and self.prepared and self.work is None and self.can_wait_for_readback():
+                    return [self.unavailable(request,'action_readback','Spot could not read fresh state for this request. Try again when ready.'),
+                            self.event('telemetry_wait',message=self.telemetry_detail(error).strip())]
+                raise
+            if defer_step and self.stale_stationary_sample(self.sample):
+                return self.defer_segment()
+            if op=='trainer_action' and self.prepared and self.work is None and self.can_wait_for_readback() and self.stale_stationary_sample(self.sample):
+                return [self.unavailable(request,'action_readback','Spot could not read fresh state for this request. Try again when ready.'),
+                        self.event('telemetry_wait')]
             if self.incoming_stop.is_set() or self.stopped or self.faulted or not self.ready(self.sample):
                 raise BridgeError('Trainer physical readiness is unavailable; STOP and explicit restart are required.')
             if op=='trainer_prepare':
@@ -94,7 +118,7 @@ class SpotTrainerBridge(SpotBridge):
                 self.prepared=True
                 description=('CENTER/initial heading captured; LEFT/RIGHT fixed at 0.40 m; Spot native avoidance ON.'
                              if self.layout.native_fixed else 'CENTER/initial heading fixed; LEFT and RIGHT automatically resolved.')
-                return [self.result(request,'Prepared',description),self.state_event(self.sample)]
+                return [self.state_event(self.sample),self.result(request,'Prepared',description)]
             if not self.prepared or self.layout is None:
                 raise BridgeError('Trainer setup has not completed.')
             if op=='trainer_pace':
@@ -103,9 +127,18 @@ class SpotTrainerBridge(SpotBridge):
                 self.pace=msg['preset']  # Applied to future legs; no replacement of in-flight SDK goals.
                 return [self.result(request,'Completed','Pace saved for the next validated leg; held motion remains held.')]
             if op in ('trainer_pause','trainer_skip'):
+                if op=='trainer_pause' and self.holding and self.holding['mode']=='telemetry':
+                    return [self.result(request,'Accepted','Spot is already verifying the interrupted-walk stand.')]
+                if op=='trainer_skip' and self.user_hold_verified() and self.sample['velocity']<=self.profile.stop_velocity_tolerance:
+                    pose=self.check_pose(self.sample)
+                    if not self.layout.inside(self.layout.local(pose)):
+                        raise BridgeError('Measured footprint left the approved envelope.')
+                    self.work=None
+                    self.holding.update(request=request,mode='skip')
+                    return [self.state_event(self.sample),self.hold_result(request,'skip')]
+                self.begin_hold(request,'skip' if op=='trainer_skip' else 'pause')
                 if op=='trainer_skip':
                     self.work=None
-                self.begin_hold(request,'skip' if op=='trainer_skip' else 'pause')
             elif op=='trainer_resume':
                 if not self.held or self.work is None or self.holding is None:
                     raise BridgeError('Resume requires a verified held action.')
@@ -120,12 +153,20 @@ class SpotTrainerBridge(SpotBridge):
                 return self.dispatch_step()
             elif op=='trainer_action':
                 action=msg.get('preset')
-                if self.work or self.holding and not self.held or not admitted(self.trainer,action):
-                    raise BridgeError('Action is unqualified, unavailable or another operation is active.')
-                self.refresh_space(); self.layout.resolve(self.space)
+                if self.work or self.holding and not self.held:
+                    raise BridgeError('Another operation is active.')
+                if not admitted(self.trainer,action):
+                    return [self.unavailable(request,'action_unqualified','This action is unavailable in the reviewed profile.')]
+                self.check_pose(self.sample)
+                if not self.layout.inside(self.layout.local(self.pose(self.sample))):
+                    raise BridgeError('Measured footprint left the approved envelope.')
+                try:
+                    self.refresh_space(); self.layout.resolve(self.space)
+                except (BridgeError,ProfileError):
+                    return [self.unavailable(request,'action_layout','No verified layout is available for this action.')]
                 if action.startswith('walk-'):
                     if not self.at_center():
-                        raise BridgeError('Walking rounds start at fixed CENTER.')
+                        return [self.unavailable(request,'walk_center','Walking rounds start at fixed CENTER. Return to CENTER before starting a new round.')]
                     steps=[('station',s) for _ in range(int(action[-1])) for s in ('LEFT','CENTER','RIGHT','CENTER')]
                 elif action in ('left','center','right'):
                     steps=[('station',action.upper())]
@@ -163,6 +204,9 @@ class SpotTrainerBridge(SpotBridge):
     def pose(sample):
         p=sample['pose']
         return (p.x,p.y,p.rot.to_yaw())
+
+    def unavailable(self, request, code, message):
+        return self.event('result',request=request,result='Unavailable',code=code,message=message)
 
     def check_pose(self,sample):
         pose=self.pose(sample)
@@ -211,11 +255,16 @@ class SpotTrainerBridge(SpotBridge):
     def step_event(self):
         w=self.work
         kind,target=w['steps'][w['index']]
-        station=target if kind=='station' else 'CENTER body routine'
-        route=('the fixed 40 centimetre stations with Spot obstacle avoidance' if self.layout.native_fixed else
-               'the current verified free-space layout')
+        if kind=='station':
+            cue={'LEFT': "Let's head left.", 'CENTER': "Let's come back to the middle.", 'RIGHT': "Let's head right."}[target]
+        elif target[0]<0:
+            cue="Let's lower down."
+        elif target[1]!=0:
+            cue='Here goes a little bow.'
+        else:
+            cue='And back up.'
         return self.event('segment',request=w['request'],preset=str(self.segment_token),result='Waiting',
-            revision=self.layout.revision,message='I will move to '+station+' using '+route+'. You can pause or stop.')
+            revision=self.layout.revision,message=cue)
 
     def dispatch_step(self):
         w=self.work
@@ -252,8 +301,20 @@ class SpotTrainerBridge(SpotBridge):
             w.update(nav_deadline=started+duration,nav_duration=duration,nav_status='pending',nav_blocked=False)
             description=f'Walking to {target}: {distance:.3f} m at {speed:.2f} m/s, deadline {duration:.1f} s.'
         else:
+            height,pitch=target
+            body=self.trainer['body']
+            current_z=self.sample['pose'].z
             try:
                 unknown=self.require_body_clearance(settled=True)
+                if w['stationary_pushup'] and 'pushup_reference_z' not in w:
+                    # SDK targets are relative to nominal stand. Measure this set
+                    # from its own settled neutral height at CENTER. Account for
+                    # both the neutral readback and the last verified return band.
+                    neutral_limit=min(2*body['height_tolerance'], abs(body['lower_height'])/2)
+                    if (not finite(current_z) or abs(current_z-self.baseline_z)>neutral_limit
+                            or abs(self.sample['position'])>self.trainer['tolerance']):
+                        raise TrainerCondition('body_unsettled','Start push-ups from a neutral standing pose at CENTER.')
+                    w['pushup_reference_z']=current_z
             except TrainerCondition as error:
                 # A refused first body segment has sent no body trajectory.
                 # After lowering starts, refusal requires normal verified safing.
@@ -263,26 +324,152 @@ class SpotTrainerBridge(SpotBridge):
                 return [self.event('result',request=w['request'],result='Unavailable',code=error.code,message=str(error))]
             if not self.ready(self.sample):
                 raise TrainerCondition('body_state_expired','Fresh control state expired during the body clearance check.')
-            height,pitch=target; body=self.trainer['body']
             self.actuation_attempted=True
-            w['nav_id']=self.sdk.body(height,pitch,self.sample['pose'].z-self.baseline_z,
+            w['nav_id']=self.sdk.body(height,pitch,current_z-w.get('pushup_reference_z',self.baseline_z),
                 self.sample['position'],body['height_rate'],body['pitch_rate'])
             w['body_started']=True
             description=f'Body target: height offset {height:.3f} m, pitch {pitch:.3f} rad.'
             if w['stationary_pushup']:
                 description+=f' Four-foot contact verified. Allowed {unknown} unknown obstacle cells.'
         w.update(waiting=False,revision=self.layout.revision,stamp=self.sample['stamp'],stable=0,last=self.clock(),started=self.clock())
-        return [self.result(w['request'],'Running',description)]
+        events=[self.result(w['request'],'Running',description)]
+        if self.fresh(self.sample):
+            state=self.state_event(self.sample)
+            state['code']='dispatch_sample'
+            events.append(state)
+        return events
 
     def begin_hold(self,request,mode):
         self.actuation_attempted=True; self.held=False
         self.holding={'request':request,'mode':mode,'started':self.clock(),'stamp':self.sample['stamp'],'stable':0}
-        self.sdk.hold(self.sample['pose'].z-self.baseline_z,self.sample['position'])
+        reference_z=self.work.get('pushup_reference_z',self.baseline_z) if self.work else self.baseline_z
+        self.sdk.hold(self.sample['pose'].z-reference_z,self.sample['position'])
+
+    def user_hold_verified(self):
+        return self.held and self.holding and self.holding['mode'] in ('pause','skip')
+
+    def can_stop_delayed_walk(self):
+        w=self.work
+        return (self.layout.native_fixed and self.holding is None and w is not None and not w['waiting']
+                and w['nav_id'] is not None and w['steps'][w['index']][0]=='station'
+                and not self.incoming_stop.is_set() and self.control_conditions(self.sample))
+
+    def stop_delayed_walk(self, error=None):
+        request=self.work['request']
+        # Spot's default stand stops walking without using stale pose targets.
+        try:
+            command=self.sdk.stand()
+        except PollInterrupted:
+            raise
+        except Exception:
+            return self.fail_telemetry_stand('Spot did not acknowledge the interrupted-walk stand command.')
+        acknowledged=self.clock()
+        self.holding=dict(request=request,mode='telemetry',deadline=acknowledged+TELEMETRY_STAND_TIMEOUT,
+                          stamp=self.sample['stamp'],stable=0,command=command,last=acknowledged,sdk_standing=False)
+        self.held=False
+        return [self.event('telemetry_hold',request=request,result='Running',
+                           message='Walking interrupted by a telemetry delay. Checking that Spot is standing.'+
+                           self.telemetry_detail(error))]
+
+    @staticmethod
+    def telemetry_detail(error):
+        service=getattr(error,'telemetry_service','')
+        return ' Delayed SDK read: '+service+'.' if service else ''
+
+    def between_segments(self):
+        return self.holding is None and (self.work is None or self.work['waiting'])
+
+    def can_wait_for_readback(self):
+        return (not self.incoming_stop.is_set() and (self.user_hold_verified() or self.between_segments())
+                and self.sample is not None and self.control_conditions(self.sample)
+                and self.sample['velocity']<=self.profile.stop_velocity_tolerance)
+
+    def stale_stationary_sample(self,sample):
+        age=self.sample_age(sample)
+        return (number(age) and age>self.profile.freshness and self.control_conditions(sample)
+                and number(sample['stamp']) and number(sample['velocity'])
+                and sample['velocity']<=self.profile.stop_velocity_tolerance)
+
+    def defer_segment(self):
+        self.segment_token+=1
+        return [self.step_event(),self.event('telemetry_wait')]
+
+    def hold_result(self,request,mode):
+        message=('Exercise skipped. Spot is holding position. Choose another action or keep talking.' if mode=='skip'
+                 else 'Balanced hold verified. Choose Resume or Skip.')
+        return self.result(request,'Held',message)
+
+    def fail_telemetry_stand(self, message):
+        self.faulted=True; self.prepared=False; self.work=None
+        return [self.event('error',result='Failed',code='telemetry_hold_failed',message=message)]
+
+    def check_telemetry_stand(self, sample=None, snapshot_error=None):
+        from bosdyn.client.exceptions import RetryableRpcError
+        h=self.holding
+        now=self.clock()
+        if now>=h['deadline']:
+            return self.fail_telemetry_stand('Spot did not verify standing after the walking interruption.')
+        try:
+            feedback=self.sdk.feedback(h['command'],timeout=min(.35,h['deadline']-now))
+        except RetryableRpcError:
+            feedback=None
+        if self.clock()>=h['deadline']:
+            return self.fail_telemetry_stand('Spot did not verify standing after the walking interruption.')
+        if feedback and (feedback['failed'] or not self.feedback_fresh(feedback)
+                         or h['sdk_standing'] and not feedback['complete']):
+            return self.fail_telemetry_stand('Spot could not confirm the interrupted-walk stand command.')
+
+        if sample is not None and not self.ready(sample):
+            sample=None  # The measured sample aged while the separate feedback RPC ran.
+        complete=bool(feedback and feedback['complete'])
+        if sample is not None and sample['stamp']>h['stamp'] and self.clock()-h['last']>=self.trainer['stop_interval']:
+            settled=complete and sample['velocity']<=self.profile.stop_velocity_tolerance
+            h.update(stable=h['stable']+1 if settled else 0,stamp=sample['stamp'],last=self.clock())
+        if h['stable']>=self.trainer['stop_samples']:
+            self.held=True
+            h.update(mode='pause',started=self.clock())
+            return [self.state_event(sample),self.event('telemetry_hold',request=h['request'],result='Held',
+                message='Walking paused. Spot is standing. Choose Resume or Skip.')]
+
+        if complete and not h['sdk_standing'] and (sample is None or sample['velocity']<=self.profile.stop_velocity_tolerance):
+            # SDK stand is enough to keep checking readback briefly. It never enables Resume.
+            h['sdk_standing']=True
+            h['deadline']+=TELEMETRY_STAND_READBACK
+            return [self.event('telemetry_hold',request=h['request'],result='Standing',
+                               message='Spot reports standing. Waiting for fresh measured verification.')]
+        return [self.state_event(sample)] if sample is not None else [self.event('telemetry_wait',
+                                                                               message=self.telemetry_detail(snapshot_error).strip())]
 
     def poll(self):
-        if self.trainer is None or not self.prepared or self.stopped or self.stop_action is not None:
+        if self.trainer is None or self.stopped or self.stop_action is not None:
             return super().poll()
-        sample=self.read_sample(); self.sample=sample
+        from bosdyn.client.exceptions import RetryableRpcError
+        if not self.prepared:
+            try:
+                self.require_sdk()
+                sample=self.read_sample()
+                age=self.sample_age(sample)
+                if self.awaiting_startup_stand() and self.control_conditions(sample) and number(age) and age>self.profile.freshness:
+                    return [self.event('telemetry_wait')]
+                return self.poll_sample(sample)
+            except RetryableRpcError as error:
+                if (not self.owned and not self.actuation_attempted) or self.awaiting_startup_stand():
+                    return [self.event('telemetry_wait', message=self.telemetry_detail(error).strip())]
+                raise
+        try:
+            sample=self.read_sample()
+        except RetryableRpcError as error:
+            if self.holding and self.holding['mode']=='telemetry' and self.sdk.control_alive():
+                return self.check_telemetry_stand(snapshot_error=error)
+            if self.can_stop_delayed_walk():
+                return self.stop_delayed_walk(error)
+            if self.sdk.control_alive():
+                return [self.event('telemetry_wait', message=self.telemetry_detail(error).strip())]
+            self.faulted=True; self.prepared=False; self.work=None
+            return [self.event('error',result='Failed',code='telemetry_io',message='Spot telemetry request timed out.')]
+        self.sample=sample
+        if self.can_wait_for_readback() and self.stale_stationary_sample(sample):
+            return [self.event('telemetry_wait')]
         try:
             self.check_pose(sample)
             if not self.ready(sample):
@@ -291,6 +478,8 @@ class SpotTrainerBridge(SpotBridge):
                 raise BridgeError('Measured footprint left the approved envelope. STOP and new setup are required.')
             if self.holding:
                 h=self.holding
+                if h['mode']=='telemetry':
+                    return self.check_telemetry_stand(sample)
                 if self.clock()-h['started']>self.trainer['timeout'] and not self.held:
                     raise BridgeError('Balanced hold was not verified before its deadline.')
                 if sample['stamp']>h['stamp']:
@@ -298,7 +487,7 @@ class SpotTrainerBridge(SpotBridge):
                     h['stamp']=sample['stamp']
                 if self.held and sample['velocity']>self.profile.stop_velocity_tolerance:
                     raise BridgeError('Verified balanced hold was lost.')
-                if h['stable']>=self.trainer['stop_samples']:
+                if not self.held and h['stable']>=self.trainer['stop_samples']:
                     self.held=True
                     if h['mode']=='obstacle' and self.work:
                         try:
@@ -313,7 +502,7 @@ class SpotTrainerBridge(SpotBridge):
                         self.work.update(waiting=True,nav_id=None,started=self.clock())
                         self.segment_token+=1
                         return [self.state_event(sample),self.step_event()]
-                    return [self.state_event(sample),self.result(h['request'],'Held','Fresh measured balanced hold verified; explicit Resume is required.')]
+                    return [self.state_event(sample),self.hold_result(h['request'],h['mode'])]
                 return [self.state_event(sample)]
             w=self.work
             if not w:
@@ -341,10 +530,17 @@ class SpotTrainerBridge(SpotBridge):
                     # settle, and only an explicit Resume can authorize a new goal.
                     self.begin_hold('obstacle-'+str(self.segment_token),'obstacle')
                     return [self.state_event(sample),self.event('held',result='Blocked',message='Route became blocked/unknown; waiting for verified hold. Resume explicitly to resolve a new route.')]
-                feedback=self.sdk.nav_feedback(w['nav_id'])
+                try:
+                    feedback=self.sdk.nav_feedback(w['nav_id'])
+                except RetryableRpcError as error:
+                    if self.can_stop_delayed_walk():
+                        return self.stop_delayed_walk(error)
+                    raise
                 w['nav_status']=feedback.get('status','unknown')
                 description=status()
                 if not self.feedback_fresh(feedback):
+                    if not feedback['failed'] and self.can_stop_delayed_walk():
+                        return self.stop_delayed_walk()
                     raise TrainerCondition('nav_feedback_age',f'Walking feedback is outside the freshness window ({feedback["age_seconds"]:.3f} s). {description}')
                 if feedback['failed']:
                     raise TrainerCondition('nav_sdk_failure',f'Spot rejected or ended the walking command. {description}')
@@ -362,7 +558,7 @@ class SpotTrainerBridge(SpotBridge):
             else:
                 unknown=self.require_body_clearance()
                 feedback=self.sdk.feedback(w['nav_id'])
-                offset=sample['pose'].z-self.baseline_z
+                offset=sample['pose'].z-w.get('pushup_reference_z',self.baseline_z)
                 height_error=abs(offset-target[0])
                 pitch_error=abs(sample['position']-target[1])
                 measured=height_error<=self.trainer['body']['height_tolerance'] and pitch_error<=self.trainer['tolerance']
@@ -392,11 +588,28 @@ class SpotTrainerBridge(SpotBridge):
             self.faulted=True; self.prepared=False; self.work=None
             return [self.event('error',request=request,result='Failed',code=getattr(error,'code','trainer_fault'),message=str(error)+' Verified STOP is required.')]
 
+    def awaiting_startup_stand(self):
+        return (self.active is not None and self.profile is not None and self.owned and self.sdk.control_alive()
+                and self.active['preset']==self.profile.stand_preset
+                and self.clock()-self.active['started']<self.profile.timeout)
+
+    def defer_motion_feedback(self, sample, feedback, action):
+        if self.trainer is None or self.prepared or not self.awaiting_startup_stand() or feedback['failed']:
+            return False
+        if self.fresh(sample) and self.feedback_fresh(feedback):
+            return False
+        action.update(completion_count=0,completion_stamp=sample['stamp'])
+        return True
+
     def state_event(self,sample):
         row=super().state_event(sample)
         if self.trainer is not None:
+            if not self.owned and not self.stopped:
+                row['message']=self.preparation_reason(sample)
             row.update(trainer_ready=self.prepared and not self.faulted and self.ready(sample),held=self.held,
                        revision=self.layout.revision if self.layout else 0)
+            row['trainer_stationary']=(row['trainer_ready'] and self.between_segments() and
+                                       sample['velocity']<=self.profile.stop_velocity_tolerance)
             row['summary']=row['summary'].replace('trainer actions disabled','prepared operator trainer' if self.trainer['operator_trial'] else 'per-action H2 qualification enforced')
             row['summary']=row['summary'].replace('; scope: standard stand only, custom pitch disabled',
                 '; startup: standard stand; trainer body actions use their separate reviewed catalog')

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using RobotHub.Applications.Reachy;
 using RobotHub.Simulation;
 using UnityEngine;
 
@@ -88,6 +89,7 @@ namespace RobotHub
             }
             readonly Func<bool> capturing;
             public readonly List<Transcription> Calls=new List<Transcription>();
+            public readonly List<string> Spoken=new List<string>();
             public int Synthesis;
             public bool Disposed;
             public Audio(Func<bool> capturing) { this.capturing=capturing; }
@@ -98,7 +100,7 @@ namespace RobotHub
                 var call=new Transcription(wav,token,capturing()); Calls.Add(call); return call.Completion.Task;
             }
             public Task<byte[]> Synthesize(string text,CancellationToken token)
-            { Synthesis++; return Task.FromResult(new byte[SpeechPcm.Rate/2]); }
+            { Synthesis++; Spoken.Add(text); return Task.FromResult(new byte[SpeechPcm.Rate/2]); }
             public void Dispose() { Disposed=true; }
         }
         sealed class Trainer : ITrainerProvider
@@ -129,11 +131,17 @@ namespace RobotHub
             public float Now;
             public bool FinishOutput=true;
             readonly GameObject parent;
-            public Fixture()
+            public Fixture(string robot="reachy",bool offerAtStartup=false)
             {
-                var context=new SessionContext("reachy","personal-trainer","automatic-voice-double",Backend.Simulated);
-                Adapter=new Robots.Reachy.ReachySimulation(context); Gate=new CommandGateway(Adapter); Inbox=new ProposalInbox(Gate);
+                var context=new SessionContext(robot,SimulationChecks.ApplicationFor(robot),"automatic-voice-double",Backend.Simulated);
+                Adapter=new SimulationProvider().CreateSimulation(context); Gate=new CommandGateway(Adapter); Inbox=new ProposalInbox(Gate);
                 Dialogue=new FixtureDialogue(Adapter,Gate,Inbox,Trainer); Output=new Output(()=>Now); Audio=new Audio(()=>Input.Capturing);
+                if(robot=="reachy" && !offerAtStartup)
+                {
+                    // The other voice checks attach audio after a text turn.
+                    Require(Dialogue.Submit("no thanks"),"text turn before attaching audio");
+                    Dialogue.Tick(.5);
+                }
                 parent=new GameObject("Automatic voice doubles"); Voice=new SessionVoice(Dialogue,Gate,Audio,parent.transform,Output,Input);
                 Voice.TickAt(0); Voice.SetAutomaticListening(true);
             }
@@ -190,12 +198,80 @@ namespace RobotHub
         public static void Run()
         {
             NaturalTurnAndEchoGate();
+            SpotLeadsWarmup();
+            ReachyOffersDeskBreak();
             SpeechPausesMovement();
             CaptureAndTranscriptCancellation();
             LimitAndInputRetry();
             DisableVoiceOwnership();
             ReadyStartup();
             Debug.Log("HUB_AUTOMATIC_VOICE_SESSION_PASS: ready startup for both modules, passive half-duplex capture, silence-ended WAV ownership, output echo-tail, paused movement, revision/stop isolation and voice-off provider/device cleanup; injected doubles only.");
+        }
+        static void ReachyOffersDeskBreak()
+        {
+            foreach(string answer in new[]{"Yes, please.","Not now.","late answer","stop"})
+            using(var f=new Fixture(offerAtStartup:true))
+            {
+                f.Until(()=>f.Audio.Spoken.Count==1 && f.Voice.Listening,"Reachy did not offer a desk break on voice startup");
+                Require(f.Audio.Spoken[0]==ReachyMicroBreakCatalog.StartupGreeting && f.Adapter.Phase==ActionPhase.None && f.Adapter.MotionValue==0,
+                    "Reachy started moving before a reply");
+                if(answer=="late answer") f.Step(46);
+                f.Feed(Samples(.3,true)); f.Feed(Samples(.84,false));
+                Require(f.Audio.Calls.Count==1,"Reachy did not hear the answer to its desk break offer");
+                f.Audio.Calls[0].Completion.SetResult(answer=="late answer" ? "Yes, please." : answer);
+                f.Step();
+                f.Until(()=>!f.Dialogue.Busy,"Reachy did not finish the desk break turn", 1800);
+                if(answer=="Yes, please.")
+                {
+                    var outcome=f.Dialogue.Conversation.Snapshot().LastMotion;
+                    var plan=ReachyMicroBreakCatalog.Find(ReachyMicroBreakCatalog.Id);
+                    Require(outcome?.Action=="run_micro_break" && outcome.RoutineId==plan.Id && outcome.Outcome==ConversationOutcome.Completed &&
+                        plan.Steps.All(step=>f.Audio.Spoken.Contains(step.Announcement)) && f.Trainer.Calls.Count==0,
+                        "Reachy's accepted desk break did not run all three authored movements locally");
+                }
+                else
+                {
+                    Require(f.Adapter.MotionValue==0 && f.Trainer.Calls.Count==0,"a cancelled, declined or expired desk break started motion");
+                    if(answer=="stop") Require(f.Gate.Token.IsCancellationRequested,"the offer intercepted priority STOP");
+                    else Require(f.Dialogue.Conversation.Snapshot().LastMotion==null,"a declined or expired offer produced a movement");
+                }
+                Require(f.Audio.Spoken.Count(line=>line==ReachyMicroBreakCatalog.StartupGreeting)==1,"Reachy repeated its opening offer");
+            }
+        }
+        static void SpotLeadsWarmup()
+        {
+            foreach(bool interrupt in new[]{false,true})
+            using(var f=new Fixture("spot"))
+            {
+                var spot=(Robots.Spot.SpotSimulation)f.Adapter;
+                f.Until(()=>f.Audio.Spoken.Count==1 && f.Voice.Listening,"Spot did not offer a warm-up on voice startup");
+                Require(f.Audio.Spoken[0].Contains("Let's warm up with a lap and one push-up.") && spot.MotionValue==0 && spot.Phase==ActionPhase.None,
+                    "Spot moved before the user answered its offer");
+                f.Feed(Samples(.3,true)); f.Feed(Samples(.84,false));
+                Require(f.Audio.Calls.Count==1,"Spot did not capture the warm-up answer");
+                f.Audio.Calls[0].Completion.SetResult("Yes, please.");
+                f.Until(()=>f.Dialogue.Stage==FixtureStage.CoachingBreak && f.Voice.Listening,"Spot did not finish and announce the first lap",1400);
+                Require(spot.CompletedRounds==1 && spot.CompletedRepetitions==0 && spot.Station=="CENTER","Spot warm-up step order");
+                if(interrupt)
+                {
+                    f.Feed(Samples(.3,true)); f.Feed(Samples(.84,false));
+                    Require(f.Audio.Calls.Count==2,"Spot did not hear the interruption between exercises");
+                    f.Audio.Calls[1].Completion.SetResult("Not now.");
+                    f.Steps(500);
+                    Require(!f.Dialogue.Busy && spot.CompletedRepetitions==0,"Spot continued after the user spoke in the break");
+                }
+                else
+                {
+                    f.Until(()=>!f.Dialogue.Busy,"Spot did not continue its own warm-up",900);
+                    var last=f.Dialogue.Conversation.Snapshot().LastMotion;
+                    Require(spot.CompletedRepetitions==1 && last.User==null && last.Action=="demonstrate_pushups" && last.Outcome==ConversationOutcome.Completed &&
+                        f.Trainer.Calls.Count==0 && f.Audio.Spoken.Last()=="That's it. How did that feel?", "Spot did not finish its authored coaching sequence");
+                    Require(f.Audio.Spoken.Contains("Let's do one push-up.") && f.Audio.Spoken.Contains("Let's head left."),
+                        "Spot did not use the shared movement cues");
+                }
+                Require(f.Audio.Spoken.All(line=>!line.Contains("simulation") && !line.Contains("preview") && !line.Contains("adapter")),
+                    "Spot spoke system wording during the warm-up");
+            }
         }
         static void NaturalTurnAndEchoGate()
         {
@@ -301,6 +377,8 @@ namespace RobotHub
                 var context=new SessionContext("reachy","personal-trainer","disable-automatic-voice",Backend.Simulated);
                 using(var session=new SimulationSession(new SimulationProvider(),context,trainer))
                 {
+                    Require(session.Dialogue.Submit("no thanks"),"text turn before enabling voice for device ownership checks");
+                    session.Step(.5);
                     session.EnableVoice(audio,true,output,input); var voice=session.Voice; voice.TickAt(0);
                     Action tick=()=> { now+=.02f; voice.TickAt(now); session.Step(.02); };
                     tick(); var oldCapture=input.Callback(); Task speech=null;
@@ -351,6 +429,12 @@ namespace RobotHub
                 if(ready) {
                     session.Voice.TickAt(0);
                     Require(input.Capturing && audio.Calls.Count==0,"hardware ready voice did not listen passively");
+                    if(session.Context.RobotId=="reachy")
+                    {
+                        session.Dialogue.Tick(0);
+                        Require(audio.Spoken.SequenceEqual(new[]{ReachyMicroBreakCatalog.StartupGreeting}) && session.TrainerAdapter.State==ActivityState.Idle,
+                            "ready Reachy hardware did not offer the desk break while idle");
+                    }
                     settings.SaveVoiceEnabled(false);session.DisableVoice();
                     Require(!input.Capturing && !AutomaticVoiceStartup.Start(session,settings,true,true,()=>audio,output,input),"hardware voice Off did not persist");
                 } else { input.Dispose();output.Dispose();audio.Dispose(); }
@@ -361,6 +445,26 @@ namespace RobotHub
                     Path.GetFileName(absolute).StartsWith("robot-hub-auto-start-"),"P09 voice cleanup escaped temporary directory");
                 if(Directory.Exists(absolute)) Directory.Delete(absolute,true);
             }
+        }
+        internal static void CheckSpotAudioFailure(ITrainerRuntime session)
+        {
+            var input=new Input(); var output=new Output(()=>0); var audio=new Audio(()=>input.Capturing);
+            session.EnableVoice(audio,false,output,input);
+            var voice=session.Voice;
+            Require(voice!=null,"Spot audio timeout test requires ready voice");
+            voice.TickAt(0);
+            var wav=SpeechPcm.Wav(Samples(.4,true),SpeechPcm.Rate);
+            Require(voice.SubmitWav(wav) && audio.Calls.Count==1,"Spot audio timeout setup");
+            voice.TickAt(36);
+            Require(voice.Closed && !session.Gateway.Token.IsCancellationRequested &&
+                session.TrainerAdapter.Accepting && audio.Calls[0].Token.IsCancellationRequested,
+                "a Spot audio timeout stopped the trainer or left audio in flight");
+            audio.Calls[0].Completion.TrySetResult("walk one round");
+            Require(session.Dialogue.Submit("hello"),"Spot text unavailable after audio timeout");
+            session.Dialogue.Tick(.5);
+            Require(session.Dialogue.Stage==FixtureStage.Completed && session.TrainerAdapter.State==ActivityState.Idle,
+                "late Spot transcription dispatched work or text stopped replying");
+            session.DisableVoice();
         }
         static void ReadyStartup()
         {

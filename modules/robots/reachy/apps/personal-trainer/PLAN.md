@@ -1,5 +1,11 @@
 # Reachy → Personal Trainer Software
 
+2026-11-27 startup invitation. Reachy greets the user once when automatic
+voice is ready and offers the three-movement desk break. Accept the invitation
+or ask Reachy to lead to start the existing routine. Declining returns to
+conversation. The same opening applies in both backends.
+[Verification](../../../../../docs/status/WORK_LOG.md#2026-11-27--reachy-startup-invitation).
+
 2026-11-26: Reachy can occasionally offer a brief movement or short break
 when live conversation drifts. The trainer answers the current topic
 first, then can append a single speech-only offer after a random interval

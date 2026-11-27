@@ -15,36 +15,39 @@ namespace RobotHub
         {
             if(hardwareConnection.trainer==null) hardwareConnection.trainer=new HardwareTrainerProfile();
             var trainer=hardwareConnection.trainer;
-            GUILayout.Label("Hardware trainer · prepared operator trial / qualified actions",body);
-            if(lastHardwareFailureRobot==hardwareRobot && !string.IsNullOrEmpty(lastHardwareFailure))
-                GUILayout.Label("Previous hardware failure: "+lastHardwareFailure,body);
-            if(hardwareRobot=="spot") GUILayout.Label(trainer.FixedSpotStations ?
-                "Start here as CENTER. LEFT and RIGHT stay 40 cm on the initial sides. Spot obstacle avoidance is on. Walking uses no Hub grid check." :
-                "Place Spot at CENTER facing the intended forward direction. LEFT and RIGHT are discovered automatically; no coordinate or map entry.",body);
-            if(hardwareRobot=="spot" && trainer.AllowsUnknownPushupCells)
-                GUILayout.Label("Operator push-ups allow unknown obstacle cells. Spot must be at CENTER with four feet supported and no detected obstacle in the clearance area.",body);
-            if(hardwareRobot=="reachy" && trainer.AllowsSpeechGestures)
-                GUILayout.Label("Speech gestures are enabled. Reachy starts them from its calibrated resting pose while speaking.",body);
-            if(hardwareRobot=="reachy" && trainer.operator_trial && !trainer.Matches(hardwareRobot,hardwareConnection.profile,out _))
-                GUILayout.Label("Start uses the built-in Reachy 2023 arm profile and enables speech gestures.",body);
-            else if(trainer.Matches(hardwareRobot,hardwareConnection.profile,out var reason))
-                GUILayout.Label(trainer.operator_trial ? "Saved operator profile ready for automatic checks. Physical acceptance remains open." : "Participant profile: only actions accepted for this exact configuration are available.",body);
-            else GUILayout.Label(reason,body);
+            PageHeading("Hardware trainer");
+            string spotSetup = hardwareRobot != "spot" ? null :
+                "Place Spot at the intended CENTER facing forward. Start checks the saved connection, prepares Spot to stand and captures the starting pose.";
+            bool profileMatches = trainer.Matches(hardwareRobot, hardwareConnection.profile, out var reason);
+            string profile = profileMatches ? (trainer.operator_trial
+                ? "Saved operator profile ready for automatic checks. Physical acceptance remains open."
+                : "Participant profile: only actions accepted for this exact configuration are available.")
+                : hardwareRobot == "reachy" && trainer.operator_trial
+                    ? "Start uses the built-in Reachy 2023 arm profile and enables speech gestures." : reason;
+            StatusPanel(ref statusScroll, Lines(profile,
+                lastHardwareFailureRobot == hardwareRobot && !string.IsNullOrEmpty(lastHardwareFailure) ? lastHardwareFailure : null,
+                spotSetup,
+                hardwareRobot == "reachy" && trainer.AllowsSpeechGestures ? "Speech gestures are enabled. Reachy starts them from its calibrated resting pose while speaking." : null,
+                navigation.Readiness), 132);
             GUI.enabled=!Testing && !regressionMode && !isolatedSettings;
             if(hardwareRobot=="reachy") {
-                useReachyAudio=GUILayout.Toggle(useReachyAudio,"Use Reachy's microphone and speaker");
+                useReachyAudio=CheckBox(useReachyAudio,"Use Reachy's microphone and speaker");
                 if(useReachyAudio) {
                     hardwareConnection.username=HardwareField("Reachy SSH username",string.IsNullOrEmpty(hardwareConnection.username) ? "reachy" : hardwareConnection.username);
                     GUILayout.Label("SSH password (blank uses saved password or SSH key)",body);
-                    robotPassword=GUILayout.PasswordField(robotPassword,'*',4096,GUILayout.Height(28));
+                    robotPassword=PasswordField(robotPassword);
                 }
             }
-            if(GUILayout.Button("Start hardware trainer",button)) StartHardwareTrainer();
+            if(ActionButton("Start hardware trainer", style: primaryButton)) StartHardwareTrainer();
             GUI.enabled=true;
-            showTrainerPreparation=GUILayout.Toggle(showTrainerPreparation,"Prepare / repair saved trainer profile");
+            showTrainerPreparation=CheckBox(showTrainerPreparation,"Prepare / repair saved trainer profile");
             if(!showTrainerPreparation) return;
+            if(hardwareRobot=="spot" && trainer.FixedSpotStations)
+                GUILayout.Label("LEFT and RIGHT stay 40 cm from CENTER on the initial sides. Spot uses native obstacle avoidance while walking.", body);
+            if(hardwareRobot=="spot" && trainer.AllowsUnknownPushupCells)
+                GUILayout.Label("Operator push-ups allow unknown obstacle cells with a fresh grid, four-foot support at CENTER and no detected obstacle in the clearance area.", body);
             GUILayout.Label("Prepare once for this robot and operating context. Review calibrated values and the independent shutdown. Reusing unchanged settings requires no repeated approval. Review does not award H2 acceptance.",body);
-            if(GUILayout.Button(hardwareRobot=="spot" ? "Load fixed 40 cm trainer configuration" : "Load trainer configuration draft",button)) {
+            if(ActionButton(hardwareRobot=="spot" ? "Load fixed 40 cm trainer configuration" : "Load trainer configuration draft")) {
                 try {
                     string path=Path.Combine(Path.GetDirectoryName(Application.dataPath),"HardwareBridges","trainer-"+hardwareRobot+".example.json");
                     trainer.configuration_json=File.ReadAllText(path).Replace("__EXPECTED_VERSION__",hardwareConnection.profile.expected_version)
@@ -55,14 +58,14 @@ namespace RobotHub
                 "Spot: built-in station/body values are proposed operator-trial policies to qualify, not measured hardware limits. CENTER/side coordinates are never entered here.",body);
             if(hardwareRobot=="reachy")
                 GUILayout.Label("Set \"speech_gestures\": true in the configuration below to include speech gestures in the reviewed profile.",body);
-            trainer.configuration_json=GUILayout.TextArea(trainer.configuration_json ?? "",20000,GUILayout.Height(240));
-            trainer.operator_trial=GUILayout.Toggle(trainer.operator_trial,"Operator trial (does not require prior H2 pass; no participant acceptance awarded)");
-            if(GUILayout.Button("Save reviewed trainer configuration on this device",button)) {
+            trainer.configuration_json=GUILayout.TextArea(trainer.configuration_json ?? "",20000,textArea,GUILayout.Width(contentWidth),GUILayout.Height(240));
+            trainer.operator_trial=CheckBox(trainer.operator_trial,"Operator trial (does not require prior H2 pass; no participant acceptance awarded)");
+            if(ActionButton("Save reviewed trainer configuration on this device")) {
                 trainer.Review(hardwareConnection.profile);
                 if(hardwareSettings.Save(hardwareRobot,hardwareConnection,robotPassword)) robotPassword="";
             }
         }
-        void StartHardwareTrainer()
+        void StartHardwareTrainer(bool confirmSpotRestart=false)
         {
             if(Testing || isolatedSettings || regressionMode || !EndSimulation()) return;
             LoadHardwareSettings();
@@ -91,7 +94,7 @@ namespace RobotHub
                     Path.Combine(ProviderSettings.DefaultRoot,"Hardware","reachy-audio-known-hosts")) : null;
                 try {
                     if(!coordinator.Start(()=>new HardwareTrainerSession(context,config,new HardwareProcessTransport(script),()=>Time.realtimeSinceStartupAsDouble,
-                        liveProvider ? new OpenAiTrainerProvider(providerSettings.Credential,preference.model) : null,evidence) { ReachyAudio=devices })) { sessionError=coordinator.Error; return; }
+                        liveProvider ? new OpenAiTrainerProvider(providerSettings.Credential,preference.model) : null,evidence,confirmSpotRestart) { ReachyAudio=devices })) { sessionError=coordinator.Error; return; }
                     hardwareTrainer.Start(provider.RequiresCredentials ? config.username : null,provider.RequiresCredentials ? secret : null);
                 }
                 finally { robotPassword=""; }
@@ -101,44 +104,64 @@ namespace RobotHub
         void DrawHardwareTrainer()
         {
             var trainer=hardwareTrainer;
-            GUILayout.BeginArea(new Rect(36,24,Screen.width-72,Screen.height-48));
-            GUILayout.Label(navigation.Robot.Name+" hardware trainer",subtitle);
-            GUILayout.Label(navigation.Application.Name+" · "+trainer.Context.InstanceId+" · Hardware · "+(liveProvider ? "OpenAI" : "Local fixture")+
-                (trainer.Adapter.OperatorTrial ? " · Operator trial" : " · Per-action H2 qualification"),body);
-            if(trainer.Context.RobotId=="reachy") GUILayout.Label(trainer.ReachyAudio==null ? "Audio · Computer" : "Audio · Reachy",body);
-            GUI.backgroundColor=new Color(.8f,.2f,.18f);
-            if(GUILayout.Button(coordinator.Closing ? "STOP / Retry verified cleanup" : "STOP / End trainer",button)) {
+            BeginPanel(PageRect(1000));
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(navigation.Robot.Name+" hardware trainer",title);
+            GUILayout.FlexibleSpace();
+            if(ActionButton(coordinator.Closing ? "STOP / Retry verified cleanup" : "STOP / End trainer", 246, stopButton, 44)) {
+                trainer.Adapter.CancelAutomaticReconnect();
                 if(coordinator.Closing) trainer.Adapter.RetryCleanup();
                 EndSimulation();
             }
-            GUI.backgroundColor=new Color(.20f,.33f,.43f);
+            GUILayout.EndHorizontal();
             if(hardwareTrainer==null) { GUILayout.EndArea(); return; }
-            scroll=GUILayout.BeginScrollView(scroll);
-            GUILayout.Label(trainer.Adapter.Stage,subtitle);
-            GUILayout.Label(trainer.Adapter.Summary,body);
-            if(!string.IsNullOrEmpty(trainer.Adapter.NetworkStatus)) GUILayout.Label(trainer.Adapter.NetworkStatus,body);
-            GUILayout.Label(trainer.Adapter.Failure ?? trainer.Adapter.Feedback,body);
-            if(!string.IsNullOrEmpty(trainer.Adapter.StopDetail)) GUILayout.Label(trainer.Adapter.StopDetail,body);
-            if(sessionError!=null) GUILayout.Label(sessionError,body);
-            if(trainer.Dialogue!=null) {
-                GUI.enabled=!coordinator.Closing && trainer.Adapter.Accepting;
-                GUILayout.BeginHorizontal();
-                if(GUILayout.Button("Pause",button)) trainer.Dialogue.Control("pause");
-                if(GUILayout.Button("Resume",button)) trainer.Dialogue.Control("resume");
-                if(GUILayout.Button("Skip",button)) trainer.Dialogue.Control("skip");
-                GUILayout.EndHorizontal();
-                if(GUILayout.Button("Just talk",button)) trainer.Dialogue.Submit("just talk");
-                GUILayout.Label(trainer.Dialogue.Message,body);
-                GUILayout.Label(trainer.Gateway.RoutineMessage,body);
-                fixtureInput=GUILayout.TextField(fixtureInput,512);
-                GUI.enabled=GUI.enabled && trainer.Dialogue.CanSubmit && trainer.Voice?.InputBusy!=true;
-                if(GUILayout.Button("Send",button)) { trainer.Dialogue.Submit(fixtureInput); fixtureInput=""; }
+            StatusPanel(ref contextScroll, Lines(navigation.Application.Name + " · Hardware · " + (liveProvider ? "OpenAI" : "Local fixture") +
+                (trainer.Adapter.OperatorTrial ? " · Operator trial" : " · Per-action H2 qualification"),
+                "Robot instance: " + trainer.Context.InstanceId,
+                trainer.Context.RobotId == "reachy" ? (trainer.ReachyAudio == null ? "Audio · Computer" : "Audio · Reachy") : null), 74);
+            GUILayout.Space(12);
+            BeginPageScroll();
+            PageHeading("Session status");
+            StatusPanel(ref statusScroll, Lines(trainer.Adapter.Stage, trainer.Adapter.Failure ??
+                (trainer.Adapter.WaitingForSpotTelemetry ? "Movement is waiting for fresh Spot telemetry." : trainer.Adapter.Feedback),
+                trainer.Adapter.AwaitingRestartConfirmation ? lastHardwareFailure : null,
+                trainer.Adapter.StopDetail, sessionError, trainer.Adapter.Summary, trainer.Adapter.NetworkStatus), 140);
+            if(trainer.Adapter.AwaitingRestartConfirmation) {
+                GUI.enabled=trainer.Adapter.CanConfirmRestart;
+                if(ActionButton("Restart hardware trainer", style: primaryButton)) trainer.Adapter.ConfirmRestart();
                 GUI.enabled=true;
+            }
+            if(trainer.Dialogue!=null && !coordinator.Closing && !trainer.Adapter.EndRequested) {
+                GUILayout.Space(12);
+                PageHeading("Trainer dialogue");
+                GUI.enabled=!coordinator.Closing && trainer.Adapter.Accepting;
+                DrawTrainerControls(trainer);
+                if(trainer.Adapter.ActionUnavailableCode=="walk_center") {
+                    GUI.enabled=trainer.Adapter.Accepting && !trainer.Dialogue.Busy && trainer.Voice?.InputBusy!=true;
+                    if(ActionButton("Return to CENTER")) trainer.Gateway.Submit(trainer.Gateway.Proposal("center"));
+                    GUI.enabled=trainer.Adapter.Accepting;
+                }
+                StatusPanel(ref dialogueScroll, Lines(trainer.Dialogue.Message, trainer.Gateway.RoutineMessage), 98);
+                GUILayout.BeginHorizontal();
+                fixtureInput=TextField(fixtureInput,512,Mathf.Min(FormWidth, contentWidth - 90));
+                GUI.enabled=GUI.enabled && trainer.Dialogue.CanSubmit && trainer.Voice?.InputBusy!=true;
+                if(ActionButton("Send", style: primaryButton)) { trainer.Dialogue.Submit(fixtureInput); fixtureInput=""; }
+                GUI.enabled=true;
+                GUILayout.EndHorizontal();
                 if(!coordinator.Closing) DrawVoice(trainer);
             }
-            if(GUILayout.Button("End trainer and return to library",button) && EndSimulation()) navigation.Back();
-            if(GUILayout.Button("End trainer and change robot",button) && EndSimulation()) navigation.ChangeRobot();
-            GUILayout.EndScrollView(); GUILayout.EndArea();
+            GUILayout.Space(12);
+            GUILayout.BeginHorizontal();
+            if(ActionButton("End trainer and return to library")) {
+                trainer.Adapter.CancelAutomaticReconnect();
+                if(EndSimulation()) navigation.Back();
+            }
+            if(ActionButton("End trainer and change robot")) {
+                trainer.Adapter.CancelAutomaticReconnect();
+                if(EndSimulation()) navigation.ChangeRobot();
+            }
+            GUILayout.EndHorizontal();
+            EndPageScroll(); GUILayout.EndArea();
         }
     }
 }

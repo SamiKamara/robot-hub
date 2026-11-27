@@ -1,5 +1,60 @@
 # Spot → Exercise Trainer Software
 
+2026-11-27 offline resilience. A round refused outside CENTER leaves the
+trainer and conversation available. **Return to CENTER** uses the same
+announced and measured station path. Voice failures can leave text controls
+available. Clear pre-release delays retry only after fresh safe-stop evidence.
+[Verification](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-trainer-offline-resilience).
+
+2026-11-27 stand feedback. After the interruption stand is acknowledged,
+query the command's standing feedback separately if snapshots are delayed.
+Confirmed SDK standing can extend the measured-verification wait once.
+**Resume** still requires measured hold.
+[Evidence](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-independent-stand-feedback).
+
+2026-11-27 active walking interruption. A missed telemetry snapshot during
+native fixed-station walking can request standard stand. A fresh verified
+hold enables **Resume** or **Skip**. An unverified stand uses normal STOP and
+the read-only restart workflow.
+[Evidence](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-walking-stand-on-telemetry-delay).
+
+2026-11-27 walking telemetry. If a snapshot is late while Spot is verified
+stationary and the next segment is pending, wait and replay the movement cue
+when fresh telemetry returns. Active walking still uses its original
+freshness deadline. [Evidence](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-walking-telemetry).
+
+2026-11-27 push-up measurement. At the first lowering, record the reviewed
+stationary set's current, settled neutral height at CENTER. Use that height
+for each lowering and return. Retain the 5 cm request, the 10 mm measured
+tolerance and clearance checks. A body deadline opens the normal confirmed
+restart path after verified shutdown.
+[Evidence](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-push-up-height-reference).
+
+2026-11-27 telemetry recovery. A short delay during a verified pause or skip
+hold preserves the conversation. If a delay ends the session, verified STOP
+and lease return allow Hub to reconnect read-only. Select **Restart hardware
+trainer** to prepare the new session from its intended CENTER.
+[Diagnosis and verification](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-held-telemetry-and-reconnect).
+
+2026-11-27 hardware startup. Place Spot at the intended CENTER facing forward
+and select **Hardware → Start hardware trainer**. The trainer reuses the saved
+profile and Manual Control's reviewed software E-stop preparation, verifies
+standard stand, and captures CENTER automatically.
+[Diagnosis and verification](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-one-click-hardware-start).
+
+2026-11-27 partner wording. Spot uses “Let’s take a lap” and “Let’s do one
+push-up” to invite activity. Prompts and authored cues use this style in both
+backends. Completion feedback describes Spot’s own movement.
+[Verification](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-partner-wording).
+
+2026-11-27 coach-led warm-up. In a ready voice session Spot greets the person
+and offers a lap followed by one push-up demonstration. The person can accept
+or ask Spot to lead. Spot starts the demonstration after a confirmed lap and
+a short listening pause. Speaking during that pause cancels the continuation.
+Spot uses the same conversational cues in both backends, and the screen shows
+the selected mode and technical diagnostics.
+[Verification](../../../../../docs/status/WORK_LOG.md#2026-11-27--spot-coach-led-warm-up).
+
 2026-11-26 owner-requested motion update. The prepared hardware trainer
 starts at the normal 0.15 m/s pace and can select 0.08 m/s slow for
 subsequent legs. A profile with no startup pace retains the slow default.

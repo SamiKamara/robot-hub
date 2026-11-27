@@ -16,7 +16,7 @@ speech or cloud connection. There is no trainer command gateway in this session.
 | Input | Move | Turn | Other |
 | --- | --- | --- | --- |
 | Keyboard | W/S or Up/Down forward/back, A/D strafe | Q/E or Left/Right | L lock, F stand, V sit, Space or Esc STOP/exit |
-| Xbox / Windows XInput | Left stick | Right stick horizontal | Start lock/unlock, X sit, B stand, Back STOP/exit |
+| Xbox / Windows XInput | Left stick | Right stick horizontal | A Fun Dance V3, B Play dance, Y stand, X sit, Start lock/unlock, Back STOP/exit |
 | Touchscreen | Left on-screen stick | Right on-screen stick | Large buttons for preparation, sit, lock and STOP |
 
 After unlocking or switching input devices during movement, release controls to
@@ -53,6 +53,10 @@ Choreography availability is reported on read-only connect.
 **Fun Dance V3** uses the active movement sequence in the owner's
 `spot_dance_sdk.py.zip` with standard Spot SDK commands. It uses the
 same preparation, verified final stand, lock restoration and priority STOP.
+Xbox A starts Fun Dance V3 and B starts Play dance (owner request 2026-11-18).
+The previous B stand action moves to Y. Dance input requires a new press in the
+focused app after connection, uses the same readiness gate as the screen buttons,
+and never queues a dance while unavailable or already playing. Back takes priority.
 
 See [implementation/source audit](../../../../../docs/architecture/SPOT_MANUAL_CONTROL.md)
 and [test scope/operator checks](../../../../../docs/testing/SPOT_MANUAL_CONTROL_2026-10-25.md).

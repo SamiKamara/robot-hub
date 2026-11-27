@@ -39,6 +39,10 @@ class BridgeError(Exception):
     """A fixed, secret-free public reason."""
 
 
+class ReleaseDeferred(BridgeError):
+    """Pre-release readback failed before ReturnLease was called."""
+
+
 class PollInterrupted(Exception):
     """A queued priority stop preempts additional read RPCs."""
 
@@ -261,18 +265,17 @@ class SpotSDK:
         self.power_client = self.robot.ensure_client(PowerClient.default_service_name)
         # No Lease.take/acquire, E-stop registration/config, power, motion or fault clearing.
 
+    def read_snapshot(self):
+        return (self.read_rpc("identity", self.id_client.get_id),
+                self.read_rpc("state", self.state_client.get_robot_state),
+                self.read_rpc("estop_config", self.estop_client.get_config),
+                self.read_rpc("estop_status", self.estop_client.get_status))
+
     def sample(self):
         from bosdyn import geometry
         from bosdyn.api import estop_pb2, robot_state_pb2
         from bosdyn.client.frame_helpers import get_a_tform_b, ODOM_FRAME_NAME, BODY_FRAME_NAME
-        self.check_stop_pending()
-        ident = self.read_rpc("identity", self.id_client.get_id)  # fresh identity, not cached
-        self.check_stop_pending()
-        state = self.read_rpc("state", self.state_client.get_robot_state)
-        self.check_stop_pending()
-        config = self.read_rpc("estop_config", self.estop_client.get_config)
-        self.check_stop_pending()
-        estop = self.read_rpc("estop_status", self.estop_client.get_status)
+        ident, state, config, estop = self.read_snapshot()
         self.check_stop_pending()
         self.stage("measurement_validation")
         if (not state.HasField("kinematic_state") or
@@ -423,10 +426,10 @@ class SpotSDK:
         if self.network_guard:self.network_guard()
         return self.command_client.robot_command(RobotCommandBuilder.safe_power_off_command(), timeout=RPC_TIMEOUT)
 
-    def feedback(self, command_id, stopping=False):
+    def feedback(self, command_id, stopping=False, *, timeout=RPC_TIMEOUT):
         from bosdyn.api import basic_command_pb2
         self.check_stop_pending()
-        response = self.command_client.robot_command_feedback(command_id, timeout=RPC_TIMEOUT)
+        response = self.command_client.robot_command_feedback(command_id, timeout=timeout)
         if stopping:
             full = response.feedback.full_body_feedback
             status = full.status
@@ -616,6 +619,10 @@ class SpotBridge:
             return self.network_events+[self.event('error',request=request,result='Failed',message=str(error))]
         except StartupError as error:
             return [self.startup_event(error.stage, error.code)]
+        except ReleaseDeferred as error:
+            event=self.result(request, 'Rejected', str(error))
+            event['code']='release_deferred'
+            return [event]
         except BridgeError as error:
             if op == "connect" and self.generation:
                 code = "invalid_measurement" if self.startup_stage == "measurement_validation" else "invalid_configuration"
@@ -676,18 +683,23 @@ class SpotBridge:
                 raise PollInterrupted()
             if self.clock() >= deadline:
                 raise StartupError(self.startup_stage, "startup_timeout")
-            sample = self.read_sample()
-            self.report_startup("measurement_validation")
-            if self.incoming_stop.is_set():
-                raise PollInterrupted()
-            if self.clock() >= deadline:
-                raise StartupError("measurement_validation", "startup_timeout")
-            # Invalid/stale first measurements cannot be presented as a successful
-            # connection. This does not relax any reviewed motion readiness gate.
-            if (not self.fresh(sample) or not sample["time_sync"] or
-                    not isinstance(sample["instance"], str) or not sample["instance"] or
-                    not isinstance(sample["version"], str) or not sample["version"]):
-                raise StartupError("measurement_validation", "invalid_measurement")
+            for attempt in range(3):
+                sample = self.read_sample()
+                self.report_startup("measurement_validation")
+                if self.incoming_stop.is_set():
+                    raise PollInterrupted()
+                if self.clock() >= deadline:
+                    raise StartupError("measurement_validation", "startup_timeout")
+                age = self.sample_age(sample)
+                if (not sample["time_sync"] or not isinstance(sample["instance"], str) or not sample["instance"] or
+                        not isinstance(sample["version"], str) or not sample["version"] or
+                        not all(number(sample[key]) for key in ("stamp", "position", "velocity")) or
+                        not number(age) or age < 0):
+                    raise StartupError("measurement_validation", "invalid_measurement")
+                if self.fresh(sample):
+                    break
+                if attempt == 2:
+                    raise StartupError("measurement_validation", "invalid_measurement")
             self.sample = sample
             event = self.state_event(sample)
             sdk.startup_deadline = None
@@ -741,22 +753,28 @@ class SpotBridge:
         elapsed = self.clock() - sample.get("received_at", self.clock())
         return age + elapsed if number(elapsed) and elapsed >= 0 else float("nan")
 
-    def capability(self, sample):
+    def matching_motion_state(self, sample):
         return bool(self.profile and sample["instance"] == self.profile.expected_serial
                     and sample["version"] == self.profile.expected_version and sample["time_sync"]
                     and sample.get("upright") is True
-                    and self.fresh(sample) and (self.profile.stand_only or
+                    and number(sample["position"]) and (self.profile.stand_only or
                         self.profile.minimum <= sample["position"] <= self.profile.maximum))
+
+    def capability(self, sample):
+        return self.matching_motion_state(sample) and self.fresh(sample)
 
     def can_acquire(self, sample):
         return bool(self.sdk is not None and not self.stopped and not self.faulted and not self.owned
                     and not self.incoming_stop.is_set() and self.capability(sample)
                     and self.estop_ready(sample) and not sample["faulted"])
 
-    def ready(self, sample, powered=True):
-        return bool(self.capability(sample) and self.estop_ready(sample) and not sample["faulted"]
+    def control_conditions(self, sample, powered=True):
+        return bool(self.matching_motion_state(sample) and self.estop_ready(sample) and not sample["faulted"]
                     and (not powered or sample["powered"]) and self.owned and self.sdk.control_alive()
                     and not self.stopped and not self.faulted)
+
+    def ready(self, sample, powered=True):
+        return self.fresh(sample) and self.control_conditions(sample, powered)
 
     def state_event(self, sample):
         self.sequence += 1
@@ -822,7 +840,7 @@ class SpotBridge:
         self.require_sdk()
         if self.stopped or self.faulted or self.owned:
             raise BridgeError("A stopped, failed or owning session cannot acquire new control.")
-        sample = self.read_sample()
+        sample = self.prepare_acquisition(self.read_sample())
         if not self.can_acquire(sample):
             raise BridgeError("Fresh matching identity, reviewed profile and independent E-stop readiness are required.")
         # Mark possible ownership before the compound acquire/keepalive call. If a
@@ -840,6 +858,9 @@ class SpotBridge:
         self.sample = self.read_sample()
         return [self.result(request, "Accepted", "Body lease acquired without takeover; no power or motion command sent."),
                 self.state_event(self.sample)]
+
+    def prepare_acquisition(self, sample):
+        return sample
 
     def can_test_lease_loss(self, sample):
         return bool(not self.actuation_attempted and self.active is None and self.ready(sample, powered=False)
@@ -1067,17 +1088,21 @@ class SpotBridge:
         if self.sdk is None and not self.owned:
             return [self.event("released", request=request, result="Completed", message="Failed read-only startup cleaned; no robot control was acquired.")]
         if self.owned and not self.stop_verified:
-            raise BridgeError("Control cannot be released until fresh SDK/state evidence verifies safing.")
+            raise ReleaseDeferred("Control cannot be released until fresh SDK/state evidence verifies safing.")
         if self.owned:
-            sample = self.read_sample()
-            if self.stop_action.get("passive"):
-                valid = self.passive_safe_sample(sample)
-            else:
-                valid = self.safe_sample(sample, self.sdk.feedback(self.stop_action["id"], stopping=True))
+            from bosdyn.client.exceptions import RetryableRpcError
+            try:
+                sample = self.read_sample()
+                if self.stop_action.get("passive"):
+                    valid = self.passive_safe_sample(sample)
+                else:
+                    valid = self.safe_sample(sample, self.sdk.feedback(self.stop_action["id"], stopping=True))
+            except RetryableRpcError:
+                valid = False
             if not valid or sample["stamp"] <= self.last_stop_stamp:
                 self.stop_verified = False
                 self.stop_count = 0
-                raise BridgeError("Fresh safing state is required immediately before releasing control.")
+                raise ReleaseDeferred("Fresh safing state is required immediately before releasing control.")
             self.sdk.release()  # Failure retains session and possible ownership.
             self.owned = False
         self.sdk.close()

@@ -25,6 +25,7 @@ namespace RobotHub
         readonly ISpeechOutput speaker;
         readonly IAudioInput input;
         readonly ISpeechGestureMotion gestures;
+        readonly bool keepTrainerOnAudioFailure;
         bool gestureRequested,gestureStarted;
         readonly AutomaticVoicePolicy automatic;
         readonly List<float> recorded=new List<float>();
@@ -100,7 +101,7 @@ namespace RobotHub
         public void DisableStopListening()
         { stopListener?.Dispose(); stopListener=null; StopStatus="Local stop listening is off."; }
         void AudioConfigurationChanged(bool deviceChanged)
-        { if(!closed && deviceChanged) FailAndStop("Audio device changed. Session stopped; verify devices and start a new session."); }
+        { if(!closed && deviceChanged) HandleAudioFailure("Audio device changed."); }
         public bool Recording => manualRecording;
         public bool InputBusy => Recording || automatic.Speaking || transcription!=null;
         public string Status { get; private set; }="Voice ready. Microphone off.";
@@ -113,10 +114,11 @@ namespace RobotHub
             : this(dialogue,gateway,provider,parent,outputDevice,inputDevice,null) { }
 
         internal SessionVoice(FixtureDialogue dialogue,CommandGateway gateway,IAudioProvider provider,Transform parent,ISpeechOutput outputDevice,IAudioInput inputDevice,ISpeechGestureMotion gestures,
-            bool usesWindowsDevices=true)
+            bool usesWindowsDevices=true,bool keepTrainerOnAudioFailure=false)
         {
             this.dialogue=dialogue; this.gateway=gateway; this.provider=provider;
             this.gestures=gestures;
+            this.keepTrainerOnAudioFailure=keepTrainerOnAudioFailure;
             UsesWindowsDevices=usesWindowsDevices;
             root=new GameObject("Session voice"); root.transform.SetParent(parent);
             speaker=outputDevice ?? new WindowsSpeechOutput();
@@ -181,6 +183,11 @@ namespace RobotHub
         }
         public void DiscardRecording()
         { if(!Recording) return; ReleaseRecording(); Status="Recording discarded. Nothing sent."; }
+        internal void SuspendForTelemetry()
+        {
+            DiscardRecording();
+            SuspendInput(Now);
+        }
         void ReleaseRecording()
         {
             if(!manualRecording) return;
@@ -223,13 +230,13 @@ namespace RobotHub
             {
                 healthCheck=now+.25f;
                 if(speaker.SelectedId!=null && !speaker.Available)
-                { FailAndStop("Selected output disconnected or unavailable. Session stopped; check devices."); return; }
+                { HandleAudioFailure("Selected output disconnected or unavailable."); return; }
             }
             TickInput(now);
             if(transcription!=null)
             {
                 if(!transcription.IsCompleted)
-                { if(Now-operationStart>35) FailAndStop("Transcription timed out. Session stopped."); return; }
+                { if(Now-operationStart>35) HandleAudioFailure("Transcription timed out."); return; }
                 var task=transcription; transcription=null;
                 ClearSubmittedAudio();
                 LastTranscriptionSeconds=Now-operationStart;
@@ -363,8 +370,16 @@ namespace RobotHub
             synthesis=null; ReleaseOutput(); playback?.TrySetException(new InvalidOperationException("Speech output failed.")); playback=null;
             Status="Speech output failed ("+code+"). Read the displayed feedback; pending motion is blocked.";
         }
-        void FailAndStop(string status)
+        void HandleAudioFailure(string reason)
         {
+            if(keepTrainerOnAudioFailure) {
+                if(gateway.Executing) dialogue.Control("pause");
+                Close();
+                dialogue.AttachSpeech(null);
+                Status=reason+" Voice is off. Text controls remain available.";
+                return;
+            }
+            string status=reason+" Session stopped. Check audio devices before restarting.";
             StopReason=status;
             gateway.Stop();
             Status=status;

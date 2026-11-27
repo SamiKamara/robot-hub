@@ -30,3 +30,9 @@ Prepare action may create the Hub software endpoint. A battery firmware-update
 maintenance warning alone is advisory; preserve native motor-start admission,
 low-charge faults and other/critical faults.
 Document physical checks separately from software/SDK-double results.
+
+Owner request 2026-11-18: Xbox A starts Fun Dance V3 and B starts Play dance
+through the same prepared-session admission as the screen buttons. Y replaces
+the former B stand binding. Require a fresh focused press; do not replay held
+buttons on connection/reconnection, readiness changes or dance completion.
+Back STOP retains priority over simultaneous dance input.

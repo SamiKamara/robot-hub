@@ -38,6 +38,7 @@ namespace RobotHub.Robots.Spot
     // Windows XInput avoids importing Revola's licensed Rewired/Steam packages.
     public static class XboxInput
     {
+        public const ushort Start=0x10, Back=0x20, A=0x1000, B=0x2000, X=0x4000, Y=0x8000;
         [StructLayout(LayoutKind.Sequential)] struct Pad { public ushort buttons;public byte lt,rt;public short lx,ly,rx,ry; }
         [StructLayout(LayoutKind.Sequential)] struct State { public uint packet;public Pad pad; }
         [DllImport("xinput1_4.dll")] static extern uint XInputGetState(uint index,out State state);

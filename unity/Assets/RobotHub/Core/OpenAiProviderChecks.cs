@@ -27,7 +27,7 @@ namespace RobotHub
                 RequestValid=request.RequestUri.AbsoluteUri=="https://api.openai.com/v1/responses" &&
                     request.Headers.Authorization.Scheme=="Bearer" && request.Headers.Authorization.Parameter=="test-key" &&
                     body.Contains("\"store\":false") && body.Contains("\"strict\":true") && body.Contains("json_schema") && body.Contains("\"minLength\":1") && body.Contains("\"maxLength\":500") &&
-                    body.Contains("reachy-routines-v12-coaching") && !body.Contains("test-key");
+                    body.Contains("reachy-routines-v13-coaching") && !body.Contains("test-key");
                 return new HttpResponseMessage(Status) { Content=new StringContent(Body ?? "ignored") };
             }
         }
@@ -40,7 +40,7 @@ namespace RobotHub
             Check(OpenAiTrainerProvider.FailureCode(new FormatException("sensitive payload"))=="invalid-reply","parser payload leaked");
             var context=new SessionContext("reachy","personal-trainer","local",Backend.Simulated);
             var hardwareContext=new SessionContext("reachy","personal-trainer","local",Backend.Hardware);
-            Check(LocalTrainerProvider.Prompt(hardwareContext).Contains("reachy-hardware-v3-coaching"),"Reachy hardware prompt revision");
+            Check(LocalTrainerProvider.Prompt(hardwareContext).Contains("reachy-hardware-v4-coaching"),"Reachy hardware prompt revision");
             var http=new FakeHttp { Body=Envelope("{\"kind\":\"Action\",\"text\":\"I will show the elbow preview.\",\"action\":\"elbow-preset\"}") };
             using(var provider=new OpenAiTrainerProvider("test-key","test-model",http))
             {
@@ -84,7 +84,7 @@ namespace RobotHub
             selected=OpenAiTrainerProvider.Parse(Envelope("{\"kind\":\"Action\",\"text\":\"A short break.\",\"action\":\"micro-break\"}"),new[]{"micro-break"},context);
             Check(selected.Action=="run_micro_break" && selected.RoutineId==Applications.Reachy.ReachyMicroBreakCatalog.Id,"single catalog routine mapping");
             var spotContext=new SessionContext("spot","exercise-trainer","local",Backend.Simulated);
-            Check(LocalTrainerProvider.Prompt(spotContext).Contains("spot-routines-v11"),"Spot prompt revision");
+            Check(LocalTrainerProvider.Prompt(spotContext).Contains("spot-routines-v13-partner-voice"),"Spot prompt revision");
             for(int n=1;n<=3;n++)
             {
                 string alias="pushups-"+n;
@@ -128,7 +128,7 @@ namespace RobotHub
                     Check(reply.Text == (due ? chat + " " + offer : chat), "invitation did not respect the cadence");
                     if (due)
                     {
-                        Check(offeredOn == 0 && i >= 3 && http.LastRequest.Contains("On this turn you may put one brief"),
+                        Check(offeredOn == 0 && i >= 3 && http.LastRequest.Contains("For an ordinary OffTopic Talk reply on this turn"),
                             "unexpected invitation timing or missing instructions");
                         offeredOn = i;
                     }
@@ -139,13 +139,25 @@ namespace RobotHub
                 var spotMemory = new TrainerConversation(spot);
                 http.Body = Envelope("{\"kind\":\"Talk\",\"text\":\"Hello.\",\"action\":\"\"}");
                 provider.Respond(spot, "Hello", CancellationToken.None, spotMemory.Snapshot()).GetAwaiter().GetResult();
-                Check(!http.LastRequest.Contains("invitation") && !http.LastRequest.Contains("OffTopic"), "Reachy feature reached Spot");
+                Check(!http.LastRequest.Contains("\"invitation\":") && !http.LastRequest.Contains("\"OffTopic\""), "Reachy feature reached Spot");
             }
 
+            var missing = Envelope("{\"kind\":\"Talk\",\"text\":\"That sounds interesting.\",\"action\":\"\",\"topic\":\"OffTopic\",\"invitation\":\"\"}");
+            var fallback = OpenAiTrainerProvider.Parse(missing, Array.Empty<string>(), reachy, true);
+            Check(fallback.Text == "That sounds interesting. If you feel like a quick movement break, I can show you one." &&
+                  fallback.Kind == TrainerReplyKind.Talk && fallback.Action == null, "eligible chat lost its optional coaching offer");
+            Check(OpenAiTrainerProvider.Parse(missing, Array.Empty<string>(), reachy, false).Text == "That sounds interesting.",
+                "missing invitation produced an unscheduled offer");
             var refused = OpenAiTrainerProvider.Parse(
                 Envelope("{\"kind\":\"Talk\",\"text\":\"Sure, we can talk.\",\"action\":\"\",\"topic\":\"OptOut\",\"invitation\":\"Take an exercise break?\"}"),
                 new[] { "elbow-preset" }, reachy, true);
             Check(refused.Text == "Sure, we can talk.", "suggestion attached to an opt-out");
+            var misclassifiedOptOut = OpenAiTrainerProvider.Parse(
+                Envelope("{\"kind\":\"Refuse\",\"text\":\"Unavailable.\",\"action\":\"\",\"topic\":\"OptOut\",\"invitation\":\"Take an exercise break?\"}"),
+                new[] { "elbow-preset" }, reachy, true);
+            Check(misclassifiedOptOut.Kind == TrainerReplyKind.Talk && misclassifiedOptOut.Action == null &&
+                  misclassifiedOptOut.ReachyTopic == ReachyConversationTopic.OptOut &&
+                  misclassifiedOptOut.Text == "Of course. We can just chat.", "model refusal overrode the user's choice to chat");
             bool blocked = false;
             try
             {

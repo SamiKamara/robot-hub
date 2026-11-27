@@ -7,10 +7,57 @@ cells while still rejecting detected obstacles and invalid observations.
 """
 import math
 import time
-from spot_bridge import SpotSDK, BridgeError, RPC_TIMEOUT, seconds
+from spot_bridge import BridgeError, RPC_TIMEOUT, seconds
+from spot_preparation import PreparedSpotSDK
+
+TRAINER_READ_TIMEOUT=.7
 
 
-class TrainerSDK(SpotSDK):
+class TrainerSDK(PreparedSpotSDK):
+    def read_snapshot(self):
+        if self.startup_deadline is not None or not self.prepared_startup:
+            return super().read_snapshot()
+        from bosdyn.client.exceptions import RetryableRpcError, TimedOutError
+
+        # The same four live reads share one short budget. A slow E-stop read
+        # cannot sit behind the full state RPC timeout or block priority STOP.
+        deadline=self.clock()+TRAINER_READ_TIMEOUT
+        reads=(('identity',self.id_client.get_id_async),('robot state',self.state_client.get_robot_state_async),
+               ('E-stop config',self.estop_client.get_config_async),('E-stop status',self.estop_client.get_status_async))
+        pending=[]
+        def timed_out(services):
+            error=TimedOutError(None,'Spot telemetry snapshot deadline expired.')
+            error.telemetry_service=', '.join(services)
+            return error
+        try:
+            for name,read in reads:
+                self.check_stop_pending()
+                remaining=deadline-self.clock()
+                if remaining<=0:
+                    raise timed_out([name])
+                pending.append((name,read(timeout=min(TRAINER_READ_TIMEOUT,remaining))))
+            while not all(future.done() for _,future in pending):
+                self.check_stop_pending()
+                remaining=deadline-self.clock()
+                if remaining<=0:
+                    raise timed_out([name for name,future in pending if not future.done()])
+                self.stop_requested.wait(min(.01,remaining))
+            self.check_stop_pending()
+            replies=[]
+            for name,future in pending:
+                try:
+                    replies.append(future.result())
+                except RetryableRpcError as error:
+                    error.telemetry_service=name
+                    raise
+            if self.clock()>=deadline:
+                raise timed_out(['snapshot deadline'])
+            return tuple(replies)
+        finally:
+            for _,future in pending:
+                if not future.done():
+                    future.cancel()
+
     def local_space(self, freshness, *, stationary_pushup=False):
         import numpy as np
         from bosdyn.api import local_grid_pb2
@@ -140,7 +187,7 @@ class TrainerSDK(SpotSDK):
     def nav_feedback(self, command_id):
         from bosdyn.api import basic_command_pb2
         self.check_stop_pending()
-        r=self.command_client.robot_command_feedback(command_id,timeout=RPC_TIMEOUT)
+        r=self.command_client.robot_command_feedback(command_id,timeout=TRAINER_READ_TIMEOUT)
         f=r.feedback.synchronized_feedback.mobility_command_feedback
         trajectory=basic_command_pb2.SE2TrajectoryCommand.Feedback
         feedback=f.se2_trajectory_feedback

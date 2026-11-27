@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using RobotHub.Simulation;
 using RobotHub.Applications.Spot;
+using RobotHub.Applications.Spot.ExerciseTrainer;
 using UnityEngine;
 
 namespace RobotHub.Robots.Spot
@@ -111,7 +112,7 @@ namespace RobotHub.Robots.Spot
             }
             heldFrom=heldTo=null;
             recoveringBody=BodyOffset!=0;
-            if(recoveringBody) Announce("Returning the simulated robot body to neutral before station travel.");
+            if(recoveringBody) Announce("Let's stand tall first.");
             else AnnounceRouteLeg();
         }
         protected override bool Advance(double seconds)
@@ -159,11 +160,10 @@ namespace RobotHub.Robots.Spot
         }
         void AnnounceBodyStep()
         {
-            Announce(bodyRoutine.IsPushup
-                ? "Demonstrating robot push-up-like repetition "+(CompletedRepetitions+1)+" of "+RequestedRepetitions+": lower and raise the body."
-                : "A brief simulated body celebration at CENTER, then neutral.");
+            Announce(bodyRoutine.IsPushup ? (CompletedRepetitions==0 ? "Let's go down and back up." : "Let's do one more. Down and back up.") :
+                "Here goes a little bow.");
         }
-        void AnnounceRouteLeg() { Announce("Moving to "+route[leg]+" along the configured simulated route."); }
+        void AnnounceRouteLeg() { Announce(SpotTrainerSpeech.Announcement(route[leg].ToLowerInvariant())); }
         bool HasHeldRoute()
         {
             if(heldFrom==null || heldTo==null || !Room.Allows(heldFrom,heldTo) || Position!=heldCoordinate) return false;

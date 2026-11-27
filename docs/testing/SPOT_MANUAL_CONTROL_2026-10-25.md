@@ -1,5 +1,12 @@
 # Spot Manual Control software evidence and device checklist
 
+2026-11-18 extension: Xbox A selects Fun Dance V3, B selects Play dance and Y
+replaces B stand. Desktop artifact `075c49ff…` passed seven updated packaged
+manual cases, Unity contracts and shell smoke. Controller edges/focus/reconnect,
+read-only admission, exclusive playback and Back STOP use the production handler
+with synthetic inputs. Actual Xbox/robot checks remain pending.
+[Exact artifact, commands and Desktop verification](../status/WORK_LOG.md#2026-11-18--spot-xbox-dance-shortcuts).
+
 2026-10-25, `C:/Users/Sami/Desktop/gradu/robot-hub`, Unity 2022.3.62f3.
 Source revision `c34924f1d4157bb83443b4f87bf9b93ac3affe37` plus preserved uncommitted
 P09/Ethernet work and this utility extension. Robot/app: `spot/manual-control`;
@@ -76,7 +83,9 @@ new packaged test was fixed before the accepted build.
 
 - [ ] Xbox device: detect/reconnect the actual Windows XInput controller; verify
   left-stick translation, right-stick yaw, LB release, deadzone, Start lock,
-  X/B posture and Back STOP. Unplug during a prepared low-speed movement and
+  X sit/Y stand, A Fun Dance V3/B Play dance and Back STOP. Verify new presses,
+  no held-button repeat/reconnect action, focus and preparation admission,
+  exclusive playback and Back priority over simultaneous A/B. Unplug during a prepared low-speed movement and
   verify cessation/locking; require neutral/released input on reconnection.
 - [ ] Touchscreen: actual Windows multitouch, two simultaneous independent
   finger IDs, moving either finger beyond its pad, cancellation/release, GUI

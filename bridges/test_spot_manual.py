@@ -9,7 +9,8 @@ from concurrent.futures import Future
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from spot_manual import DANCE_FILE, SpotManualBridge, ManualSDK, ManualPowerRejected, ManualPowerUncertain
+from spot_manual import DANCE_FILE, SpotManualBridge, ManualSDK
+from spot_preparation import StartupPowerRejected, StartupPowerUncertain
 from test_spot_bridge import FakeSDK, stand_only_profile
 
 
@@ -94,7 +95,7 @@ class ManualTests(unittest.TestCase):
     def test_native_power_rejection_resolves_startup_and_allows_verified_cleanup(self):
         self.sdk.data.update(powered=False,power_off=True)
         self.bridge.standing_verified=False
-        self.sdk.power_on=Mock(side_effect=ManualPowerRejected('Spot rejected motor startup: STATUS_ESTOPPED.'))
+        self.sdk.power_on=Mock(side_effect=StartupPowerRejected('Spot rejected motor startup: STATUS_ESTOPPED.'))
         row=self.bridge.handle(self.message('power_on'))[-1]
         self.assertEqual(row['result'],'Failed')
         self.assertIn('STATUS_ESTOPPED',row['message'])
@@ -170,7 +171,7 @@ class ManualTests(unittest.TestCase):
         def recover(profile):
             self.sdk.calls.append('prepare_estop')
             self.sdk.data['estop_endpoints'][0].update(id='renewed',name='Robot Hub Manual Control',age=.01)
-            self.sdk.manual_estop_keepalive=object()
+            self.sdk.prepared_estop_keepalive=object()
             return 'synthetic-config','renewed'
         self.sdk.prepare_estop=Mock(side_effect=recover)
         self.sdk.prepare_estop.assert_not_called()
@@ -349,10 +350,10 @@ class NativeSDKTests(unittest.TestCase):
         sdk=ManualSDK();sdk.power_client=Mock()
         sdk.power_client.power_command.side_effect=EstoppedError(
             power_pb2.PowerCommandResponse(status=power_pb2.STATUS_ESTOPPED),'synthetic-password')
-        with self.assertRaisesRegex(ManualPowerRejected,'^Spot rejected motor startup: STATUS_ESTOPPED\\.$'):
+        with self.assertRaisesRegex(StartupPowerRejected,'^Spot rejected motor startup: STATUS_ESTOPPED\\.$'):
             sdk.power_on()
         sdk.power_client.power_command.side_effect=TimedOutError(None,'synthetic-password')
-        with self.assertRaisesRegex(ManualPowerUncertain,'\\(TimedOutError\\)'):sdk.power_on()
+        with self.assertRaisesRegex(StartupPowerUncertain,'\\(TimedOutError\\)'):sdk.power_on()
 
     def test_software_stop_uses_existing_role_and_retains_native_watchdog(self):
         from bosdyn.api import estop_pb2,robot_state_pb2

@@ -40,9 +40,9 @@ namespace RobotHub
             public readonly HardwareConnection Connection;
             public readonly Transport Bridge = new Transport();
             public readonly HardwareSession Session;
-            public Fixture(string robot, bool reviewed = true, bool powerReviewed = false, bool standOnly = false)
+            public Fixture(string robot, bool reviewed = true, bool powerReviewed = false, bool standOnly = false, bool manual = false)
             {
-                Context = new SessionContext(robot, robot == "reachy" ? "personal-trainer" : "exercise-trainer", "synthetic-instance", Backend.Hardware);
+                Context = new SessionContext(robot, manual ? "manual-control" : robot == "reachy" ? "personal-trainer" : "exercise-trainer", "synthetic-instance", Backend.Hardware);
                 Connection = new HardwareConnection { instance = Context.InstanceId, profile = new HardwareMotionProfile {
                     reviewed = reviewed, identity_reviewed = reviewed, stop_reviewed = reviewed, estop_verified = reviewed,
                     power_on_reviewed = powerReviewed, stand_only = standOnly,
@@ -237,7 +237,43 @@ namespace RobotHub
             CheckH1Trials();
             CheckStandOnly();
             CheckSettings();
+            CheckManualNetworkRecovery();
             Debug.Log("HUB_HARDWARE_SESSION_PASS: synthetic read-only/control ownership, Closing feedback, stop verification and release/exit retention.");
+        }
+        static void CheckManualNetworkRecovery()
+        {
+            var camera=new Fixture("spot",manual:true);camera.StartReady();
+            camera.Session.ManualCamera("frontleft_fisheye_image");
+            string cameraId=camera.Bridge.Last("camera").request;
+            for(int i=0;i<20;i++) camera.Session.ManualCamera("back_fisheye_image");
+            Require(camera.Bridge.Count("camera")==1,"slow optional camera flooded the command queue");
+            camera.Bridge.Incoming.Enqueue(new HardwareEvent {protocol=1,generation=camera.Context.Generation.ToString("N"),
+                kind="camera",request=Guid.NewGuid().ToString("N")});
+            camera.Session.Poll();camera.Session.ManualCamera("back_fisheye_image");
+            Require(camera.Bridge.Count("camera")==1,"uncorrelated camera reply cleared backpressure");
+            camera.Reply("camera",null,"camera");camera.Session.ManualCamera("back_fisheye_image");
+            Require(camera.Bridge.Count("camera")==2 && camera.Bridge.Last("camera").request!=cameraId,
+                "completed optional camera did not permit a new source request");
+
+            var closing=new Fixture("spot",manual:true);closing.StartReady();closing.Session.CancelPending();
+            closing.Time=3;closing.Session.Poll();
+            Require(closing.Bridge.Count("release")==0,"manual recovery released before verified stop");
+            closing.Reply("stop","StopVerified");closing.Session.TryCleanup();
+            string releaseId=closing.Bridge.Last("release").request;
+            closing.Time=4;closing.Reply("release",null,"error");
+            Require(closing.Bridge.Count("release")==1,"manual release retry ignored backoff");
+            closing.Time=5;closing.Session.Poll();
+            Require(closing.Bridge.Count("release")==2 && closing.Bridge.Last("release").request==releaseId,
+                "manual release did not retry the same confirmed failed request");
+            closing.Reply("release",null,"released");closing.Bridge.Exited=true;
+            Require(closing.Session.TryCleanup() && closing.Bridge.Count("acquire")==1 && closing.Bridge.Count("move")==0,
+                "manual cleanup failed or restarted control/motion");
+
+            var bounded=new Fixture("spot",manual:true);bounded.StartReady();bounded.Session.CancelPending();
+            bounded.Reply("stop","StopVerified");bounded.Session.TryCleanup();
+            for(int i=0;i<5;i++) { bounded.Reply("release",null,"error");bounded.Time+=2;bounded.Session.Poll(); }
+            Require(bounded.Bridge.Count("release")==4 && !bounded.Session.TryCleanup(),
+                "manual automatic release retries were unbounded or discarded unresolved ownership");
         }
         static void CheckStartupFailures()
         {

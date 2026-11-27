@@ -40,6 +40,7 @@ namespace RobotHub
             var text=new StringBuilder("Retained session exchanges: "+Turns.Count+". Older exchanges discarded: "+Truncated+".\n");
             for(int i=0;i<Turns.Count;i++)
                 text.Append("Exchange ").Append(i+1).Append(": proposed action=").Append(Turns[i].Action ?? "none")
+                    .Append("; initiated by=").Append(Turns[i].User==null ? "Spot" : "user")
                     .Append("; exercise id=").Append(Turns[i].ExerciseId ?? "none").Append("; routine id=").Append(Turns[i].RoutineId ?? "none")
                     .Append("; robot repetition count=").Append(Turns[i].Count?.ToString() ?? "none").Append("; verified dialogue outcome=").Append(Turns[i].Outcome).Append(".\n");
             return text.ToString();
@@ -72,7 +73,19 @@ namespace RobotHub
         internal void Record(string user,TrainerReply reply,ConversationOutcome outcome)
         {
             if(Closed) return;
-            if(string.IsNullOrWhiteSpace(user) || user.Length>512 || reply==null ||
+            if(string.IsNullOrWhiteSpace(user) || user.Length>512) throw new ArgumentException("Invalid user turn.");
+            AddTurn(user,reply,outcome);
+        }
+        internal void RecordTrainerAction(TrainerReply reply,ConversationOutcome outcome)
+        {
+            if(Closed) return;
+            if(owner.RobotId!="spot" || reply?.Kind!=TrainerReplyKind.Action)
+                throw new ArgumentException("A Spot trainer action is required.");
+            AddTurn(null,reply,outcome);
+        }
+        void AddTurn(string user,TrainerReply reply,ConversationOutcome outcome)
+        {
+            if(reply==null ||
                 string.IsNullOrWhiteSpace(reply.Text) || reply.Text.Length>600 || !Enum.IsDefined(typeof(ConversationOutcome),outcome))
                 throw new ArgumentException("Invalid conversation exchange.");
             if(reply.Action!=null && !PreviewActionProfiles.For(owner).Contains(reply.Action))
@@ -85,10 +98,10 @@ namespace RobotHub
                 throw new ArgumentException("Invalid conversation repetitions.");
             turns.Add(new ConversationTurn(user,reply.Text,reply.Action,outcome,reply.ExerciseId,reply.RoutineId,reply.Count));
             reachyCoaching?.Observe(reply, outcome);
-            Characters+=user.Length+reply.Text.Length;
+            Characters+=(user?.Length ?? 0)+reply.Text.Length;
             while(turns.Count>MaxTurns || Characters>MaxCharacters)
             {
-                Characters-=turns[0].User.Length+turns[0].Assistant.Length;
+                Characters-=(turns[0].User?.Length ?? 0)+turns[0].Assistant.Length;
                 turns.RemoveAt(0); Truncated=true;
             }
         }

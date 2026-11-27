@@ -1,5 +1,113 @@
 # Decisions
 
+## 2026-11-27 — Spot trainer offline resilience
+
+Keep the in-session feedback path for refusals that happen before a new
+motion is sent. A new walk from outside CENTER offers explicit recovery to
+the original CENTER. Wait for fresh feedback for the original startup stand
+and permit optional voice to fall back to text. A verified stationary state
+can wait up to twelve additional seconds for telemetry. The existing motion
+gate and verified stop remain in use for active or uncertain motion. The lab
+cutoff is independent of Hub. [Evidence](../status/WORK_LOG.md#2026-11-27--spot-trainer-offline-resilience).
+
+## 2026-11-27 — Spot independent stand feedback
+
+After an acknowledged interruption stand, query SDK command feedback when
+the full telemetry snapshot is delayed. Fresh SDK standing grants one
+additional three-second wait. Measured stationary feedback remains mandatory
+for explicit Resume. Record the delayed SDK read when identifiable.
+[Evidence](../status/WORK_LOG.md#2026-11-27--spot-independent-stand-feedback).
+
+## 2026-11-27 — Spot walking stand on telemetry delay
+
+On a retryable snapshot error during fixed-station walking, use the SDK's
+standard stand to stop the old trajectory without a pose target from stale
+readback. The original motion watchdog governs admission of the stand
+acknowledgment. Verify SDK stand and new settled samples in a three-second
+window, then require an explicit Resume. Use verified motor-off and lease
+release when the stand cannot be confirmed.
+[SDK standard stand](https://dev.bostondynamics.com/python/bosdyn-client/src/bosdyn/client/robot_command.html#bosdyn.client.robot_command.RobotCommandBuilder.synchro_stand_command).
+[Evidence](../status/WORK_LOG.md#2026-11-27--spot-walking-stand-on-telemetry-delay).
+
+## 2026-11-27 — Spot walking telemetry
+
+Use SDK futures to issue live state, identity and E-stop reads together.
+A verified stationary trainer can wait briefly during idle or an unreleased
+segment. Reannounce a deferred cue after a fresh snapshot. Keep the current
+active-motion freshness deadline and the verified STOP and lease-release path.
+An expired read-only reconnect snapshot disables confirmation while polling
+continues. [SDK asynchronous reads](https://dev.bostondynamics.com/python/examples/get_robot_state_async/readme).
+[Evidence](../status/WORK_LOG.md#2026-11-27--spot-walking-telemetry).
+
+## 2026-11-27 — Spot push-up height reference
+
+The SDK stand target is relative to nominal stand. For the reviewed stationary
+push-up, use the current settled neutral height at CENTER as the measurement
+reference for the whole set. Verify lowering and return using the existing
+height tolerance and fresh SDK feedback. A real deadline uses verified STOP
+and release followed by read-only reconnect and deliberate new preparation.
+[SDK stand command](https://dev.bostondynamics.com/python/bosdyn-client/src/bosdyn/client/robot_command.html#bosdyn.client.robot_command.RobotCommandBuilder.synchro_stand_command).
+[Evidence](../status/WORK_LOG.md#2026-11-27--spot-push-up-height-reference).
+
+## 2026-11-27 — Spot held telemetry and reconnect
+
+During a verified user pause or skip hold, allow up to three additional
+seconds for fresh telemetry. Block dispatch during the wait, discard pending
+input and resume narration, and preserve the current conversation. A healthy
+fresh hold enables explicit control again. A telemetry shutdown that verifies
+motor-off and lease return opens a new read-only connection. Confirm on screen
+before acquiring control and starting the next trainer session. A new session
+captures its own CENTER and clears prior work.
+[Diagnosis and verification](../status/WORK_LOG.md#2026-11-27--spot-held-telemetry-and-reconnect).
+
+## 2026-11-27 — Spot one-click hardware start
+
+Share reviewed software E-stop preparation between manual and trainer sessions.
+An explicit trainer start may recover the approved link while the motors are
+off and the profile records the independent physical cutoff. Continue with
+non-takeover lease acquisition and verified standard stand before CENTER
+capture. Spot supervises the endpoint against its watchdog and Hub checks
+motion telemetry freshness separately. The read-only diagnostic retains its
+reviewed admission policy. [Vendor watchdog documentation](https://dev.bostondynamics.com/docs/concepts/estop_service).
+[Implementation and evidence](../status/WORK_LOG.md#2026-11-27--spot-one-click-hardware-start).
+
+## 2026-11-27 — Reachy startup invitation
+
+Share the startup invitation timing and reply matching across the two
+trainers. Keep the greeting and exercise choice in each application. Reachy
+offers a desk break once after automatic voice is ready and accepts a current
+affirmative reply through the existing routine action. A decline uses the
+existing Reachy conversation opt-out.
+[Verification](../status/WORK_LOG.md#2026-11-27--reachy-startup-invitation).
+
+## 2026-11-27 — Spot partner wording
+
+Use “Let’s” in Spot’s exercise invitations and movement cues. Keep
+completion feedback grounded in Spot’s confirmed movement. Apply the same
+language to the local cues and the language model prompts.
+[Verification](../status/WORK_LOG.md#2026-11-27--spot-partner-wording).
+
+## 2026-11-27 — Spot coach-led warm-up
+
+Offer the warm-up once at ready automatic-voice startup. A current affirmative
+reply or a direct request to lead selects the authored pair of actions. The
+dialogue submits one walking round through the command gateway. Only a verified
+round completion opens the three-second listening pause before a single
+push-up demonstration. Speech onset, pause, skip, STOP or loss of readiness
+ends the pending continuation. Store the second action as trainer-initiated in
+session memory. Use first-person movement cues and keep execution details in
+the on-screen status and logs.
+[Verification](../status/WORK_LOG.md#2026-11-27--spot-coach-led-warm-up).
+
+## 2026-11-27 — Stable interface layout
+
+Give changing dialogue, feedback, telemetry and connection messages a fixed
+viewport with vertical scrolling. Use content-sized buttons for ordinary
+actions and fixed slots for toggling labels, related controls and STOP.
+Keep STOP outside the session scroll area. Reset scroll offsets on screen or
+session changes. Use the shared palette and sizing in the existing Unity shell.
+[Verification](../status/WORK_LOG.md#2026-11-27--stable-interface-layout).
+
 ## 2026-11-26 — Reachy coaching invitations
 
 Keep the invitation schedule in the Reachy session. The live provider
@@ -841,6 +949,27 @@ the reference neutral/directions and a bounded Reachy 2023 profile. Bind the
 joint map automatically from actual readback at startup. A custom saved profile
 can still override the default. Keep H2 evidence for participant use distinct
 from ordinary operation. [Implementation and tests](../testing/REACHY_ONE_CLICK_2026-11-13.md).
+
+## 2026-11-18 — Xbox dance shortcuts in Spot Manual Control
+
+Owner requests A for Fun Dance V3 and B for the existing Play dance routine.
+Move B's previous stand action to Y, preserving X sit, Start lock and Back STOP.
+Controller playback uses the screen-button admission and existing session/lease;
+require a fresh focused press and never queue unavailable or repeated playback.
+Baseline buttons on connection/reconnection, and prioritize Back over dances.
+This auxiliary utility remains outside trainer/research scope. Software tests
+do not award actual controller/robot acceptance.
+
+## 2026-11-18 — Bound optional video and failed Manual Control cleanup retries
+
+The owner's repeated stuck-session report exposed a 90.416-second state gap,
+continued camera requests and failed release attempts after verified STOP.
+Permit one correlated camera request at a time and up to three same-ID release
+retries after a correlated negative reply, separated by at least two seconds.
+Keep bridge-side fresh safing checks and unresolved-ownership retention. Do not
+retry ambiguous delivery automatically or restart physical activity. This
+recovery is scoped to the auxiliary Manual Control application.
+[Evidence](../testing/SPOT_LINK_RECOVERY_2026-11-18.md).
 
 ## 2026-11-26 — Articulated Spot trainer preview
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using RobotHub.Hardware;
 using UnityEngine;
 
@@ -68,13 +69,21 @@ namespace RobotHub
                     Debug.Log("HUB_P09_CASE_PASS: reachy/speech gesture and return");
                 }
                 string[] requests=robot=="reachy" ? new[]{"micro-break","repeat","show side_reach","show front_reach","celebrate"} :
-                    new[]{"walk one round","pushups 3","celebrate"};
+                    new[]{"walk one round","you lead","pushups 3","celebrate"};
                 foreach(string text in requests) {
                     if(!trainer.Dialogue.Submit(text)) throw new Exception("Packaged trainer refused "+robot+"/"+text);
                     deadline=Time.realtimeSinceStartupAsDouble+100;
                     while(trainer.Dialogue.Busy && Time.realtimeSinceStartupAsDouble<deadline && trainer.Adapter.Failure==null) yield return null;
                     if(trainer.Dialogue.Stage!=FixtureStage.Completed || trainer.Adapter.Failure!=null)
                         throw new Exception("Packaged trainer action did not complete: "+robot+"/"+text+" "+trainer.Dialogue.Message+" "+trainer.Adapter.Failure);
+                    if(text=="you lead")
+                    {
+                        var steps=trainer.Dialogue.Conversation.Snapshot().Turns.Reverse().Take(2).ToArray();
+                        if(steps.Length!=2 || steps.Any(turn=>turn.Outcome!=ConversationOutcome.Completed) ||
+                            steps[1].User!=text || steps[1].Action!="walk-1" || steps[0].User!=null ||
+                            steps[0].Action!="demonstrate_pushups" || steps[0].Count!=1)
+                            throw new Exception("Packaged Spot warm-up did not complete a lap then the trainer-led demonstration.");
+                    }
                     Debug.Log("HUB_P09_CASE_PASS: "+robot+"/"+text);
                 }
                 // A new in-flight request is interrupted before cleanup. Both the

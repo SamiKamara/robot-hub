@@ -117,7 +117,7 @@ class FakeSDK:
             raise ConnectionError("ambiguous dispatch")
         return 13
 
-    def feedback(self, command_id, stopping=False):
+    def feedback(self, command_id, stopping=False, **kwargs):
         self.calls.append("feedback")
         return {"complete": self.stop_complete if stopping else self.command_complete,
                 "failed": self.feedback_failed, "age_seconds": self.feedback_age}
@@ -594,6 +594,22 @@ class BridgeChecks(unittest.TestCase):
                                  ("startup", "measurement_validation", "invalid_measurement"))
                 self.assertFalse(self.bridge.owned)
                 self.assertIsNone(self.bridge.sdk)
+
+    def test_startup_resamples_stale_read_only_state_before_allowing_control(self):
+        original_sample=self.sdk.sample
+        self.sdk.data['age_seconds']=2.0
+
+        def stale_then_fresh():
+            sample=original_sample()
+            self.sdk.data['age_seconds']=.02
+            return sample
+
+        self.sdk.sample=stale_then_fresh
+        event=self.connect(stand_only_profile())[0]
+        self.assertEqual(event['kind'],'state')
+        self.assertAlmostEqual(event['age_seconds'],.02)
+        self.assertEqual(self.sdk.calls.count('sample'),2)
+        self.assertNotIn('acquire',self.sdk.calls)
 
     def test_failed_startup_cleanup_must_acknowledge_sdk_close(self):
         self.sdk.fail_auth = True

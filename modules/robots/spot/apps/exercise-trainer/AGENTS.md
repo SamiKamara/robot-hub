@@ -14,9 +14,9 @@ fresh localization, measured arrival, bounded speed/envelope/expiry and verified
 stop/release. Body clearance and H2 acceptance stay separate. Legacy observed
 profiles retain their previous behavior; do not silently convert them globally.
 
-Read the Gradu root instructions and [Robot Hub AGENTS.md](../../../../../AGENTS.md) first. This directory holds the module specification; runtime code lives in the single `robot-hub/unity/` project. Do not create an independent Unity project, executable, repository, runner or duplicate status tree here.
+Read [Robot Hub AGENTS.md](../../../../../AGENTS.md) first. This directory holds the module specification; runtime code lives in the single `unity/` project. Do not create an independent Unity project, executable, repository, runner or duplicate status tree here.
 
-Use [PLAN.md](PLAN.md) for the scenario. Robot connection, simulation and safety primitives belong to the Spot provider; trainer UI, persona and exercise flow belong to this application module. Keep catalog IDs and session context explicit; never dispatch another module's action. Update the unified plan/roadmap/current/work log and Gradu PROJECT_STATUS.md after meaningful work.
+Use [PLAN.md](PLAN.md) for the scenario. Robot connection, simulation and safety primitives belong to the Spot provider; trainer UI, persona and exercise flow belong to this application module. Keep catalog IDs and session context explicit; never dispatch another module's action. Record relevant verification in the shared status documentation.
 
 Read the [reported lab visit](../../../../../docs/testing/LAB_VISIT_REPORTED_2026-10-03.md)
 before hardware work. Own-Wi-Fi management IP 192.168.80.3 and guided tablet practice

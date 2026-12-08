@@ -65,13 +65,13 @@ Havainto on kirjattu KNOWN_ISSUES.md:hen jatkotyötä varten; sovelluskoodia ei 
 
 ## Toimitettu ohje
 
-[Robot Hubin laitetestien PDF-ohje](../../../output/pdf/Robot_Hub_laitetestien_ohjeet.pdf)
+Tuolloin koottu laitetestien PDF-ohje
 sisältää yhteisen valmistelun, Reachyn H1-R:n, Spotin H1-S:n, ehdollisen
 testivalmiin trainerin H2-ohjeen ja tulospohjan. H2-sivu on tulevan toteutuksen
 koemenettely, ei väite nykyisen buildin toiminnallisuudesta. H1 ja H2 tehdään
 operaattoritesteinä ennen osallistujia; osallistujat edellyttävät lisäksi P10:n
 tutkimus- ja tietojärjestelyt. Todelliset liikerajat, nopeudet ja hyväksymisajat
-sovitaan laiteprofiilissa; PDF ei keksi niitä.
+sovitaan laiteprofiilissa. Nykyinen käyttöpolku on [erillisessä laiteohjeessa](../USING_HARDWARE.md).
 
 ## Perusteet ja lähteiden etusija
 

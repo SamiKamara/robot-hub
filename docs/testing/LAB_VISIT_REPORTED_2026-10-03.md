@@ -72,6 +72,4 @@ hardware defaults or ask for passwords in chat or tracked evidence.
 
 The authoritative work order and acceptance criteria are in
 [CURRENT.md](../status/CURRENT.md), [PROJECT_PLAN.md](../../PROJECT_PLAN.md) and
-[ROADMAP.md](../status/ROADMAP.md). The earlier Finnish
-[visit guide](../../../Robottien_yhteys_ja_perustestit_2026-10-01.md) is preparation
-history with a visible update; this record owns the reported visit facts.
+[ROADMAP.md](../status/ROADMAP.md). See the [standalone hardware guide](../USING_HARDWARE.md) for the current operator workflow.

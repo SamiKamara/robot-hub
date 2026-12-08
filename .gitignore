@@ -1,0 +1,17 @@
+/unity/[Ll]ibrary/
+/unity/[Tt]emp/
+/unity/[Oo]bj/
+/unity/[Ll]ogs/
+/unity/[Uu]ser[Ss]ettings/
+/unity/.vs/
+/unity/*.csproj
+/unity/*.sln
+/builds/
+/test-results/
+/config/local.json
+__pycache__/
+.venv/
+.env
+Thumbs.db
+Desktop.ini
+.DS_Store
